@@ -31,6 +31,19 @@ function haversineM(lat1, lng1, lat2, lng2) {
   return 2 * R * Math.asin(Math.sqrt(a));
 }
 
+// 입력 코드가 어느 가입코드와 맞는지: 'community' | 'basic' | null. 대소문자·앞뒤 공백 무시.
+// 두 코드를 같게 설정해도 커뮤니티가 우선하지 않도록 일반을 먼저 보지 않고, 커뮤니티를 먼저 본다.
+function matchSignupCode(secrets, rawCode) {
+  const norm = (v) => String(v ?? '').trim().toLowerCase();
+  const code = norm(rawCode);
+  if (!code) return null;
+  const community = norm(secrets.communitySignupCode);
+  if (community && code === community) return 'community';
+  const basic = norm(secrets.signupCode);
+  if (basic && code === basic) return 'basic';
+  return null;
+}
+
 // auth.deleteUser + recursiveDelete of the /users/{uid} subtree (gradeEntries,
 // rankEntries, follows, favoriteBoards, timetables/*/entries, */customClasses —
 // Firestore has no FK cascade, unlike the old `cadet.id REFERENCES auth.users
@@ -76,8 +89,9 @@ export const signup = onCall(callable({ region: REGION, secrets: [turnstileSecre
   // client-readable (unlike /config/app's fields, which mirror get_boot_info).
   const secretsSnap = await db.doc('config/secrets').get();
   const secrets = secretsSnap.data() ?? {};
-  const configuredCode = String(secrets.signupCode ?? '').trim().toLowerCase();
-  if (!configuredCode || code.toLowerCase() !== configuredCode) {
+  // 가입코드는 둘: 일반(커뮤니티 비활성) / 커뮤니티(커뮤니티 활성). 어느 쪽과 맞는지가 곧 모드다.
+  const mode = matchSignupCode(secrets, code);
+  if (!mode) {
     throw new HttpsError('permission-denied', '가입 코드가 올바르지 않습니다.');
   }
   if (lat === null || lng === null) {
@@ -124,6 +138,9 @@ export const signup = onCall(callable({ region: REGION, secrets: [turnstileSecre
         username,
         isAdmin: false,
         ttPublic: false,
+        // 커뮤니티(익명게시판) 접근 권한 — 커뮤니티 가입코드로 가입했거나 이후 enableCommunity 로 켠 경우만 true.
+        // 클라이언트는 직접 못 쓴다(Rules allowlist 밖).
+        communityEnabled: mode === 'community',
         postCount: 0,
         // Account age — gates report auto-deletion (accountAge.js). geoVerifiedAt
         // can't serve this: geoVerify() overwrites it on every re-check.
@@ -187,7 +204,22 @@ export const setSignupCode = onCall(callable({ region: REGION }), async (request
   requireAdmin(request);
   const code = String(request.data?.code ?? '').trim();
   if (!code) invalid('가입 코드를 입력하세요.');
-  await db.doc('config/secrets').set({ signupCode: code }, { merge: true });
+  const field = request.data?.kind === 'community' ? 'communitySignupCode' : 'signupCode';
+  await db.doc('config/secrets').set({ [field]: code }, { merge: true });
+  return { status: 'OK' };
+});
+
+// 가입 후 프로필 화면에서 커뮤니티 가입코드를 입력해 커뮤니티 모드를 켠다(일반 → 커뮤니티 단방향).
+// 위치 재검증은 하지 않는다 — 이미 지오펜스를 통과한 가입자이며, 정기 재인증은 geoVerify 가 맡는다.
+export const enableCommunity = onCall(callable({ region: REGION }), async (request) => {
+  const uid = requireAuth(request);
+  const code = String(request.data?.code ?? '').trim();
+  if (!code) invalid('가입 코드를 입력하세요.');
+  const secretsSnap = await db.doc('config/secrets').get();
+  if (matchSignupCode(secretsSnap.data() ?? {}, code) !== 'community') {
+    throw new HttpsError('permission-denied', '코드가 올바르지 않습니다.');
+  }
+  await db.doc(`users/${uid}`).update({ communityEnabled: true });
   return { status: 'OK' };
 });
 

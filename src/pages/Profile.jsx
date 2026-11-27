@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuthContext } from '../contexts/AuthContext';
-import { changePassword, deleteAccount } from '../lib/auth';
+import { changePassword, deleteAccount, enableCommunity } from '../lib/auth';
 import { pushSupported, pushEnabled, enablePush, disablePush, hotAlertsOn, setHotAlerts, getDnd, setDnd, sendServerTestPush } from '../lib/push';
 import { NEXT_CLASS_LEADS, getLead, setLeadPref, syncNextClassAlerts } from '../lib/nextClass';
 import { briefOn, setBriefOn, getBriefTime, setBriefTime, syncDailyBrief } from '../lib/dailyBrief';
@@ -205,6 +205,43 @@ function PushSettings() {
   );
 }
 
+// 추가 기능 코드 입력(숨김 성격): 일반 코드로 가입하면 꺼진 채로 시작, 특별 코드를 입력하면 켜진다(단방향).
+function CommunitySettings() {
+  const { cadet, refreshCadet } = useAuthContext();
+  const [code, setCode] = useState('');
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  const on = cadet?.communityEnabled === true;
+  // 이미 켜진 계정엔 아무것도 보이지 않는다(기능의 존재를 드러내지 않는다).
+  if (on) return null;
+
+  async function onSubmit(e) {
+    e.preventDefault();
+    if (!code.trim()) return;
+    setBusy(true); setMsg('');
+    const r = await enableCommunity(code);
+    if (r.ok) {
+      await refreshCadet();
+      setCode('');
+      setMsg('✅ 적용됐어요.');
+    } else {
+      setMsg(r.message);
+    }
+    setBusy(false);
+  }
+
+  return (
+    <section className="card account-sec">
+      <h3 className="account-sec-title">코드 입력</h3>
+      <form className="account-form" onSubmit={onSubmit}>
+        <input type="text" value={code} onChange={(e) => setCode(e.target.value)} placeholder="코드" autoCapitalize="none" autoComplete="off" />
+        <button type="submit" className="btn-add btn-block" disabled={busy}>확인</button>
+      </form>
+      {msg && <p className="account-msg">{msg}</p>}
+    </section>
+  );
+}
+
 // 화면8: 레벨/프로필. cadet.postCount 기준 본인 뱃지(badgeOf) + 다음 등급까지 진행.
 export default function Profile() {
   const { cadet, logout } = useAuthContext();
@@ -300,6 +337,8 @@ export default function Profile() {
           ))}
           <p className="note profile-todo">강의평·수업메모·족보 작성 +1 / 삭제 −1로 레벨이 오릅니다.</p>
         </section>
+
+        <CommunitySettings />
 
         <PushSettings />
 

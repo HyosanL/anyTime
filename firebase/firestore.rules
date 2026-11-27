@@ -24,6 +24,12 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == uid;
     }
 
+    // 커뮤니티 모드(users/{uid}.communityEnabled — 서버만 씀)가 켜진 사용자만 게시판을 읽는다.
+    function inCommunity() {
+      return isSignedIn()
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('communityEnabled', false) == true;
+    }
+
     // ---- app config ----
     match /config/app {
       allow read: if isSignedIn();
@@ -157,19 +163,19 @@ service cloud.firestore {
 
     // ---- board & anonymity ----
     match /boards/{id} {
-      allow read: if isSignedIn();
+      allow read: if inCommunity();
       allow write: if false;
     }
     match /boardPosts/{id} {
-      allow get: if isSignedIn();
-      allow list: if isSignedIn() && request.query.limit <= 30;
+      allow get: if inCommunity();
+      allow list: if inCommunity() && request.query.limit <= 30;
       allow write: if false;
 
       match /_private/{doc} { allow read, write: if false; }
 
       match /comments/{cid} {
-        allow get: if isSignedIn();
-        allow list: if isSignedIn() && request.query.limit <= 500;
+        allow get: if inCommunity();
+        allow list: if inCommunity() && request.query.limit <= 500;
         allow write: if false;
 
         match /_private/{doc} { allow read, write: if false; }

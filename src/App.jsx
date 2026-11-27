@@ -100,7 +100,9 @@ function ProtectedRoute({ children }) {
 // 링크를 직접 알아도 '준비중' 안내만 보인다 — 예전엔 라우트에 아무 가드가 없어 URL 로 들어가졌다.
 // (관리자 모더레이션은 service_role Edge(admin-action)라 이 가드·RLS 와 무관하게 계속 동작한다.)
 function BoardRoute({ children }) {
-  const { settings } = useAuthContext();
+  const { settings, cadet } = useAuthContext();
+  // 해당 모드가 꺼진 계정엔 기능이 있다는 티를 내지 않고 홈으로 돌려보낸다.
+  if (cadet && cadet.communityEnabled !== true) return <Navigate to="/" replace />;
   if (settings && settings.boardEnabled === false) {
     return (
       <div className="page-center" style={{ flexDirection: 'column', gap: '0.55rem', textAlign: 'center', padding: '2rem 1.25rem' }}>

@@ -97,7 +97,8 @@ export default function Home() {
   // 수강신청용 요약표(어느 시간표든 목록에서 바로) — { tt, entries, customs, loading }
   const [summary, setSummary] = useState(null);
   // 게시판 활성 여부는 부팅 RPC 로 이미 와 있다 — 홈 진입마다 board_enabled() 를 따로 부르지 않는다.
-  const boardOn = settings.boardEnabled;
+  // 게시판은 전역 스위치 + 본인의 커뮤니티 모드(cadet.communityEnabled)가 모두 켜져야 보인다.
+  const boardOn = settings.boardEnabled && cadet?.communityEnabled === true;
 
   const selected = useMemo(
     () => timetables.find((t) => t.id === selectedId) ?? null,

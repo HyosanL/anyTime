@@ -52,6 +52,14 @@ export async function signup({ username, password, code, lat, lng, turnstileToke
   return { status: 'ERROR' };
 }
 
+// 가입 후 커뮤니티 가입코드로 커뮤니티 모드 켜기(일반 → 커뮤니티 단방향).
+// 반환: { ok: true } | { ok: false, message }
+export async function enableCommunity(code) {
+  const r = await callFn('enableCommunity', { code: code.trim() }, authFunctions);
+  if (r.ok) return { ok: true };
+  return { ok: false, message: r.status === 'permission-denied' ? '코드가 올바르지 않습니다.' : (r.message || '처리에 실패했습니다.') };
+}
+
 // 로그인: 합성 이메일로 Auth 로그인 → 세션(ID 토큰) 발급.
 export async function login(username, password) {
   return signInWithEmailAndPassword(auth, synthEmail(username), password);

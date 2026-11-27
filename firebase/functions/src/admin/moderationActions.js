@@ -185,13 +185,18 @@ async function deleteBannedWord(uid, payload) {
 
 async function getSignupCode() {
   const snap = await db.doc('config/secrets').get();
-  return { status: 'OK', code: snap.get('signupCode') ?? '' };
+  return {
+    status: 'OK',
+    code: snap.get('signupCode') ?? '',
+    communityCode: snap.get('communitySignupCode') ?? '',
+  };
 }
 
 async function setSignupCode(uid, payload) {
   const code = String(payload.code ?? '').trim();
   if (!code) invalid('가입 코드를 입력하세요.');
-  await db.doc('config/secrets').set({ signupCode: code }, { merge: true });
+  const field = payload.kind === 'community' ? 'communitySignupCode' : 'signupCode';
+  await db.doc('config/secrets').set({ [field]: code }, { merge: true });
   return { status: 'OK' };
 }
 

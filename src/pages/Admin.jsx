@@ -394,7 +394,7 @@ const SECTIONS = [
   { key: 'professors-sync', icon: '🔄', title: '교수 명단 동기화', sub: '공식 홈페이지에서 교수 명단 자동 갱신' },
   { key: 'semesters', icon: '🗓️', title: '학기 · 교시', sub: '현재 학기와 교시 시각 설정' },
   { key: 'blocks', icon: '⛔', title: '공통 공강 시간', sub: '학기별 생도대·군사훈련·공통연구 시간 관리' },
-  { key: 'signup', icon: '🔑', title: '가입코드', sub: '신규 가입 코드 확인·변경' },
+  { key: 'signup', icon: '🔑', title: '가입코드', sub: '가입 코드 확인·변경' },
   { key: 'settings', icon: '⚙️', title: '계정 위치 인증 및 인증 기간', sub: '캠퍼스 위치·반경, 위치 재인증·자격 기간' },
   { key: 'thresholds', icon: '🎚️', title: '기준값 설정', sub: 'HOT 승격·신고 자동삭제·강의평 작성 자격 기준' },
   { key: 'board', icon: '💬', title: '게시판 관리', sub: '활성화·게시판별/전체 글 삭제' },
@@ -413,6 +413,8 @@ export default function Admin() {
 
   const [admins, setAdmins] = useState([]);
   const [currentCode, setCurrentCode] = useState('');
+  const [communityCode, setCommunityCode] = useState('');
+  const [newCommunityCode, setNewCommunityCode] = useState('');
   const [setting, setSetting] = useState({});
   const [boardsList, setBoardsList] = useState([]);
   const [notices, setNotices] = useState([]);
@@ -441,7 +443,7 @@ export default function Admin() {
   // 카탈로그가 아닌 관리 데이터(관리자·가입코드·설정·공지·금지어·게시판 목록)만 새로고침.
   function loadMeta() {
     call('list_admins').then((r) => r.ok && setAdmins(r.data.admins ?? []));
-    call('get_signup_code').then((r) => r.ok && setCurrentCode(r.data.code ?? ''));
+    call('get_signup_code').then((r) => { if (r.ok) { setCurrentCode(r.data.code ?? ''); setCommunityCode(r.data.communityCode ?? ''); } });
     call('get_app_setting').then((r) => r.ok && setSetting(r.data.setting ?? {}));
     call('list_notices').then((r) => r.ok && setNotices(r.data.items ?? []));
     call('list_banned_words').then((r) => r.ok && setBannedWords(r.data.words ?? []));
@@ -1070,7 +1072,8 @@ export default function Admin() {
         )}
 
         {section === 'signup' && (
-          <Card icon="🔑" title="가입코드" desc="신규 가입 시 입력하는 코드입니다. 바꾸면 즉시 교체되고 이전 코드는 무효화됩니다.">
+          <>
+          <Card icon="🔑" title="가입코드 (기본)" desc="기본 가입 코드입니다. 바꾸면 즉시 교체되고 이전 코드는 무효화됩니다.">
             <div className="adm-code-box">
               <span className="adm-code-label">현재 코드</span>
               <span className="adm-code-value">{currentCode || '—'}</span>
@@ -1078,6 +1081,15 @@ export default function Admin() {
             <label className="field"><span className="field-label">새 가입코드</span><input placeholder="새 가입코드 입력" value={newCode} onChange={(e) => setNewCode(e.target.value)} /></label>
             <button className="btn-add btn-block" onClick={async () => { if (!newCode.trim()) return; const r = await run('set_signup_code', { code: newCode.trim() }, `가입코드 변경`); if (r.ok) setNewCode(''); }}>변경</button>
           </Card>
+          <Card icon="🔑" title="가입코드 (확장)" desc="이 코드로 가입하거나 프로필의 코드 입력란에 넣으면 게시판이 열립니다. 기본 코드와 다르게 설정하세요.">
+            <div className="adm-code-box">
+              <span className="adm-code-label">현재 코드</span>
+              <span className="adm-code-value">{communityCode || '—'}</span>
+            </div>
+            <label className="field"><span className="field-label">새 확장 가입코드</span><input placeholder="새 가입코드 입력" value={newCommunityCode} onChange={(e) => setNewCommunityCode(e.target.value)} /></label>
+            <button className="btn-add btn-block" onClick={async () => { if (!newCommunityCode.trim()) return; const r = await run('set_signup_code', { code: newCommunityCode.trim(), kind: 'community' }, `확장 가입코드 변경`); if (r.ok) setNewCommunityCode(''); }}>변경</button>
+          </Card>
+          </>
         )}
 
         {section === 'settings' && (

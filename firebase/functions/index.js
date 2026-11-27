@@ -8,6 +8,7 @@ export {
   deleteAccount,
   geoVerify,
   setSignupCode,
+  enableCommunity,
   syncAdminClaim,
   purgeExpiredAccounts,
 } from './src/auth.js';

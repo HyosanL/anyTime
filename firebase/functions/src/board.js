@@ -19,10 +19,17 @@ import { isYoungAccount } from './lib/accountAge.js';
 // (db/schema.sql). Design doc §3 has the Firestore collection map, §4 the
 // anonymity/hash/password redesign, §5 the webhook/trigger table.
 
-async function boardEnabledGuard() {
-  const appConfigSnap = await db.doc('config/app').get();
+// 전역 스위치(config/app.boardEnabled) + 사용자별 커뮤니티 모드(users/{uid}.communityEnabled) 둘 다 열려야 한다.
+async function boardEnabledGuard(uid) {
+  const [appConfigSnap, userSnap] = await Promise.all([
+    db.doc('config/app').get(),
+    db.doc(`users/${uid}`).get(),
+  ]);
   if (appConfigSnap.get('boardEnabled') === false) {
     throw new HttpsError('failed-precondition', '익명게시판이 비활성화되었습니다.');
+  }
+  if (userSnap.get('communityEnabled') !== true) {
+    throw new HttpsError('permission-denied', '익명게시판이 비활성화되었습니다.');
   }
 }
 
@@ -64,7 +71,7 @@ export const createBoard = onCall(callable(), async (request) => {
   const trimmed = typeof name === 'string' ? name.trim() : '';
   if (!trimmed) invalid('게시판 이름을 입력하세요.');
   if (trimmed.length > 40) invalid('게시판 이름이 너무 깁니다.');
-  await boardEnabledGuard();
+  await boardEnabledGuard(uid);
 
   const boardsCol = db.collection('boards');
   // INSERT ... ON CONFLICT (name) DO NOTHING + fallback SELECT, ported as a
@@ -92,7 +99,7 @@ export const createPost = onCall(callable(), async (request) => {
   if (title != null && String(title).length > 300) invalid('제목이 너무 깁니다.');
   // Old create_post()'s BEFORE INSERT trigger fires before the board_id FK
   // check runs, so the guard is evaluated before the board lookup here too.
-  await boardEnabledGuard();
+  await boardEnabledGuard(uid);
 
   const boardRef = db.collection('boards').doc(boardId);
   const boardSnap = await boardRef.get();
@@ -135,6 +142,7 @@ export const getPost = onCall(callable(), async (request) => {
   const uid = requireAuth(request);
   const { postId, view } = request.data ?? {};
   if (!postId) invalid('잘못된 요청입니다.');
+  await boardEnabledGuard(uid);
 
   const postRef = db.collection('boardPosts').doc(postId);
   let snap = await postRef.get();
@@ -190,7 +198,7 @@ export const boardReact = onCall(callable({ secrets: [actorHashSalt, pushFanoutU
   const postSnap = await postRef.get();
   if (!postSnap.exists) return { status: 'NOT_FOUND' };
   const boardId = postSnap.get('boardId');
-  await boardEnabledGuard();
+  await boardEnabledGuard(uid);
   // reportDeleteCount/reportBurstCount live in config/secrets, not config/app
   // (design doc §3 — never part of the old get_boot_info() bundle).
   const secretsConfigSnap = await db.doc('config/secrets').get();
@@ -289,7 +297,7 @@ export const createComment = onCall(callable(), async (request) => {
   const postRef = db.collection('boardPosts').doc(postId);
   const postSnap = await postRef.get();
   if (!postSnap.exists) throw new HttpsError('not-found', '게시글 없음');
-  await boardEnabledGuard();
+  await boardEnabledGuard(uid);
 
   const passwordHash = postPassword ? await hashPassword(postPassword) : null;
   const commentRef = postRef.collection('comments').doc();
