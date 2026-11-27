@@ -28,6 +28,16 @@ export function getPosition() {
   });
 }
 
+// 가입코드 입력 정규화: 대문자 영문+숫자만 남긴다(소문자는 대문자로, 한글·기호는 제거).
+export function normalizeCode(v) {
+  return String(v ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+// 가입코드 입력칸 공통 속성
+export const CODE_INPUT_PROPS = {
+  autoCapitalize: 'characters', autoCorrect: 'off', autoComplete: 'off', spellCheck: false,
+  style: { textTransform: 'uppercase' },
+};
+
 // 가입: Cloud Function 으로 가입코드+지오펜싱 서버검증 후 계정 생성.
 // 반환: { status, ... }  status='OK' 면 곧바로 로그인 시도 권장.
 //

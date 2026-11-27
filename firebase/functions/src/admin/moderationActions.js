@@ -193,8 +193,8 @@ async function getSignupCode() {
 }
 
 async function setSignupCode(uid, payload) {
-  const code = String(payload.code ?? '').trim();
-  if (!code) invalid('가입 코드를 입력하세요.');
+  const code = String(payload.code ?? '').trim().toUpperCase();
+  if (!/^[A-Z0-9]{6,}$/.test(code)) invalid('가입 코드는 대문자 영문+숫자 6자 이상이어야 합니다.');
   const field = payload.kind === 'community' ? 'communitySignupCode' : 'signupCode';
   await db.doc('config/secrets').set({ [field]: code }, { merge: true });
   return { status: 'OK' };

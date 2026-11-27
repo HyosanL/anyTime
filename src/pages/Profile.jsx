@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuthContext } from '../contexts/AuthContext';
-import { changePassword, deleteAccount, enableCommunity } from '../lib/auth';
+import { changePassword, deleteAccount, enableCommunity, normalizeCode, CODE_INPUT_PROPS } from '../lib/auth';
 import { pushSupported, pushEnabled, enablePush, disablePush, hotAlertsOn, setHotAlerts, getDnd, setDnd, sendServerTestPush } from '../lib/push';
 import { NEXT_CLASS_LEADS, getLead, setLeadPref, syncNextClassAlerts } from '../lib/nextClass';
 import { briefOn, setBriefOn, getBriefTime, setBriefTime, syncDailyBrief } from '../lib/dailyBrief';
@@ -234,7 +234,7 @@ function CommunitySettings() {
     <section className="card account-sec">
       <h3 className="account-sec-title">코드 입력</h3>
       <form className="account-form" onSubmit={onSubmit}>
-        <input type="text" value={code} onChange={(e) => setCode(e.target.value)} placeholder="코드" autoCapitalize="none" autoComplete="off" />
+        <input type="text" value={code} onChange={(e) => setCode(normalizeCode(e.target.value))} placeholder="코드" {...CODE_INPUT_PROPS} />
         <button type="submit" className="btn-add btn-block" disabled={busy}>확인</button>
       </form>
       {msg && <p className="account-msg">{msg}</p>}

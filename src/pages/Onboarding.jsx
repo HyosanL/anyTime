@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { signup, login, getPosition } from '../lib/auth';
+import { signup, login, getPosition, normalizeCode, CODE_INPUT_PROPS } from '../lib/auth';
 import LocationHelp from '../components/LocationHelp';
 import Turnstile from '../components/Turnstile';
 
@@ -110,8 +110,9 @@ export default function Onboarding() {
           <input
             type="text"
             value={code}
-            onChange={(e) => setCode(e.target.value)}
+            onChange={(e) => setCode(normalizeCode(e.target.value))}
             placeholder="발급받은 코드"
+            {...CODE_INPUT_PROPS}
             required
           />
         </label>

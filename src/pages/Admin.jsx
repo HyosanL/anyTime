@@ -7,6 +7,7 @@ import { getCatalog, semesterPhase } from '../lib/cache';
 import { useAuthContext } from '../contexts/AuthContext';
 import { dupProfessorGroups, isPlaceholderProf } from '../lib/profname';
 import { callAdmin as call, CATALOG_ACTIONS } from '../lib/admin';
+import { normalizeCode, CODE_INPUT_PROPS } from '../lib/auth';
 import SyllabusUpload from '../components/SyllabusUpload';
 import { SectionCard } from '../components/SectionCard';
 import BackButton from '../components/BackButton';
@@ -1078,16 +1079,16 @@ export default function Admin() {
               <span className="adm-code-label">현재 코드</span>
               <span className="adm-code-value">{currentCode || '—'}</span>
             </div>
-            <label className="field"><span className="field-label">새 가입코드</span><input placeholder="새 가입코드 입력" value={newCode} onChange={(e) => setNewCode(e.target.value)} /></label>
-            <button className="btn-add btn-block" onClick={async () => { if (!newCode.trim()) return; const r = await run('set_signup_code', { code: newCode.trim() }, `가입코드 변경`); if (r.ok) setNewCode(''); }}>변경</button>
+            <label className="field"><span className="field-label">새 가입코드</span><input placeholder="새 가입코드 입력 (대문자 영문+숫자 6자 이상)" value={newCode} onChange={(e) => setNewCode(normalizeCode(e.target.value))} {...CODE_INPUT_PROPS} /></label>
+            <button className="btn-add btn-block" onClick={async () => { if (newCode.length < 6) { alert('가입코드는 6자 이상이어야 합니다.'); return; } const r = await run('set_signup_code', { code: newCode.trim() }, `가입코드 변경`); if (r.ok) setNewCode(''); }}>변경</button>
           </Card>
           <Card icon="🔑" title="가입코드 (확장)" desc="이 코드로 가입하거나 프로필의 코드 입력란에 넣으면 게시판이 열립니다. 기본 코드와 다르게 설정하세요.">
             <div className="adm-code-box">
               <span className="adm-code-label">현재 코드</span>
               <span className="adm-code-value">{communityCode || '—'}</span>
             </div>
-            <label className="field"><span className="field-label">새 확장 가입코드</span><input placeholder="새 가입코드 입력" value={newCommunityCode} onChange={(e) => setNewCommunityCode(e.target.value)} /></label>
-            <button className="btn-add btn-block" onClick={async () => { if (!newCommunityCode.trim()) return; const r = await run('set_signup_code', { code: newCommunityCode.trim(), kind: 'community' }, `확장 가입코드 변경`); if (r.ok) setNewCommunityCode(''); }}>변경</button>
+            <label className="field"><span className="field-label">새 확장 가입코드</span><input placeholder="새 가입코드 입력 (대문자 영문+숫자 6자 이상)" value={newCommunityCode} onChange={(e) => setNewCommunityCode(normalizeCode(e.target.value))} {...CODE_INPUT_PROPS} /></label>
+            <button className="btn-add btn-block" onClick={async () => { if (newCommunityCode.length < 6) { alert('가입코드는 6자 이상이어야 합니다.'); return; } const r = await run('set_signup_code', { code: newCommunityCode.trim(), kind: 'community' }, `확장 가입코드 변경`); if (r.ok) setNewCommunityCode(''); }}>변경</button>
           </Card>
           </>
         )}
