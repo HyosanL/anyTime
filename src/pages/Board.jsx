@@ -36,7 +36,7 @@ export default function Board() {
   const [loadingMore, setLoadingMore] = useState(false); // 첫/추가 로딩 진행 중
   const [hasMore, setHasMore] = useState(true);          // 더 불러올 과거 글이 있는지
   const seq = useRef(0);            // 게시판 전환 시 늦게 온 응답이 덮어쓰지 않도록
-  const pageRef = useRef(0);        // 마지막으로 로드한 페이지
+  const cursorRef = useRef(null);   // 마지막으로 로드한 문서 스냅샷(다음 페이지 커서)
   const loadingRef = useRef(false); // 동시 로드 방지(옵서버 연타 차단)
   const hasMoreRef = useRef(true);  // 옵서버 클로저에서 최신값 참조
   const sentinelRef = useRef(null); // 하단 감지용 센티넬
@@ -65,7 +65,8 @@ export default function Board() {
   }
   const removeFile = (i) => setFiles((prev) => prev.filter((_, idx) => idx !== i));
 
-  const fetchPage = (p) => (isHot ? listHot(p) : listPosts(id, p));
+  // listPosts/listHot 은 { items, cursor } — 오프셋이 아니라 마지막 문서 커서로 이어 읽는다.
+  const fetchPage = (cursor) => (isHot ? listHot(cursor) : listPosts(id, cursor));
 
   // 첫 페이지: 캐시 즉시 표시(SWR) → 서버 응답으로 교체. 게시판 진입·새로고침 시.
   async function loadFirst() {
@@ -73,19 +74,20 @@ export default function Board() {
     loadingRef.current = true; setLoadingMore(true);
     let gotFresh = false;
     const key0 = isHot ? 'bb:hot:0' : `bb:posts:${id}:0`;
-    kvGet(key0).then((c) => { if (seq.current === my && !gotFresh && c) setPosts(c); });
+    kvGet(key0).then((c) => { if (seq.current === my && !gotFresh && Array.isArray(c)) setPosts(c); });
     if (!isHot) kvGet(`bb:board:${id}`).then((b) => { if (seq.current === my && !gotFresh && b) setTitle(b.name || '게시판'); });
     try {
-      let rows;
+      let page;
       let b = null;
-      if (isHot) rows = await listHot(0);
-      else { const res = await Promise.all([getBoard(id), listPosts(id, 0)]); b = res[0]; rows = res[1]; }
+      if (isHot) page = await listHot(null);
+      else { const res = await Promise.all([getBoard(id), listPosts(id, null)]); b = res[0]; page = res[1]; }
+      const rows = page.items;
       if (seq.current !== my) return;
       gotFresh = true;
       if (isHot) setTitle('🔥 HOT');
       else { setTitle(b?.name || '게시판'); if (b) kvSet(`bb:board:${id}`, b); }
       setPosts(rows);
-      pageRef.current = 0;
+      cursorRef.current = page.cursor;
       const more = rows.length >= PAGE_SIZE;
       hasMoreRef.current = more; setHasMore(more);
       kvSet(key0, rows);
@@ -98,11 +100,11 @@ export default function Board() {
     if (loadingRef.current || !hasMoreRef.current) return;
     const my = seq.current; // 같은 게시판인지 확인용(증가시키지 않음)
     loadingRef.current = true; setLoadingMore(true);
-    const next = pageRef.current + 1;
     try {
-      const rows = await fetchPage(next);
+      const page = await fetchPage(cursorRef.current);
+      const rows = page.items;
       if (seq.current !== my) return; // 그새 게시판이 바뀜 → 버림
-      pageRef.current = next;
+      cursorRef.current = page.cursor;
       setPosts((prev) => [...(prev ?? []), ...rows]);
       const more = rows.length >= PAGE_SIZE;
       hasMoreRef.current = more; setHasMore(more);
@@ -112,7 +114,7 @@ export default function Board() {
 
   // 게시판 진입/변경: 상태 초기화 후 첫 페이지부터.
   useEffect(() => {
-    setPosts(null); pageRef.current = 0; hasMoreRef.current = true; setHasMore(true);
+    setPosts(null); cursorRef.current = null; hasMoreRef.current = true; setHasMore(true);
     loadFirst();
     // eslint-disable-next-line
   }, [id]);
