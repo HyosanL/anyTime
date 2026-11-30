@@ -1,7 +1,8 @@
 import { createHmac } from 'node:crypto';
 import { onCall } from 'firebase-functions/v2/https';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
-import { db, requireAuth } from './lib/context.js';
+import { db } from './lib/context.js';
+import { requireActive } from './lib/geoGate.js';
 import { actorHashSalt } from './lib/secrets.js';
 import { callable } from './lib/opts.js';
 import { toClientMessages, threadIdFor } from './lib/feedbackThread.js';
@@ -101,7 +102,7 @@ async function lookupContentReports(refs, uid) {
 }
 
 export const getMyFeedback = onCall(callable({ secrets: [actorHashSalt] }), async (request) => {
-  const uid = requireAuth(request);
+  const uid = await requireActive(request);
   const d = request.data ?? {};
   const [appReports, corrections, contentReports] = await Promise.all([
     lookupAppReports(cleanIds(d.appReportIds)),

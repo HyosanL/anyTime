@@ -1,6 +1,7 @@
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
-import { db, FieldValue, Timestamp, requireAuth, invalid } from './lib/context.js';
+import { db, FieldValue, Timestamp, invalid } from './lib/context.js';
+import { requireActive } from './lib/geoGate.js';
 import { hashPassword, verifyPassword } from './lib/password.js';
 import { callable } from './lib/opts.js';
 import { assertUnderLimit } from './lib/rateLimit.js';
@@ -11,7 +12,7 @@ import { assertUnderLimit } from './lib/rateLimit.js';
 // of their parent archive doc.
 
 export const createExam = onCall(callable(), async (request) => {
-  const uid = requireAuth(request);
+  const uid = await requireActive(request);
   await assertUnderLimit(uid, 'createExam');
   const { courseCode, srcYear, srcTerm, title, examType, description, files, postPassword } = request.data ?? {};
 
@@ -58,7 +59,7 @@ export const createExam = onCall(callable(), async (request) => {
 });
 
 export const deleteExam = onCall(callable(), async (request) => {
-  const uid = requireAuth(request);
+  const uid = await requireActive(request);
   const { id, postPassword } = request.data ?? {};
   if (!id) invalid('id가 필요합니다.');
 

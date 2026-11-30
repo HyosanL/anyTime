@@ -1,7 +1,8 @@
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { createHash, createHmac } from 'node:crypto';
-import { db, FieldValue, requireAuth, invalid } from './lib/context.js';
+import { db, FieldValue, invalid } from './lib/context.js';
+import { requireActive } from './lib/geoGate.js';
 import { actorHashSalt, pushFanoutUrl, pushFanoutSecret } from './lib/secrets.js';
 import { callable } from './lib/opts.js';
 import { pushFanout } from './lib/pushFanout.js';
@@ -137,7 +138,7 @@ async function notifyQuestion(channel, payload, threadId, label) {
 export const replyFeedbackThread = onCall(
   callable({ secrets: [actorHashSalt, pushFanoutUrl, pushFanoutSecret] }),
   async (request) => {
-    const uid = requireAuth(request);
+    const uid = await requireActive(request);
     await assertUnderLimit(uid, 'replyFeedbackThread');
     const d = request.data ?? {};
     const channel = String(d.channel ?? '');

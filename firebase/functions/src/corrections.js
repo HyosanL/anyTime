@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { onCall } from 'firebase-functions/v2/https';
-import { db, FieldValue, requireAuth, invalid } from './lib/context.js';
+import { db, FieldValue, invalid } from './lib/context.js';
+import { requireActive } from './lib/geoGate.js';
 import { pushFanoutUrl, pushFanoutSecret } from './lib/secrets.js';
 import { callable } from './lib/opts.js';
 import { assertUnderLimit } from './lib/rateLimit.js';
@@ -310,7 +311,7 @@ export async function applyCorrectionRowInternal(tx, db, id) {
 //  author field is ever written (design doc §4).
 // =====================================================================
 export const submitCorrection = onCall(callable({ secrets: [pushFanoutUrl, pushFanoutSecret] }), async (request) => {
-  const uid = requireAuth(request);
+  const uid = await requireActive(request);
   await assertUnderLimit(uid, 'submitCorrection');
   const { target, targetKey, label, field, suggested, note } = request.data ?? {};
 

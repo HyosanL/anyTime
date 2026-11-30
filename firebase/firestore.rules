@@ -24,9 +24,21 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == uid;
     }
 
+    // 위치 재인증이 만료된 계정은 콘텐츠를 읽지 못한다(관리자 면제, 서버 함수의 requireActive 와 같은 기준).
+    //   만료 = now >= geoVerifiedAt + geoValidDays(config/app, 기본 90). geoVerifiedAt 이 없으면(옛 계정) 만료 아님.
+    //   users/{uid}·config/app 은 이 검사 대상이 아니다 — 앱이 만료 여부를 알아내 재인증 화면을 띄워야 하므로.
+    function geoValid() {
+      let u = get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+      let days = get(/databases/$(database)/documents/config/app).data.get('geoValidDays', 90);
+      return !('geoVerifiedAt' in u) || request.time < u.geoVerifiedAt + duration.value(days, 'd');
+    }
+    function isActive() {
+      return isSignedIn() && (isAdmin() || geoValid());
+    }
+
     // 커뮤니티 모드(users/{uid}.communityEnabled — 서버만 씀)가 켜진 사용자만 게시판을 읽는다.
     function inCommunity() {
-      return isSignedIn()
+      return isActive()
         && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('communityEnabled', false) == true;
     }
 
@@ -115,8 +127,8 @@ service cloud.firestore {
     // list is capped so a scraper can't pull the whole collection in one query
     // (single-doc get() is unbounded; App Check is the outer gate).
     match /reviews/{id} {
-      allow get: if isSignedIn();
-      allow list: if isSignedIn() && request.query.limit <= 250;
+      allow get: if isActive();
+      allow list: if isActive() && request.query.limit <= 250;
       allow write: if false;
 
       match /_private/{doc} { allow read, write: if false; }
@@ -126,8 +138,8 @@ service cloud.firestore {
 
     // ---- exam archive ----
     match /examArchive/{id} {
-      allow get: if isSignedIn();
-      allow list: if isSignedIn() && request.query.limit <= 120;
+      allow get: if isActive();
+      allow list: if isActive() && request.query.limit <= 120;
       allow write: if false;
 
       match /_private/{doc} { allow read, write: if false; }
@@ -193,6 +205,11 @@ service cloud.firestore {
     match /adminPushSubscriptions/{id} { allow read, write: if false; }
 
     // ---- admin-only archive / denormalized rating aggregates ----
+    // 만료 계정 삭제 감사 기록(purgeExpiredAccounts) — 관리자만 읽는다.
+    match /accountPurgeLog/{id} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
     match /deletedContent/{id} {
       allow read: if isAdmin();
       allow write: if false;

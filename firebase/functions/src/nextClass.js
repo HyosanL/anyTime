@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import { onCall } from 'firebase-functions/v2/https';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
-import { db, FieldValue, requireAuth, invalid } from './lib/context.js';
+import { db, FieldValue, invalid } from './lib/context.js';
+import { requireActive } from './lib/geoGate.js';
 import { pushFanoutUrl, pushFanoutSecret } from './lib/secrets.js';
 import { pushFanout } from './lib/pushFanout.js';
 import { callable } from './lib/opts.js';
@@ -31,7 +32,7 @@ function seoulMinuteOfWeek(now = new Date()) {
 
 export const setNextClassAlerts = onCall(callable(), async (request) => {
   // uid 는 남용 방지 게이트일 뿐 — pushSubscribe 와 같이 어디에도 저장하지 않는다.
-  requireAuth(request);
+  await requireActive(request);
   const { endpoint, lead, fireMinutes } = request.data ?? {};
   if (typeof endpoint !== 'string' || !endpoint.startsWith('https://') || endpoint.length > 1024) {
     invalid('잘못된 구독 정보입니다.');
@@ -68,7 +69,7 @@ export const setNextClassAlerts = onCall(callable(), async (request) => {
 // 절대 시각을 직접 고른다). 요일당 최대 1개라 fireMinutes 상한을 60이 아니라 7로 좁힌다.
 // 설계: docs/superpowers/specs/2026-09-03-daily-brief-and-app-report-design.md.
 export const setTodaySummaryAlert = onCall(callable(), async (request) => {
-  requireAuth(request);
+  await requireActive(request);
   const { endpoint, fireMinutes } = request.data ?? {};
   if (typeof endpoint !== 'string' || !endpoint.startsWith('https://') || endpoint.length > 1024) {
     invalid('잘못된 구독 정보입니다.');

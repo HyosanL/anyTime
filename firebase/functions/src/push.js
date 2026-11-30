@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { onCall, onRequest } from 'firebase-functions/v2/https';
-import { db, FieldValue, requireAuth, requireAdmin, invalid } from './lib/context.js';
+import { db, FieldValue, requireAdmin, invalid } from './lib/context.js';
+import { requireActive } from './lib/geoGate.js';
 import { pushFanoutUrl, pushFanoutSecret } from './lib/secrets.js';
 import { pushFanout } from './lib/pushFanout.js';
 import { callable } from './lib/opts.js';
@@ -46,7 +47,7 @@ function assertSubscriptionShape(endpoint, p256dh, authKey) {
 export const pushSubscribe = onCall(callable(), async (request) => {
   // uid is an abuse gate only, per push_subscribe()'s own comment — never
   // stored anywhere (pushSubscriptions has no uid field, design doc §3).
-  requireAuth(request);
+  await requireActive(request);
   const { endpoint, p256dh, auth: authKey } = request.data ?? {};
   assertSubscriptionShape(endpoint, p256dh, authKey);
 
@@ -66,7 +67,7 @@ export const pushSubscribe = onCall(callable(), async (request) => {
 });
 
 export const pushUnsubscribe = onCall(callable(), async (request) => {
-  requireAuth(request);
+  await requireActive(request);
   const { endpoint } = request.data ?? {};
   if (typeof endpoint !== 'string') invalid('잘못된 요청입니다.');
   // Old DELETE cascaded into post_watch via FK; here stale
@@ -78,7 +79,7 @@ export const pushUnsubscribe = onCall(callable(), async (request) => {
 });
 
 export const pushSetHot = onCall(callable(), async (request) => {
-  requireAuth(request);
+  await requireActive(request);
   const { endpoint, on } = request.data ?? {};
   if (typeof endpoint !== 'string') invalid('잘못된 요청입니다.');
 
@@ -91,7 +92,7 @@ export const pushSetHot = onCall(callable(), async (request) => {
 });
 
 export const pushWatch = onCall(callable(), async (request) => {
-  requireAuth(request);
+  await requireActive(request);
   const { endpoint, postId } = request.data ?? {};
   if (typeof endpoint !== 'string' || !postId) invalid('잘못된 요청입니다.');
 
@@ -110,7 +111,7 @@ export const pushWatch = onCall(callable(), async (request) => {
 });
 
 export const pushUnwatch = onCall(callable(), async (request) => {
-  requireAuth(request);
+  await requireActive(request);
   const { endpoint, postId } = request.data ?? {};
   if (typeof endpoint !== 'string' || !postId) invalid('잘못된 요청입니다.');
   await db.collection('boardPosts').doc(postId).collection('watchers').doc(subscriptionId(endpoint)).delete();
@@ -182,7 +183,7 @@ export const adminPushUnsubscribe = onCall(callable(), async (request) => {
   // Deleting your own subscription doesn't need admin — matches the old
   // function, which was REVOKE ALL + GRANT authenticated only (no is_admin()
   // check at all), scoped to auth.uid() in the WHERE clause.
-  const uid = requireAuth(request);
+  const uid = await requireActive(request);
   const { endpoint } = request.data ?? {};
   if (typeof endpoint !== 'string') invalid('잘못된 요청입니다.');
   await db.collection('adminPushSubscriptions').doc(`${uid}_${subscriptionId(endpoint)}`).delete();
@@ -221,7 +222,7 @@ function classifyStatus(status, detail) {
 }
 
 export const sendSelfTestPush = onCall(callable({ secrets: [pushFanoutUrl, pushFanoutSecret] }), async (request) => {
-  const uid = requireAuth(request);
+  const uid = await requireActive(request);
   await assertUnderLimit(uid, 'sendSelfTestPush');
   const { endpoint, kind } = request.data ?? {};
   if (typeof endpoint !== 'string' || !endpoint.startsWith('https://') || endpoint.length > 1024) {

@@ -54,6 +54,7 @@ export async function signup({ username, password, code, lat, lng, turnstileToke
   if (r.ok) return { status: 'OK', username: r.data?.username };
   const msg = r.message || '';
   if (r.status === 'already-exists') return { status: 'USERNAME_TAKEN' };
+  if (r.status === 'failed-precondition') return { status: 'GEO_NOT_CONFIGURED' };
   if (r.status === 'invalid-argument') return { status: msg.includes('비밀번호') ? 'WEAK_PASSWORD' : 'BAD_REQUEST' };
   if (r.status === 'permission-denied') {
     if (msg.includes('자동가입')) return { status: 'TURNSTILE' };

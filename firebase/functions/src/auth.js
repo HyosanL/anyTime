@@ -45,6 +45,17 @@ function matchSignupCode(secrets, rawCode) {
   return null;
 }
 
+// 위치 설정이 제대로 있는지. 좌표·반경이 비어 있으면 거리 계산이 NaN 이 되고 'NaN > 반경' 은 거짓이라
+// 검사를 그대로 통과해 버린다 — 설정 누락이 '어디서든 가입 가능'으로 조용히 열리면 안 되므로 실패로 닫는다.
+function assertGeoConfigured(secrets) {
+  const ok = Number.isFinite(secrets.campusLat) && Number.isFinite(secrets.campusLng)
+    && Number.isFinite(secrets.radiusM) && secrets.radiusM > 0;
+  if (!ok) {
+    console.error('[geo] campusLat/campusLng/radiusM 가 설정되지 않았습니다 — 가입·재인증을 막습니다.');
+    throw new HttpsError('failed-precondition', '위치 설정이 아직 되어 있지 않아요. 관리자에게 문의해 주세요.');
+  }
+}
+
 // auth.deleteUser + recursiveDelete of the /users/{uid} subtree (gradeEntries,
 // rankEntries, follows, favoriteBoards, timetables/*/entries, */customClasses —
 // Firestore has no FK cascade, unlike the old `cadet.id REFERENCES auth.users
@@ -98,6 +109,7 @@ export const signup = onCall(callable({ region: REGION, secrets: [turnstileSecre
   if (lat === null || lng === null) {
     throw new HttpsError('permission-denied', '위치 정보가 필요합니다.');
   }
+  assertGeoConfigured(secrets);
   const dist = haversineM(secrets.campusLat, secrets.campusLng, lat, lng);
   if (dist > (secrets.radiusM ?? 0)) {
     throw new HttpsError('permission-denied', '허용된 위치가 아닙니다.');
@@ -185,8 +197,9 @@ export const geoVerify = onCall(callable({ region: REGION }), async (request) =>
 
   const secretsSnap = await db.doc('config/secrets').get();
   const secrets = secretsSnap.data() ?? {};
+  assertGeoConfigured(secrets);
   const dist = haversineM(secrets.campusLat, secrets.campusLng, lat, lng);
-  if (dist > (secrets.radiusM ?? 0)) {
+  if (dist > secrets.radiusM) {
     throw new HttpsError('permission-denied', '허용된 위치가 아닙니다.');
   }
 
@@ -269,11 +282,37 @@ export const purgeExpiredAccounts = onSchedule(
     // auto-purged).
     const expiredSnap = await db.collection('users').where('geoVerifiedAt', '<', cutoff).get();
 
-    const results = await Promise.allSettled(expiredSnap.docs.map((doc) => deleteUserFully(doc.id)));
-    results.forEach((r, i) => {
-      if (r.status === 'rejected') {
-        console.error('[purgeExpiredAccounts] failed uid=', expiredSnap.docs[i].id, r.reason);
+    // 관리자는 삭제 대상에서 제외한다(마지막 관리자가 재인증을 놓쳐 지워지는 사고 방지).
+    const targets = expiredSnap.docs.filter((d) => d.get('isAdmin') !== true);
+    const skippedAdmins = expiredSnap.size - targets.length;
+
+    const results = await Promise.allSettled(targets.map((doc) => deleteUserFully(doc.id)));
+    let deleted = 0;
+    let failed = 0;
+    for (let i = 0; i < results.length; i++) {
+      const doc = targets[i];
+      if (results[i].status === 'rejected') {
+        failed++;
+        console.error('[purgeExpiredAccounts] failed uid=', doc.id, results[i].reason);
+        continue;
       }
-    });
+      deleted++;
+      // 삭제 감사 기록 — 누가(아이디) 언제 마지막으로 인증했고 언제 지워졌는지만 남긴다.
+      // 게시물·IP 등 활동 정보는 남기지 않는다(익명성). 관리자 전용(Rules: 클라이언트 접근 없음).
+      const entry = {
+        uid: doc.id,
+        username: doc.get('username') ?? null,
+        lastGeoVerifiedAt: doc.get('geoVerifiedAt') ?? null,
+        reason: 'geo-expired',
+        deletedAt: FieldValue.serverTimestamp(),
+      };
+      console.log('[purgeExpiredAccounts] deleted', JSON.stringify({ uid: entry.uid, username: entry.username }));
+      await db.collection('accountPurgeLog').add(entry).catch((e) => {
+        console.error('[purgeExpiredAccounts] audit write failed uid=', doc.id, e);
+      });
+    }
+    console.log('[purgeExpiredAccounts] summary', JSON.stringify({
+      cutoff: cutoff.toISOString(), candidates: expiredSnap.size, deleted, failed, skippedAdmins,
+    }));
   }
 );

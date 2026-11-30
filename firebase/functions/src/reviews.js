@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { onDocumentWritten } from 'firebase-functions/v2/firestore';
-import { db, FieldValue, Timestamp, requireAuth, invalid } from './lib/context.js';
+import { db, FieldValue, Timestamp, invalid } from './lib/context.js';
+import { requireActive } from './lib/geoGate.js';
 import { actorHashSalt, pushFanoutUrl, pushFanoutSecret } from './lib/secrets.js';
 import { actorHash } from './lib/hash.js';
 import { hashPassword, verifyPassword } from './lib/password.js';
@@ -21,7 +22,7 @@ function isValidScore(v) {
 }
 
 export const createReview = onCall(callable(), async (request) => {
-  const uid = requireAuth(request);
+  const uid = await requireActive(request);
   await assertUnderLimit(uid, 'createReview');
   const {
     courseCode, professorCode, year, term, sectionNo,
@@ -87,7 +88,7 @@ export const createReview = onCall(callable(), async (request) => {
 });
 
 export const deleteReview = onCall(callable(), async (request) => {
-  const uid = requireAuth(request);
+  const uid = await requireActive(request);
   const { id, postPassword } = request.data ?? {};
   if (!id) invalid('id가 필요합니다.');
 
@@ -120,7 +121,7 @@ export const deleteReview = onCall(callable(), async (request) => {
 // so `reactions` stays report-only for dismissReport / feedback.js), plus a
 // per-uid rate limit. `on:false` reverses a like.
 export const likeReview = onCall(callable({ secrets: [actorHashSalt] }), async (request) => {
-  const uid = requireAuth(request);
+  const uid = await requireActive(request);
   const { id, on } = request.data ?? {};
   if (!id) invalid('id가 필요합니다.');
   await assertUnderLimit(uid, 'likeReview');
@@ -147,7 +148,7 @@ export const likeReview = onCall(callable({ secrets: [actorHashSalt] }), async (
 });
 
 export const reportReview = onCall(callable({ secrets: [actorHashSalt, pushFanoutUrl, pushFanoutSecret] }), async (request) => {
-  const uid = requireAuth(request);
+  const uid = await requireActive(request);
   const { id, endpoint } = request.data ?? {};
   if (!id) invalid('id가 필요합니다.');
   await assertUnderLimit(uid, 'reportContent');

@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import { onCall } from 'firebase-functions/v2/https';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
-import { db, FieldValue, requireAuth, invalid } from './lib/context.js';
+import { db, FieldValue, invalid } from './lib/context.js';
+import { requireActive } from './lib/geoGate.js';
 import { pushFanoutUrl, pushFanoutSecret } from './lib/secrets.js';
 import { adminPush } from './lib/adminNotify.js';
 import { callable } from './lib/opts.js';
@@ -18,7 +19,7 @@ function subscriptionId(endpoint) {
 // 익명성 원칙). 자유 텍스트라 corrections 처럼 대상·자동반영 로직은 없다.
 // 설계: docs/superpowers/specs/2026-09-03-daily-brief-and-app-report-design.md
 export const submitAppReport = onCall(callable({ secrets: [pushFanoutUrl, pushFanoutSecret] }), async (request) => {
-  const uid = requireAuth(request);
+  const uid = await requireActive(request);
   await assertUnderLimit(uid, 'submitAppReport');
   const { text, path, ua, standalone, sw } = request.data ?? {};
 
@@ -63,7 +64,7 @@ export const submitAppReport = onCall(callable({ secrets: [pushFanoutUrl, pushFa
 // 열거 불가 — 푸시 endpoint 와 같은 위협 모델). subId·ua·path 는
 // 돌려주지 않는다(기기엔 불필요).
 export const getMyAppReports = onCall(callable(), async (request) => {
-  requireAuth(request);
+  await requireActive(request);
   const ids = Array.isArray(request.data?.ids) ? request.data.ids : [];
   const clean = [...new Set(ids)]
     .filter((x) => typeof x === 'string' && x.length > 0 && x.length <= 64)

@@ -79,7 +79,7 @@ function GeoBlockScreen() {
 
 function GeoBanner() {
   const { geo, refreshCadet } = useAuthContext();
-  if (!geo || geo.expired || geo.daysLeft == null || geo.daysLeft > 10) return null;
+  if (!geo || geo.expired || geo.daysLeft == null || geo.daysLeft > 20) return null;
   return (
     <div className="banner-warn">
       <span>위치 인증 만료 {geo.daysLeft}일 전 — 교내에서 갱신하세요.</span>

@@ -1,5 +1,6 @@
 import { onCall } from 'firebase-functions/v2/https';
-import { db, requireAuth, invalid, FieldValue } from './lib/context.js';
+import { db, invalid, FieldValue } from './lib/context.js';
+import { requireActive } from './lib/geoGate.js';
 import { callable } from './lib/opts.js';
 
 // Port of timetable/timetable_entry/custom_class + the four trigger functions
@@ -36,7 +37,7 @@ function clockToMin(v) {
 //  1. createTimetable — port of the INSERT half of timetable_set_guard()
 // =====================================================================
 export const createTimetable = onCall(callable(), async (request) => {
-  const uid = requireAuth(request);
+  const uid = await requireActive(request);
   const { year, term, name, isPrimary } = request.data || {};
   if (!Number.isInteger(year) || !Number.isInteger(term)) invalid('학기 정보가 올바르지 않습니다.');
   if (typeof name !== 'string' || name.length > 20) invalid('시간표 이름은 20자 이하로 입력하세요.');
@@ -73,7 +74,7 @@ export const createTimetable = onCall(callable(), async (request) => {
 //  2. setPrimaryTimetable — explicit "make this the confirmed timetable"
 // =====================================================================
 export const setPrimaryTimetable = onCall(callable(), async (request) => {
-  const uid = requireAuth(request);
+  const uid = await requireActive(request);
   const { timetableId } = request.data || {};
   if (!timetableId) invalid('시간표를 지정하세요.');
 
@@ -101,7 +102,7 @@ export const setPrimaryTimetable = onCall(callable(), async (request) => {
 // `timetables/{id}` is blanket `allow write: if false` in firestore.rules,
 // same reasoning as every other write in this file.
 export const renameTimetable = onCall(callable(), async (request) => {
-  const uid = requireAuth(request);
+  const uid = await requireActive(request);
   const { timetableId, name } = request.data || {};
   const trimmed = String(name || '').trim();
   if (!timetableId) invalid('시간표를 지정하세요.');
@@ -118,7 +119,7 @@ export const renameTimetable = onCall(callable(), async (request) => {
 //  3. deleteTimetable — port of timetable_repromote() + cascade delete
 // =====================================================================
 export const deleteTimetable = onCall(callable(), async (request) => {
-  const uid = requireAuth(request);
+  const uid = await requireActive(request);
   const { timetableId } = request.data || {};
   if (!timetableId) invalid('시간표를 지정하세요.');
 
@@ -171,7 +172,7 @@ async function checkEntryOverlap(tx, ttRef, newTimes) {
 }
 
 export const addTimetableEntry = onCall(callable(), async (request) => {
-  const uid = requireAuth(request);
+  const uid = await requireActive(request);
   const { timetableId, courseCode, year, term, sectionNo } = request.data || {};
   if (!timetableId) invalid('시간표를 지정하세요.');
   if (typeof courseCode !== 'string' || !courseCode) invalid('과목을 지정하세요.');
@@ -215,7 +216,7 @@ export const addTimetableEntry = onCall(callable(), async (request) => {
 });
 
 export const removeTimetableEntry = onCall(callable(), async (request) => {
-  const uid = requireAuth(request);
+  const uid = await requireActive(request);
   const { timetableId, courseCode, year, term, sectionNo } = request.data || {};
   if (!timetableId) invalid('시간표를 지정하세요.');
   if (typeof courseCode !== 'string' || !courseCode) invalid('과목을 지정하세요.');
@@ -280,7 +281,7 @@ async function checkCustomClassOverlap(tx, ttRef, { day, startMin, endMin, exclu
 }
 
 export const addCustomClass = onCall(callable(), async (request) => {
-  const uid = requireAuth(request);
+  const uid = await requireActive(request);
   const { timetableId, title, day, startMin, endMin, room } = request.data || {};
   if (!timetableId) invalid('시간표를 지정하세요.');
   validateCustomClassFields({ title, day, startMin, endMin });
@@ -306,7 +307,7 @@ export const addCustomClass = onCall(callable(), async (request) => {
 });
 
 export const updateCustomClass = onCall(callable(), async (request) => {
-  const uid = requireAuth(request);
+  const uid = await requireActive(request);
   const { timetableId, customClassId, title, day, startMin, endMin, room } = request.data || {};
   if (!timetableId || !customClassId) invalid('직접추가 강의를 지정하세요.');
   validateCustomClassFields({ title, day, startMin, endMin });
@@ -325,7 +326,7 @@ export const updateCustomClass = onCall(callable(), async (request) => {
 });
 
 export const deleteCustomClass = onCall(callable(), async (request) => {
-  const uid = requireAuth(request);
+  const uid = await requireActive(request);
   const { timetableId, customClassId } = request.data || {};
   if (!timetableId || !customClassId) invalid('직접추가 강의를 지정하세요.');
   await timetablesCol(uid).doc(timetableId).collection('customClasses').doc(customClassId).delete();
@@ -336,7 +337,7 @@ export const deleteCustomClass = onCall(callable(), async (request) => {
 //  7. searchSharedUsers — port of search_shared_users()
 // =====================================================================
 export const searchSharedUsers = onCall(callable(), async (request) => {
-  const uid = requireAuth(request);
+  const uid = await requireActive(request);
   const q = String(request.data?.q ?? '').trim();
   if (!q) return [];
 
@@ -428,7 +429,7 @@ async function galleryRowFor(uid, followDoc, current) {
 }
 
 export const getSharedGallery = onCall(callable(), async (request) => {
-  const uid = requireAuth(request);
+  const uid = await requireActive(request);
 
   const followSnap = await db.collection('users').doc(uid).collection('follows').get();
   if (followSnap.empty) return [];

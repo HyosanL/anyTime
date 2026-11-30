@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto';
 import { onCall, onRequest, HttpsError } from 'firebase-functions/v2/https';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { onDocumentCreated, onDocumentUpdated } from 'firebase-functions/v2/firestore';
-import { db, FieldValue, Timestamp, requireAuth, invalid } from './lib/context.js';
+import { db, FieldValue, Timestamp, invalid } from './lib/context.js';
+import { requireActive } from './lib/geoGate.js';
 import { callable } from './lib/opts.js';
 import { actorHashSalt, pushFanoutUrl, pushFanoutSecret } from './lib/secrets.js';
 import { actorHash } from './lib/hash.js';
@@ -67,7 +68,7 @@ async function deleteCommentTree(postRef, commentId) {
 }
 
 export const createBoard = onCall(callable(), async (request) => {
-  const uid = requireAuth(request);
+  const uid = await requireActive(request);
   await assertUnderLimit(uid, 'createBoard');
   const { name } = request.data ?? {};
   const trimmed = typeof name === 'string' ? name.trim() : '';
@@ -89,7 +90,7 @@ export const createBoard = onCall(callable(), async (request) => {
 });
 
 export const createPost = onCall(callable(), async (request) => {
-  const uid = requireAuth(request);
+  const uid = await requireActive(request);
   await assertUnderLimit(uid, 'createPost');
   const { boardId, title, content, imageKeys, postPassword } = request.data ?? {};
   if (!boardId) invalid('게시판을 지정하세요.');
@@ -141,7 +142,7 @@ export const createPost = onCall(callable(), async (request) => {
 });
 
 export const getPost = onCall(callable(), async (request) => {
-  const uid = requireAuth(request);
+  const uid = await requireActive(request);
   const { postId, view } = request.data ?? {};
   if (!postId) invalid('잘못된 요청입니다.');
   await boardEnabledGuard(uid);
@@ -165,7 +166,7 @@ export const getPost = onCall(callable(), async (request) => {
 });
 
 export const boardReact = onCall(callable({ secrets: [actorHashSalt, pushFanoutUrl, pushFanoutSecret] }), async (request) => {
-  const uid = requireAuth(request);
+  const uid = await requireActive(request);
   const { postId, kind, endpoint } = request.data ?? {};
   if (!postId) invalid('잘못된 요청입니다.');
   if (!['like', 'dislike', 'report', 'unlike', 'undislike'].includes(kind)) invalid('잘못된 요청입니다.');
@@ -289,7 +290,7 @@ export const boardReact = onCall(callable({ secrets: [actorHashSalt, pushFanoutU
 });
 
 export const createComment = onCall(callable(), async (request) => {
-  const uid = requireAuth(request);
+  const uid = await requireActive(request);
   await assertUnderLimit(uid, 'createComment');
   const { postId, parentId, content, postPassword } = request.data ?? {};
   if (!postId) invalid('잘못된 요청입니다.');
@@ -324,7 +325,7 @@ export const createComment = onCall(callable(), async (request) => {
 });
 
 export const deletePost = onCall(callable(), async (request) => {
-  const uid = requireAuth(request);
+  const uid = await requireActive(request);
   const { postId, postPassword } = request.data ?? {};
   if (!postId) invalid('잘못된 요청입니다.');
 
@@ -350,7 +351,7 @@ export const deletePost = onCall(callable(), async (request) => {
 });
 
 export const deleteComment = onCall(callable(), async (request) => {
-  const uid = requireAuth(request);
+  const uid = await requireActive(request);
   const { postId, commentId, postPassword } = request.data ?? {};
   if (!postId || !commentId) invalid('잘못된 요청입니다.');
 
