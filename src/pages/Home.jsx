@@ -9,7 +9,7 @@ import TimetableGrid from '../components/TimetableGrid';
 import TimetableSummary from '../components/TimetableSummary';
 import TimetableSwitcher from '../components/TimetableSwitcher';
 import { PaletteSheet } from '../components/PalettePicker';
-import { getCatalog, subscribeCatalog, buildMyTimetable, currentSemester, semesterList } from '../lib/cache';
+import { getCatalog, getCatalogCached, subscribeCatalog, buildMyTimetable, currentSemester, semesterList } from '../lib/cache';
 import { buildCommonBlocks, blockKey, readHidden, hideBlock, unhideAll } from '../lib/commonBlock';
 import {
   listTimetables, readTimetablesCache, listEntries, readEntriesCache,
@@ -98,7 +98,9 @@ export default function Home() {
   const [summary, setSummary] = useState(null);
   // 게시판 활성 여부는 부팅 RPC 로 이미 와 있다 — 홈 진입마다 board_enabled() 를 따로 부르지 않는다.
   // 게시판은 전역 스위치 + 본인의 커뮤니티 모드(cadet.communityEnabled)가 모두 켜져야 보인다.
-  const boardOn = settings.boardEnabled && cadet?.communityEnabled === true;
+  // 서버가 '열림'을 확인했고(boardOpen===true), 지금 로그인한 본인 프로필(캐시가 다른 계정 것이 아님)이
+  // 권한을 가진 경우에만 보인다 — 응답 전·캐시 불일치 순간에 카드가 비치지 않게 모두 엄격히 확인.
+  const boardOn = settings.boardOpen === true && !!session && cadet?.id === session.uid && cadet?.communityEnabled === true;
 
   const selected = useMemo(
     () => timetables.find((t) => t.id === selectedId) ?? null,
@@ -198,17 +200,20 @@ export default function Home() {
     if (!uid) return;
     let active = true;
     (async () => {
-      const [cat, cachedList] = await Promise.all([
-        // cache-first → 대개 즉시. 관리자가 강의 정보를 고쳤으면 뒤에서 다시 받고,
-        // 끝나면 아래 subscribeCatalog 가 격자에 밀어 넣는다.
-        getCatalog().catch(() => null),
+      // 1) 기기 캐시만으로 즉시 그린다 — 네트워크를 기다리지 않는다(느린 망·오프라인에서도 시간표가 뜬다).
+      //    예전엔 여기서 getCatalog() 를 기다렸는데, 캐시가 비어 있으면 서버 동기화(6개 컬렉션)가
+      //    끝날 때까지 캐시된 시간표 목록까지 같이 막혔다.
+      const [cat0, cachedList] = await Promise.all([
+        getCatalogCached(),
         readTimetablesCache(),
       ]);
       if (!active) return;
-      const cur = cat ? currentSemester(cat) : null;
-      setCatalog(cat);
+      if (cat0) setCatalog(cat0);
+      const cur0 = cat0 ? currentSemester(cat0) : null;
+      let cat = cat0;
+      let cur = cur0;
 
-      const cachedPick = pickTimetable(cachedList, cur, readSelectedId(), readSelectedAt());
+      const cachedPick = pickTimetable(cachedList, cur0, readSelectedId(), readSelectedAt());
       if (cachedPick) {
         setTimetables(cachedList);
         setSelectedId(cachedPick.id);
@@ -216,6 +221,16 @@ export default function Home() {
         setCustomClasses(readCustomCache(cachedPick.id));
       }
       if (active) setLoading(false);
+
+      // 2) 카탈로그: 캐시가 있으면 이 호출은 즉시 반환(+낡았으면 뒤에서 갱신), 없을 때만 서버에서 받는다.
+      //    실패해도 위 캐시 화면은 그대로다.
+      if (!cat) {
+        cat = await getCatalog().catch(() => null);
+        if (!active) return;
+        if (cat) { setCatalog(cat); cur = currentSemester(cat); }
+      } else {
+        getCatalog().catch(() => {});   // 캐시 반환 + 시한 지났으면 백그라운드 갱신
+      }
 
       try {
         let list = await listTimetables();

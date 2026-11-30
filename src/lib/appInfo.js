@@ -2,7 +2,7 @@
 //  부팅 시 서버에서 한 번 읽는 값 묶음 (config/app 문서)
 //  - geoValidDays  : 위치 재인증 유효기간
 //  - catalogVersion: 카탈로그 변경 일련번호(관리자가 강의 정보를 고칠 때마다 +1)
-//  - boardEnabled  : 익명게시판 전체 활성화(관리자 긴급 차단 스위치)
+//  - boardOpen     : 익명게시판 전체 활성화(관리자 긴급 차단 스위치). 레거시 키 boardEnabled 는 구버전 앱용
 //  - reviewMinDays : 강의평 작성 자격 일수
 //
 //  요청을 새로 늘리지 않는 것이 요점이다. config/app 문서 하나에서 나오는 값은 전부 여기에 싣는다.
@@ -18,7 +18,7 @@ import { db } from '../firebase';
 export const BOOT_DEFAULTS = {
   geoValidDays: 90,
   catalogVersion: null,
-  boardEnabled: true,
+  boardOpen: null, // 서버 응답 전엔 '모름' — 게시판 카드는 서버가 열려 있다고 확인한 뒤에만 보인다
   reviewMinDays: 30,
 };
 
@@ -34,7 +34,8 @@ export function fetchBootInfo() {
       return {
         geoValidDays: data?.geoValidDays ?? BOOT_DEFAULTS.geoValidDays,
         catalogVersion: data?.catalogVersion ?? BOOT_DEFAULTS.catalogVersion,
-        boardEnabled: data?.boardEnabled ?? BOOT_DEFAULTS.boardEnabled,
+        // boardOpen 이 실제 스위치. 없으면(마이그레이션 전) 레거시 boardEnabled, 그것도 없으면 열림.
+        boardOpen: data?.boardOpen ?? data?.boardEnabled ?? true,
         reviewMinDays: data?.reviewMinDays ?? BOOT_DEFAULTS.reviewMinDays,
       };
     })

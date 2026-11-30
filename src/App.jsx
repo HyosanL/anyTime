@@ -103,7 +103,7 @@ function BoardRoute({ children }) {
   const { settings, cadet } = useAuthContext();
   // 해당 모드가 꺼진 계정엔 기능이 있다는 티를 내지 않고 홈으로 돌려보낸다.
   if (cadet && cadet.communityEnabled !== true) return <Navigate to="/" replace />;
-  if (settings && settings.boardEnabled === false) {
+  if (settings && settings.boardOpen === false) {
     return (
       <div className="page-center" style={{ flexDirection: 'column', gap: '0.55rem', textAlign: 'center', padding: '2rem 1.25rem' }}>
         <span aria-hidden="true" style={{ fontSize: '2.6rem' }}>🚧</span>

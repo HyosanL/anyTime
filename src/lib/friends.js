@@ -7,6 +7,7 @@ import {
 } from 'firebase/firestore';
 import { auth, db } from '../firebase';
 import { callFn } from './functions';
+import { kvGet, kvSet } from './cache';
 
 function followsCol(uid) {
   return collection(db, 'users', uid, 'follows');
@@ -33,14 +34,20 @@ export async function searchSharedUsers(q) {
 // getSharedGallery 함수는 entries 를 { sectionKey } 로 돌려준다(sections 문서ID 필드명과
 // 맞춘 서버 쪽 이름) — cache.js 의 buildMyTimetable 은 entries[].sectionId 를 읽으므로
 // 여기서 sectionId 로 맞춰 돌려준다(그대로 넘기면 내 시간표 조립이 조용히 빈 격자가 된다).
+// 실패(망 불안정·오프라인)는 빈 목록이 아니라 예외로 알린다 — 호출부가 기기 캐시를 그대로 보여 줄 수 있게.
 export async function getGallery() {
   const res = await callFn('getSharedGallery');
-  if (!res.ok) return [];
+  if (!res.ok) throw new Error(res.status || 'ERROR');
   return (res.data || []).map((row) => ({
     ...row,
     entries: (row.entries || []).map((e) => ({ sectionId: e.sectionKey })),
   }));
 }
+
+// 갤러리 기기 캐시(IndexedDB) — 느리거나 끊긴 망에서도 마지막으로 본 친구 시간표를 즉시 보여 준다.
+const galleryKey = (uid) => `friends:gallery:${uid}`;
+export const readGalleryCache = (uid) => (uid ? kvGet(galleryKey(uid)) : Promise.resolve(undefined));
+export const writeGalleryCache = (uid, rows) => (uid ? kvSet(galleryKey(uid), rows) : Promise.resolve());
 
 // 팔로우 / 언팔로우 / 별칭 — follows(내 서브컬렉션만). uid = 내 세션 유저 id.
 export function followUser(uid, followeeId, nickname) {

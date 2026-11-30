@@ -684,7 +684,7 @@ async function getAppSetting() {
       reviewMinDays: app.reviewMinDays ?? null,
       geoValidDays: app.geoValidDays ?? null,
       accountDeleteDays: secrets.accountDeleteDays ?? null,
-      boardEnabled: app.boardEnabled ?? null,
+      boardEnabled: app.boardOpen ?? app.boardEnabled ?? null, // 화면에는 실제 스위치(boardOpen)를 보인다
       hotThreshold: secrets.hotThreshold ?? null,
       reportDeleteCount: secrets.reportDeleteCount ?? null,
       reportBurstCount: secrets.reportBurstCount ?? null,
@@ -708,7 +708,9 @@ async function setAppSetting(uid, payload) {
 }
 
 async function setBoardEnabled(uid, payload) {
-  await db.doc('config/app').set({ boardEnabled: !!payload.value }, { merge: true });
+  // 실제 스위치는 boardOpen. boardEnabled 는 구버전 앱용 레거시 키라 항상 false 로 둔다
+  // (구버전은 이 값이 false 가 아니면 사용자별 권한을 모른 채 게시판 카드를 보여 준다).
+  await db.doc('config/app').set({ boardOpen: !!payload.value, boardEnabled: false }, { merge: true });
   return { status: 'OK' };
 }
 

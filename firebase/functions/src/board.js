@@ -25,7 +25,9 @@ async function boardEnabledGuard(uid) {
     db.doc('config/app').get(),
     db.doc(`users/${uid}`).get(),
   ]);
-  if (appConfigSnap.get('boardEnabled') === false) {
+  // boardOpen 이 실제 스위치. 없으면(마이그레이션 전) 레거시 boardEnabled 로 폴백한다.
+  const open = appConfigSnap.get('boardOpen') ?? appConfigSnap.get('boardEnabled');
+  if (open === false) {
     throw new HttpsError('failed-precondition', '익명게시판이 비활성화되었습니다.');
   }
   if (userSnap.get('communityEnabled') !== true) {

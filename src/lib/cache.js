@@ -194,6 +194,13 @@ export async function getCatalog({ force = false } = {}) {
   return { ...cached, fromCache: true };
 }
 
+// 네트워크를 전혀 타지 않고 기기 캐시만 읽는다(없으면 null). 화면을 '즉시' 그려야 할 때 쓴다 —
+// getCatalog 는 캐시가 없으면 서버 동기화가 끝날 때까지 기다리므로, 느린 망에서 화면이 멈춘다.
+export async function getCatalogCached() {
+  const cached = await readCache();
+  return cached[SYNCED_KEY] > 0 ? { ...cached, fromCache: true } : null;
+}
+
 // 캐시 비우기 (학기 변경 등). 버전 도장도 함께 지운다 — 안 지우면 다음 확인에서
 // '버전 같음'으로 보여 빈 캐시를 다시 채우지 않는다.
 export async function clearCatalog() {

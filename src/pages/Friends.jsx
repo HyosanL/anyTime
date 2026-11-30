@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuthContext } from '../contexts/AuthContext';
-import { getCatalog, buildMyTimetable } from '../lib/cache';
+import { getCatalog, getCatalogCached, buildMyTimetable } from '../lib/cache';
 import { buildCommonBlocks } from '../lib/commonBlock';
-import { setTtPublic, searchSharedUsers, getGallery, followUser, unfollowUser, setNickname, reorderFollows } from '../lib/friends';
+import { setTtPublic, searchSharedUsers, getGallery, readGalleryCache, writeGalleryCache, followUser, unfollowUser, setNickname, reorderFollows } from '../lib/friends';
 import TimetableGrid from '../components/TimetableGrid';
 import BackButton from '../components/BackButton';
 import '../styles/friends.css';
@@ -41,7 +41,13 @@ export default function Friends() {
   const [searching, setSearching] = useState(false);
   const seq = useRef(0);
 
-  useEffect(() => { getCatalog().then(setCatalog).catch(() => {}); }, []);
+  // 카탈로그: 기기 캐시로 즉시 → 캐시가 없을 때만 서버(느린 망에서 화면이 멈추지 않게)
+  useEffect(() => {
+    let on = true;
+    getCatalogCached().then((c) => { if (on && c) setCatalog(c); });
+    getCatalog().then((c) => { if (on) setCatalog(c); }).catch(() => {});
+    return () => { on = false; };
+  }, []);
 
   // 스택 카드는 sticky 로 '앱 헤더 아래'에 붙는다 — 헤더 높이(노치 포함)를 재서 top 오프셋으로 쓴다.
   useEffect(() => {
@@ -51,10 +57,22 @@ export default function Friends() {
     return () => window.removeEventListener('resize', measure);
   }, []);
 
+  // 캐시 먼저(즉시) → 서버 응답으로 교체. 망이 느리거나 끊겨도 마지막으로 본 목록을 그대로 둔다.
+  const [galleryStale, setGalleryStale] = useState(false);
   const loadGallery = useCallback(async () => {
-    try { setGallery(await getGallery()); } catch { setGallery([]); }
-  }, []);
-  useEffect(() => { loadGallery(); }, [loadGallery]);
+    const cached = await readGalleryCache(uid);
+    if (Array.isArray(cached)) setGallery((prev) => prev ?? cached);
+    try {
+      const fresh = await getGallery();
+      setGallery(fresh);
+      setGalleryStale(false);
+      writeGalleryCache(uid, fresh);
+    } catch {
+      setGalleryStale(true);
+      setGallery((prev) => prev ?? (Array.isArray(cached) ? cached : []));   // 캐시도 없을 때만 빈 목록
+    }
+  }, [uid]);
+  useEffect(() => { if (uid) loadGallery(); }, [uid, loadGallery]);
 
   // 내 프로필의 공개값이 뒤늦게 로드되면 반영
   useEffect(() => { if (cadet) setPub(!!cadet.ttPublic); }, [cadet?.ttPublic]);
@@ -170,6 +188,9 @@ export default function Friends() {
               <button className="link-btn" onClick={() => setReorderOpen(true)}>순서 편집</button>
             )}
           </div>
+          {galleryStale && gallery && gallery.length > 0 && (
+            <p className="muted center" style={{ fontSize: '0.8rem' }}>네트워크가 불안정해 마지막으로 저장된 시간표를 보여드려요.</p>
+          )}
           {gallery === null ? (
             <p className="muted center">불러오는 중…</p>
           ) : gallery.length === 0 ? (

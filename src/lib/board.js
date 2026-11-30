@@ -146,7 +146,7 @@ export function removeFavorite(boardId) {
   if (!uid) return Promise.resolve();
   return deleteDoc(doc(db, 'users', uid, 'favoriteBoards', boardId));
 }
-// (게시판 활성 여부는 부팅 시 이미 온다 — useAuthContext().settings.boardEnabled.
+// (게시판 활성 여부는 부팅 시 이미 온다 — useAuthContext().settings.boardOpen.
 //  화면마다 따로 확인하지 않는다. 관리자가 잠그면 앱 복귀 확인에서 반영된다.)
 
 // 목록 페이지네이션: Firestore 웹 SDK 에는 offset 이 없어(옛 .range() 오프셋 방식은

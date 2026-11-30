@@ -43,7 +43,7 @@ export default function Board() {
   const [writing, setWriting] = useState(false);
   // 게시판 활성 여부는 부팅 RPC 로 이미 와 있다(마운트마다 board_enabled() 를 부르지 않는다).
   const { settings } = useAuthContext();
-  const enabled = settings.boardEnabled;
+  const enabled = settings.boardOpen !== false;
   const [pTitle, setPTitle] = useState('');
   const [content, setContent] = useState('');
   const [password, setPassword] = useState('');
