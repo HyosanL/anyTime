@@ -9,6 +9,7 @@ export {
   geoVerify,
   setSignupCode,
   enableCommunity,
+  redeemCode,
   syncAdminClaim,
   purgeExpiredAccounts,
 } from './src/auth.js';

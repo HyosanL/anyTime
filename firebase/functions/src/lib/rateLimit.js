@@ -24,6 +24,7 @@ export const LIMITS = {
   submitAppReport: { limit: 20, windowSec: DAY },
   replyFeedbackThread: { limit: 30, windowSec: HOUR },
   sendSelfTestPush: { limit: 5, windowSec: HOUR },
+  redeemCode: { limit: 10, windowSec: HOUR }, // 코드 무차별 대입 방지
 };
 
 // Pure decision — no Firestore. `doc` is { count, windowStartMs } or null.

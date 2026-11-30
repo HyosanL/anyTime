@@ -14,6 +14,8 @@ import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { auth, db, FieldValue, requireAuth, requireAdmin, invalid } from './lib/context.js';
 import { callable } from './lib/opts.js';
 import { turnstileSecret, verifyTurnstile } from './lib/turnstile.js';
+import { FEATURES, matchFeatureCode, codeFieldForKind } from './lib/featureCodes.js';
+import { assertUnderLimit } from './lib/rateLimit.js';
 
 const REGION = 'asia-northeast3';
 
@@ -31,16 +33,15 @@ function haversineM(lat1, lng1, lat2, lng2) {
   return 2 * R * Math.asin(Math.sqrt(a));
 }
 
-// 입력 코드가 어느 가입코드와 맞는지: 'community' | 'basic' | null. 대소문자·앞뒤 공백 무시.
-// 두 코드를 같게 설정해도 커뮤니티가 우선하지 않도록 일반을 먼저 보지 않고, 커뮤니티를 먼저 본다.
+// 입력 코드가 어느 가입코드와 맞는지: 기능 키(FEATURES) | 'basic' | null. 대소문자·앞뒤 공백 무시.
+// 기능 코드를 먼저 본다 — 기본 코드와 같게 설정돼도 기능 코드가 우선한다.
 function matchSignupCode(secrets, rawCode) {
+  const feature = matchFeatureCode(secrets, rawCode);
+  if (feature) return feature;
   const norm = (v) => String(v ?? '').trim().toLowerCase();
   const code = norm(rawCode);
-  if (!code) return null;
-  const community = norm(secrets.communitySignupCode);
-  if (community && code === community) return 'community';
   const basic = norm(secrets.signupCode);
-  if (basic && code === basic) return 'basic';
+  if (code && basic && code === basic) return 'basic';
   return null;
 }
 
@@ -138,9 +139,9 @@ export const signup = onCall(callable({ region: REGION, secrets: [turnstileSecre
         username,
         isAdmin: false,
         ttPublic: false,
-        // 커뮤니티(익명게시판) 접근 권한 — 커뮤니티 가입코드로 가입했거나 이후 enableCommunity 로 켠 경우만 true.
+        // 기능 잠금해제 플래그(communityEnabled 등) — 해당 기능 코드로 가입했거나 이후 redeemCode 로 푼 경우만 true.
         // 클라이언트는 직접 못 쓴다(Rules allowlist 밖).
-        communityEnabled: mode === 'community',
+        ...Object.fromEntries(Object.values(FEATURES).map((f) => [f.flag, f.key === mode])),
         postCount: 0,
         // Account age — gates report auto-deletion (accountAge.js). geoVerifiedAt
         // can't serve this: geoVerify() overwrites it on every re-check.
@@ -204,24 +205,32 @@ export const setSignupCode = onCall(callable({ region: REGION }), async (request
   requireAdmin(request);
   const code = String(request.data?.code ?? '').trim().toUpperCase();
   if (!/^[A-Z0-9]{6,}$/.test(code)) invalid('가입 코드는 대문자 영문+숫자 6자 이상이어야 합니다.');
-  const field = request.data?.kind === 'community' ? 'communitySignupCode' : 'signupCode';
+  const field = codeFieldForKind(request.data?.kind);
   await db.doc('config/secrets').set({ [field]: code }, { merge: true });
   return { status: 'OK' };
 });
 
-// 가입 후 프로필 화면에서 커뮤니티 가입코드를 입력해 커뮤니티 모드를 켠다(일반 → 커뮤니티 단방향).
+// 가입 후 프로필 화면에서 기능 코드를 입력해 해당 기능을 잠금해제한다(단방향).
+// 코드는 여러 개가 될 수 있다 — lib/featureCodes.js 의 FEATURES 에 추가하면 된다.
 // 위치 재검증은 하지 않는다 — 이미 지오펜스를 통과한 가입자이며, 정기 재인증은 geoVerify 가 맡는다.
-export const enableCommunity = onCall(callable({ region: REGION }), async (request) => {
+// 응답: { status:'OK', feature, label, already } — 어떤 기능이 풀렸는지(이미 풀려 있었는지)를 알려준다.
+async function redeem(request) {
   const uid = requireAuth(request);
   const code = String(request.data?.code ?? '').trim();
-  if (!code) invalid('가입 코드를 입력하세요.');
+  if (!code) invalid('코드를 입력하세요.');
+  await assertUnderLimit(uid, 'redeemCode');
   const secretsSnap = await db.doc('config/secrets').get();
-  if (matchSignupCode(secretsSnap.data() ?? {}, code) !== 'community') {
-    throw new HttpsError('permission-denied', '코드가 올바르지 않습니다.');
-  }
-  await db.doc(`users/${uid}`).update({ communityEnabled: true });
-  return { status: 'OK' };
-});
+  const key = matchFeatureCode(secretsSnap.data() ?? {}, code);
+  if (!key) throw new HttpsError('permission-denied', '코드가 올바르지 않습니다.');
+  const f = FEATURES[key];
+  const userRef = db.doc(`users/${uid}`);
+  const already = (await userRef.get()).get(f.flag) === true;
+  if (!already) await userRef.update({ [f.flag]: true });
+  return { status: 'OK', feature: key, label: f.label, already };
+}
+export const redeemCode = onCall(callable({ region: REGION }), redeem);
+// 구버전 앱(캐시된 PWA)이 부르던 이름 — 같은 동작.
+export const enableCommunity = onCall(callable({ region: REGION }), redeem);
 
 // New mechanism (design doc §2): Firestore has cadet.is_admin as a plain
 // field, but requireAdmin() and Firestore rules both key off the Auth custom

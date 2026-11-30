@@ -5,6 +5,7 @@ import { archiveDeleted } from '../lib/archive.js';
 import { pushFanout } from '../lib/pushFanout.js';
 import { pushFanoutUrl, pushFanoutSecret } from '../lib/secrets.js';
 import { askFeedbackQuestionInternal } from '../feedbackThreads.js';
+import { codeFieldForKind } from '../lib/featureCodes.js';
 
 // 관리자 username 스냅샷 — 스레드 메시지에 "누가 썼는지"(관리자끼리만 보임).
 async function adminNameOf(uid) {
@@ -195,7 +196,7 @@ async function getSignupCode() {
 async function setSignupCode(uid, payload) {
   const code = String(payload.code ?? '').trim().toUpperCase();
   if (!/^[A-Z0-9]{6,}$/.test(code)) invalid('가입 코드는 대문자 영문+숫자 6자 이상이어야 합니다.');
-  const field = payload.kind === 'community' ? 'communitySignupCode' : 'signupCode';
+  const field = codeFieldForKind(payload.kind);
   await db.doc('config/secrets').set({ [field]: code }, { merge: true });
   return { status: 'OK' };
 }

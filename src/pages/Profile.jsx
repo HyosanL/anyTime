@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
+import { featureByKey, unlockedFeatures } from '../lib/featureCodes';
 import { useAuthContext } from '../contexts/AuthContext';
-import { changePassword, deleteAccount, enableCommunity, normalizeCode, CODE_INPUT_PROPS } from '../lib/auth';
+import { changePassword, deleteAccount, redeemCode, normalizeCode, CODE_INPUT_PROPS } from '../lib/auth';
 import { pushSupported, pushEnabled, enablePush, disablePush, hotAlertsOn, setHotAlerts, getDnd, setDnd, sendServerTestPush } from '../lib/push';
 import { NEXT_CLASS_LEADS, getLead, setLeadPref, syncNextClassAlerts } from '../lib/nextClass';
 import { briefOn, setBriefOn, getBriefTime, setBriefTime, syncDailyBrief } from '../lib/dailyBrief';
@@ -205,27 +206,32 @@ function PushSettings() {
   );
 }
 
-// 추가 기능 코드 입력(숨김 성격): 일반 코드로 가입하면 꺼진 채로 시작, 특별 코드를 입력하면 켜진다(단방향).
-function CommunitySettings() {
+// 코드 입력: 코드마다 다른 기능이 풀린다(featureCodes.js). 입력창은 성공 뒤에도 남겨 다음 코드를 바로 넣을 수 있다.
+// 풀린 기능 목록은 해제된 것만 보여준다(없으면 존재를 드러내지 않는다).
+function CodeRedeem() {
   const { cadet, refreshCadet } = useAuthContext();
   const [code, setCode] = useState('');
-  const [msg, setMsg] = useState('');
+  const [msg, setMsg] = useState(null); // { ok, text, path? }
   const [busy, setBusy] = useState(false);
-  const on = cadet?.communityEnabled === true;
-  // 이미 켜진 계정엔 아무것도 보이지 않는다(기능의 존재를 드러내지 않는다).
-  if (on) return null;
+  const unlocked = unlockedFeatures(cadet);
 
   async function onSubmit(e) {
     e.preventDefault();
     if (!code.trim()) return;
-    setBusy(true); setMsg('');
-    const r = await enableCommunity(code);
+    setBusy(true); setMsg(null);
+    const r = await redeemCode(code);
     if (r.ok) {
       await refreshCadet();
       setCode('');
-      setMsg('✅ 적용됐어요.');
+      const f = featureByKey(r.feature);
+      const name = f?.label ?? r.label ?? '새 기능';
+      setMsg({
+        ok: true,
+        text: r.already ? `🔓 이미 잠금해제된 기능이에요: ${name}` : `🔓 ${name} 잠금해제! ${f?.unlocked ?? ''}`.trim(),
+        path: f?.path,
+      });
     } else {
-      setMsg(r.message);
+      setMsg({ ok: false, text: r.message });
     }
     setBusy(false);
   }
@@ -237,7 +243,17 @@ function CommunitySettings() {
         <input type="text" value={code} onChange={(e) => setCode(normalizeCode(e.target.value))} placeholder="코드" {...CODE_INPUT_PROPS} />
         <button type="submit" className="btn-add btn-block" disabled={busy}>확인</button>
       </form>
-      {msg && <p className="account-msg">{msg}</p>}
+      {msg && (
+        <p className="account-msg">
+          {msg.ok ? '✅ ' : ''}{msg.text}
+          {msg.ok && msg.path && <> <Link to={msg.path} className="link-btn">바로가기</Link></>}
+        </p>
+      )}
+      {unlocked.length > 0 && (
+        <p className="account-note" style={{ marginTop: 8 }}>
+          잠금해제된 기능: {unlocked.map((f) => f.label).join(', ')}
+        </p>
+      )}
     </section>
   );
 }
@@ -338,7 +354,7 @@ export default function Profile() {
           <p className="note profile-todo">강의평·수업메모·족보 작성 +1 / 삭제 −1로 레벨이 오릅니다.</p>
         </section>
 
-        <CommunitySettings />
+        <CodeRedeem />
 
         <PushSettings />
 

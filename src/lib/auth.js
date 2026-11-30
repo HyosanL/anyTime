@@ -62,12 +62,15 @@ export async function signup({ username, password, code, lat, lng, turnstileToke
   return { status: 'ERROR' };
 }
 
-// 가입 후 커뮤니티 가입코드로 커뮤니티 모드 켜기(일반 → 커뮤니티 단방향).
-// 반환: { ok: true } | { ok: false, message }
-export async function enableCommunity(code) {
-  const r = await callFn('enableCommunity', { code: code.trim() }, authFunctions);
-  if (r.ok) return { ok: true };
-  return { ok: false, message: r.status === 'permission-denied' ? '코드가 올바르지 않습니다.' : (r.message || '처리에 실패했습니다.') };
+// 가입 후 코드 입력으로 기능 잠금해제(단방향). 코드가 여러 종류여도 서버가 판별한다.
+// 반환: { ok: true, feature, label, already } | { ok: false, message }
+export async function redeemCode(code) {
+  const r = await callFn('redeemCode', { code: code.trim() }, authFunctions);
+  if (r.ok) return { ok: true, feature: r.data?.feature, label: r.data?.label, already: !!r.data?.already };
+  const msg = r.status === 'permission-denied' ? '코드가 올바르지 않습니다.'
+    : r.status === 'resource-exhausted' ? '시도가 너무 많아요. 잠시 후 다시 해주세요.'
+    : (r.message || '처리에 실패했습니다.');
+  return { ok: false, message: msg };
 }
 
 // 로그인: 합성 이메일로 Auth 로그인 → 세션(ID 토큰) 발급.
