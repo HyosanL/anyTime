@@ -11,7 +11,8 @@
 //  - 오프라인: 서버 fetch 실패 시 캐시가 있으면 그대로 사용.
 // =====================================================================
 import { openDB } from 'idb';
-import { collection, getDocs } from 'firebase/firestore';
+import { collection } from 'firebase/firestore';
+import { getDocs } from './serverDocs';
 import { db } from '../firebase';
 import { fetchBootInfo } from './appInfo';
 import { resolveCurrentSemester, semesterForDate, semesterPhaseOf } from './semesterPhase';

@@ -1,7 +1,8 @@
 import {
-  collection, doc, getDoc, getDocs, query, where, orderBy, limit, startAfter, documentId,
+  collection, doc, getDoc, query, where, orderBy, limit, startAfter, documentId,
   setDoc, deleteDoc, serverTimestamp,
 } from 'firebase/firestore';
+import { getDocs } from './serverDocs';
 import { auth, db } from '../firebase';
 import { callFn } from './functions';
 

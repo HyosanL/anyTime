@@ -5,7 +5,8 @@
 // deleteCustomClass) 경유로 쓴다(설계 §1) — 읽기만 여기서 직접.
 // 오프라인/즉시 표시를 위해 localStorage 에 시간표별 스냅샷을 write-through 캐시한다(원본은 서버).
 // TimetableGrid 가 쓰는 항목 형태: { id, title, day(1~7), startMin, endMin, room }
-import { collection, getDocs, orderBy, query } from 'firebase/firestore';
+import { collection, orderBy, query } from 'firebase/firestore';
+import { getDocs } from './serverDocs';
 import { auth, db } from '../firebase';
 import { callFn } from './functions';
 

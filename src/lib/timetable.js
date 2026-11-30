@@ -11,7 +11,8 @@
 //  트랜잭션을 거친다 — 읽기만 여기서 직접.
 //  캐시: IndexedDB 에 목록·항목 스냅샷 write-through(오프라인·즉시 표시).
 // =====================================================================
-import { collection, getDocs, query, where } from 'firebase/firestore';
+import { collection, query, where } from 'firebase/firestore';
+import { getDocs } from './serverDocs';
 import { auth, db } from '../firebase';
 import { callFn } from './functions';
 import { kvGet, kvSet, kvDel } from './cache';
