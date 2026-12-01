@@ -196,14 +196,13 @@ export default function AdminCourse() {
   if (!isAdmin) return (
     <div className="page">
       <header className="page-header"><BackButton /><h2>과목 관리</h2></header>
-      <div className="empty"><span className="empty-emoji">🔒</span><p>관리자 권한이 없습니다.</p></div>
+      <div className="empty"><p>관리자 권한이 없습니다.</p></div>
     </div>
   );
   if (gone || !course) return (
     <div className="page admin">
       <header className="page-header"><BackButton fallback="/admin/courses" /><h2>과목 관리</h2></header>
       <div className="empty">
-        <span className="empty-emoji">{gone ? '🗑️' : '🤔'}</span>
         <p>{gone ? '과목을 삭제했습니다. 이 탭은 닫아도 됩니다.' : '없는 과목입니다.'}</p>
       </div>
     </div>

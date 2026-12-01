@@ -209,14 +209,14 @@ export default function CorrectionModal({ subject, options, onClose }) {
     <div className="cor-overlay" onClick={onClose}>
       <div className="cor-modal" onClick={(e) => e.stopPropagation()}>
         <div className="cor-head">
-          <b>🚩 정보 수정 제안</b>
+          <b>정보 수정 제안</b>
           <button className="cor-x" onClick={onClose} aria-label="닫기">✕</button>
         </div>
         <p className="cor-subject">{subject}</p>
 
         {done ? (
           <div className="cor-done">
-            <p>✅ 제안이 접수되었습니다. 관리자 검토 후 반영됩니다. 감사합니다!</p>
+            <p>제안이 접수되었습니다. 관리자 검토 후 반영됩니다. 감사합니다!</p>
             <p className="cor-hint">결과는 앱을 다시 열 때 알려드려요.</p>
             <button className="btn-add btn-block" onClick={onClose}>닫기</button>
           </div>

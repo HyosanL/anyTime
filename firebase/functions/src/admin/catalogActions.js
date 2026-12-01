@@ -131,43 +131,46 @@ async function professorUsage(uid, payload) {
 // then deletes from. Run inside one transaction per code, mirroring the old
 // SQL function being one atomic Postgres transaction.
 async function mergeProfessorOnce(fromCode, intoCode) {
-  return db.runTransaction(async (tx) => {
-    const fromRef = db.collection('professors').doc(fromCode);
-    const intoRef = db.collection('professors').doc(intoCode);
-    const [fromSnap, intoSnap] = await Promise.all([tx.get(fromRef), tx.get(intoRef)]);
-    if (!fromSnap.exists || !intoSnap.exists) return { status: 'NOT_FOUND' };
+  const fromRef = db.collection('professors').doc(fromCode);
+  const intoRef = db.collection('professors').doc(intoCode);
+  const [fromSnap, intoSnap] = await Promise.all([fromRef.get(), intoRef.get()]);
+  if (!fromSnap.exists || !intoSnap.exists) return { status: 'NOT_FOUND' };
 
-    const [sectionsSnap, reviewsSnap, correctionsSnap, sectionCorrSnap] = await Promise.all([
-      tx.get(db.collection('sections').where('professorCode', '==', fromCode)),
-      tx.get(db.collection('reviews').where('professorCode', '==', fromCode)),
-      tx.get(db.collection('corrections').where('professorCode', '==', fromCode)),
-      tx.get(db.collection('corrections').where('target', '==', 'section').where('field', '==', 'professor')),
-    ]);
+  const [sectionsSnap, reviewsSnap, correctionsSnap, sectionCorrSnap] = await Promise.all([
+    db.collection('sections').where('professorCode', '==', fromCode).get(),
+    db.collection('reviews').where('professorCode', '==', fromCode).get(),
+    db.collection('corrections').where('professorCode', '==', fromCode).get(),
+    db.collection('corrections').where('target', '==', 'section').where('field', '==', 'professor').get(),
+  ]);
 
-    for (const d of sectionsSnap.docs) tx.update(d.ref, { professorCode: intoCode });
-    for (const d of reviewsSnap.docs) tx.update(d.ref, { professorCode: intoCode });
-    for (const d of correctionsSnap.docs) tx.update(d.ref, { professorCode: intoCode });
+  // 한 교수의 분반·강의평이 트랜잭션 한도(쓰기 500건)를 넘을 수 있어 나눠서 쓴다. 순서는 '옮기기 → 원본 삭제'라
+  // 중간에 실패해도 원본이 남아 있어 같은 통합을 다시 돌리면 이어서 끝난다(이미 옮긴 문서는 조회에서 빠진다).
+  const ops = [
+    ...sectionsSnap.docs.map((d) => ({ ref: d.ref, type: 'update', data: { professorCode: intoCode } })),
+    ...reviewsSnap.docs.map((d) => ({ ref: d.ref, type: 'update', data: { professorCode: intoCode } })),
+    ...correctionsSnap.docs.map((d) => ({ ref: d.ref, type: 'update', data: { professorCode: intoCode } })),
+  ];
 
-    const suffix = `(${fromCode})`;
-    for (const d of sectionCorrSnap.docs) {
-      const suggested = d.get('suggested');
-      if (typeof suggested === 'string' && suggested.trim().endsWith(suffix)) {
-        tx.update(d.ref, { suggested: suggested.replace(new RegExp(`\\(${fromCode}\\)\\s*$`), `(${intoCode})`) });
-      }
+  const suffix = `(${fromCode})`;
+  for (const d of sectionCorrSnap.docs) {
+    const suggested = d.get('suggested');
+    if (typeof suggested === 'string' && suggested.trim().endsWith(suffix)) {
+      ops.push({ ref: d.ref, type: 'update', data: { suggested: suggested.replace(new RegExp(`\\(${fromCode}\\)\\s*$`), `(${intoCode})`) } });
     }
+  }
 
-    const fromData = fromSnap.data();
-    const intoData = intoSnap.data();
-    const patch = {};
-    if (!intoData.department && fromData.department) patch.department = fromData.department;
-    if (!intoData.office && fromData.office) patch.office = fromData.office;
-    if (Object.keys(patch).length) tx.update(intoRef, patch);
+  const fromData = fromSnap.data();
+  const intoData = intoSnap.data();
+  const patch = {};
+  if (!intoData.department && fromData.department) patch.department = fromData.department;
+  if (!intoData.office && fromData.office) patch.office = fromData.office;
+  if (Object.keys(patch).length) ops.push({ ref: intoRef, type: 'update', data: patch });
 
-    tx.delete(fromRef);
-    tx.update(CONFIG_APP_REF(), { catalogVersion: FieldValue.increment(1) });
+  ops.push({ ref: fromRef, type: 'delete' });
+  ops.push({ ref: CONFIG_APP_REF(), type: 'update', data: { catalogVersion: FieldValue.increment(1) } });
+  await commitChunked(ops);
 
-    return { status: 'OK', name: fromData.name, sections: sectionsSnap.size, reviews: reviewsSnap.size, corrections: correctionsSnap.size };
-  });
+  return { status: 'OK', name: fromData.name, sections: sectionsSnap.size, reviews: reviewsSnap.size, corrections: correctionsSnap.size };
 }
 
 async function mergeProfessors(uid, payload) {

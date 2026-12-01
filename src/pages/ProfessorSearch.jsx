@@ -140,7 +140,7 @@ export default function ProfessorSearch() {
               <span className="dot">★ {Number(p.avgOverall).toFixed(1)}</span>
             )}
           </p>
-          {p.office && <p className="section-sub prof-office-sub">📍 {p.office}</p>}
+          {p.office && <p className="section-sub prof-office-sub">연구실 {p.office}</p>}
         </div>
         <span className="row-chevron">›</span>
       </Link>
@@ -173,7 +173,6 @@ export default function ProfessorSearch() {
           <h3 className="section-label">검색 결과</h3>
           {results.length === 0 ? (
             <div className="empty">
-              <span className="empty-emoji">🔍</span>
               검색 결과가 없습니다.
             </div>
           ) : (
@@ -196,7 +195,6 @@ export default function ProfessorSearch() {
             </>
           ) : (
             <div className="empty">
-              <span className="empty-emoji">🔍</span>
               교수명·학과로 검색해 보세요.
             </div>
           )}

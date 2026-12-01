@@ -66,7 +66,7 @@ export default function NoticePopup() {
     <div className="ntc-overlay" onClick={close}>
       <div className="ntc-modal" role="dialog" aria-modal="true" aria-label="공지사항" onClick={(e) => e.stopPropagation()}>
         <div className="ntc-head">
-          <h3 className="ntc-title">📢 공지사항</h3>
+          <h3 className="ntc-title">공지사항</h3>
           <button className="ntc-x" onClick={close} aria-label="닫기">✕</button>
         </div>
         <div className="ntc-list">

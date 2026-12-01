@@ -2,6 +2,7 @@ import { onCall } from 'firebase-functions/v2/https';
 import { db, invalid, FieldValue } from './lib/context.js';
 import { requireActive } from './lib/geoGate.js';
 import { callable } from './lib/opts.js';
+import { assertUnderLimit } from './lib/rateLimit.js';
 
 // Port of timetable/timetable_entry/custom_class + the four trigger functions
 // that enforced their invariants (timetable_set_guard, timetable_repromote,
@@ -339,7 +340,8 @@ export const deleteCustomClass = onCall(callable(), async (request) => {
 export const searchSharedUsers = onCall(callable(), async (request) => {
   const uid = await requireActive(request);
   const q = String(request.data?.q ?? '').trim();
-  if (!q) return [];
+  if (q.length < 2) return [];   // 한 글자 검색으로 전체 아이디 목록을 훑지 못하게
+  await assertUnderLimit(uid, 'searchUsers');
 
   // KNOWN LIMITATION: the old query was `username ILIKE '%q%'` — case-
   // insensitive substring, anywhere in the name. Firestore has no native

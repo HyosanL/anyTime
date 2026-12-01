@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { featureByKey, unlockedFeatures } from '../lib/featureCodes';
 import { useAuthContext } from '../contexts/AuthContext';
+import useBoardVisible from '../hooks/useBoardVisible';
 import { changePassword, deleteAccount, redeemCode, normalizeCode, CODE_INPUT_PROPS } from '../lib/auth';
 import { pushSupported, pushEnabled, enablePush, disablePush, hotAlertsOn, setHotAlerts, getDnd, setDnd, sendServerTestPush } from '../lib/push';
 import { NEXT_CLASS_LEADS, getLead, setLeadPref, syncNextClassAlerts } from '../lib/nextClass';
@@ -20,6 +21,7 @@ const TIERS = [
 // 푸시 알림 설정(기기별). 익명 유지: 서버엔 이 기기의 구독 endpoint 만 등록되고
 // 계정과 연결되지 않는다. 지원 안 되는 환경(사파리 탭 등)엔 설치 안내를 보여준다.
 function PushSettings() {
+  const board = useBoardVisible();
   const supported = pushSupported();
   const [on, setOn] = useState(() => pushEnabled());
   const [hot, setHot] = useState(() => hotAlertsOn());
@@ -116,26 +118,28 @@ function PushSettings() {
       <h3 className="account-sec-title">푸시 알림</h3>
       {!supported ? (
         <p className="account-note">
-          홈 화면에 설치하면 댓글 알림을 받을 수 있어요. (아이폰: Safari 공유 → 홈 화면에 추가)
+          홈 화면에 설치하면 알림을 받을 수 있어요. (아이폰: Safari 공유 → 홈 화면에 추가)
         </p>
       ) : (
         <>
           <p className="account-note">
-            내 글·댓글에 새 댓글이 달리면 알려드려요. 이 기기에만 연결돼요.
+            {board ? '내 글·댓글에 새 댓글이 달리면 알려드려요. ' : '수업 알림을 보내드려요. '}이 기기에만 연결돼요.
           </p>
           <button className={on ? 'btn-danger-soft btn-block' : 'btn-add btn-block'} onClick={toggle} disabled={busy}>
             {on ? '푸시 알림 끄기' : '푸시 알림 켜기'}
           </button>
           {on && (
             <>
-              <label className="account-note" style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8 }}>
-                <input type="checkbox" checked={hot} onChange={toggleHot} />
-                🔥 HOT 승격 게시글 알림 받기
-              </label>
+              {board && (
+                <label className="account-note" style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8 }}>
+                  <input type="checkbox" checked={hot} onChange={toggleHot} />
+                  HOT 승격 게시글 알림 받기
+                </label>
+              )}
 
               <label className="account-note" style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8 }}>
                 <input type="checkbox" checked={dnd.on} onChange={(e) => updateDnd({ on: e.target.checked })} />
-                🌙 방해금지 시간 (이 시간엔 소리·진동 없이 조용히)
+                방해금지 시간 (이 시간엔 소리·진동 없이 조용히)
               </label>
               {dnd.on && (
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 6, marginLeft: 22 }}>
@@ -156,7 +160,7 @@ function PushSettings() {
               <div className="account-note" style={{ marginTop: 12 }}>
                 <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                   <input type="checkbox" checked={brief} onChange={toggleBrief} />
-                  🌅 오늘 수업 요약 <span className="muted">(다음 수업 알림과 별개 · 방해금지 무시)</span>
+                  오늘 수업 요약 <span className="muted">(다음 수업 알림과 별개 · 방해금지 무시)</span>
                 </label>
                 {brief && (
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 6, marginLeft: 22 }}>
@@ -190,10 +194,10 @@ function PushSettings() {
               <details className="account-test">
                 <summary>알림 테스트</summary>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
-                  <button className="btn-ghost btn-sm" disabled={testBusy} onClick={() => runTest('plain')}>🔔 테스트 알림</button>
-                  <button className="btn-ghost btn-sm" disabled={testBusy} onClick={() => runTest('quiet')}>🌙 무음 테스트</button>
+                  <button className="btn-ghost btn-sm" disabled={testBusy} onClick={() => runTest('plain')}>테스트 알림</button>
+                  <button className="btn-ghost btn-sm" disabled={testBusy} onClick={() => runTest('quiet')}>무음 테스트</button>
                   <button className="btn-ghost btn-sm" disabled={testBusy} onClick={() => runTest('next_class')}>⏰ 다음 수업</button>
-                  <button className="btn-ghost btn-sm" disabled={testBusy} onClick={() => runTest('today_summary')}>🌅 오늘 수업</button>
+                  <button className="btn-ghost btn-sm" disabled={testBusy} onClick={() => runTest('today_summary')}>오늘 수업</button>
                 </div>
                 {testMsg && <p className="account-note" style={{ marginTop: 6 }}>{testMsg}</p>}
               </details>
@@ -227,7 +231,7 @@ function CodeRedeem() {
       const name = f?.label ?? r.label ?? '새 기능';
       setMsg({
         ok: true,
-        text: r.already ? `🔓 이미 잠금해제된 기능이에요: ${name}` : `🔓 ${name} 잠금해제! ${f?.unlocked ?? ''}`.trim(),
+        text: r.already ? `이미 잠금해제된 기능이에요: ${name}` : `${name} 잠금해제! ${f?.unlocked ?? ''}`.trim(),
         path: f?.path,
       });
     } else {
@@ -245,7 +249,7 @@ function CodeRedeem() {
       </form>
       {msg && (
         <p className="account-msg">
-          {msg.ok ? '✅ ' : ''}{msg.text}
+          {msg.ok ? '' : ''}{msg.text}
           {msg.ok && msg.path && <> <Link to={msg.path} className="link-btn">바로가기</Link></>}
         </p>
       )}
@@ -261,6 +265,7 @@ function CodeRedeem() {
 // 화면8: 레벨/프로필. cadet.postCount 기준 본인 뱃지(badgeOf) + 다음 등급까지 진행.
 export default function Profile() {
   const { cadet, logout } = useAuthContext();
+  const board = useBoardVisible();
   const navigate = useNavigate();
   const count = cadet?.postCount ?? 0;
   const tier = badgeOf(count);
@@ -282,7 +287,7 @@ export default function Profile() {
     try {
       await changePassword(pw);
       setPw(''); setPw2('');
-      setPwMsg('✅ 비밀번호가 변경되었습니다.');
+      setPwMsg('비밀번호가 변경되었습니다.');
     } catch (err) {
       // 민감한 작업이라 Firebase 가 최근 재로그인을 요구할 수 있다(Supabase 엔 없던 제약).
       setPwMsg(err.code === 'auth/requires-recent-login'
@@ -337,7 +342,7 @@ export default function Profile() {
                 </p>
               </>
             ) : (
-              <p className="muted center">최고 등급(레인보우)에 도달했습니다 🌈</p>
+              <p className="muted center">최고 등급(레인보우)에 도달했습니다</p>
             )}
           </div>
         </section>
@@ -366,21 +371,21 @@ export default function Profile() {
         </section>
 
         <section className="card account-sec anon-sec">
-          <h3 className="account-sec-title">🔒 이 앱의 익명성</h3>
+          <h3 className="account-sec-title">이 앱의 익명성</h3>
           <p className="anon-lead">
             애타는 <b>누가 무엇을 썼는지</b> 앱 자체가 알 수 없도록 설계돼 있어요.
-            강의평·수업메모·족보·게시글은 작성자 정보 없이 저장되고, 삭제는 글 비밀번호로 합니다.
+            {board ? '강의평·수업메모·족보·게시글은' : '강의평·수업메모·족보는'} 작성자 정보 없이 저장되고, 삭제는 글 비밀번호로 합니다.
           </p>
           <details className="anon-more">
             <summary>자세히</summary>
             <ul className="anon-list">
-              <li><b>글에 작성자가 남지 않아요.</b> 게시글·강의평 데이터에는 내용과 시각만 저장되고, 누가 썼는지를 가리키는 정보가 아예 없습니다.</li>
+              <li><b>글에 작성자가 남지 않아요.</b> {board ? '게시글·강의평' : '강의평'} 데이터에는 내용과 시각만 저장되고, 누가 썼는지를 가리키는 정보가 아예 없습니다.</li>
               <li><b>실명·전화번호를 받지 않아요.</b> 가입은 아이디·비밀번호만으로 이뤄지고 이메일·전화·실명은 수집하지 않습니다.</li>
               <li><b>관리자도 작성자를 특정할 수 없어요.</b> 데이터를 전부 열람해도 “이 글을 누가 썼는지”는 나오지 않습니다. 신고가 쌓이면 내용만 자동으로 가려질 뿐입니다.</li>
               <li><b>삭제는 글 비밀번호로 해요.</b> 계정 소유로 지우는 게 아니라 글마다 정한 삭제 비밀번호로 지웁니다.</li>
             </ul>
             <p className="anon-caveat">
-              ⚠️ 다만 이건 <b>학교·관리자·다른 생도로부터의 익명성</b>이에요.
+              다만 이건 <b>학교·관리자·다른 생도로부터의 익명성</b>이에요.
               명예훼손·협박 같은 불법 콘텐츠는 다른 인터넷 서비스와 마찬가지로,
               법적 절차(수사기관의 IP·통신기록 조회 등)에 따라 추적 대상이 될 수 있습니다.
               서로 존중하며 이용해주세요.

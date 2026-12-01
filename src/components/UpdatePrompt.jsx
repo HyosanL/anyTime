@@ -67,7 +67,7 @@ export default function UpdatePrompt() {
 
   return (
     <div className="update-toast" role="status" aria-live="polite">
-      <span className="update-msg">✨ 새 버전이 나왔어요</span>
+      <span className="update-msg">새 버전이 나왔어요</span>
       <span className="update-actions">
         <button className="update-yes" onClick={refresh} disabled={busy}>
           {busy ? '적용 중…' : '새로고침'}

@@ -1,10 +1,11 @@
-import { createHash } from 'node:crypto';
 import { onCall, onRequest } from 'firebase-functions/v2/https';
 import { db, FieldValue, requireAdmin, invalid } from './lib/context.js';
 import { requireActive } from './lib/geoGate.js';
 import { pushFanoutUrl, pushFanoutSecret } from './lib/secrets.js';
 import { pushFanout } from './lib/pushFanout.js';
 import { callable } from './lib/opts.js';
+import { subscriptionId, seoulMinuteOfWeek, isPushEndpoint } from './lib/pushEndpoint.js';
+
 import { assertUnderLimit } from './lib/rateLimit.js';
 
 // Port of push_subscribe()/push_unsubscribe()/push_set_hot()/push_watch()/
@@ -15,29 +16,10 @@ import { assertUnderLimit } from './lib/rateLimit.js';
 // pushSubscriptions (by field query) and watchers (by doc ID = subscription
 // doc ID) — every write below matches that shape exactly.
 
-// Doc ID scheme: sha256(endpoint) hex. The endpoint itself is already an
-// unguessable capability URL (schema.sql's own comment: "본인만 안다") — no
-// salt needed, this is just a stable way to turn "upsert by endpoint" into a
-// plain doc ID set() instead of a query. Same hash is reused for the
-// watchers/{subscriptionId} doc ID and the adminPushSubscriptions/{uid}_{hash}
-// doc ID (design doc §3).
-function subscriptionId(endpoint) {
-  return createHash('sha256').update(endpoint).digest('hex');
-}
-
-// 지금(Asia/Seoul)의 '주간 분값' — 월요일 00:00 = 0 … 일요일 23:59 = 10079.
-// nextClass.js 에 같은 함수가 있다(subscriptionId 처럼 이 코드베이스는 이런 소형
-// 헬퍼는 파일별 사본으로 둔다). 오늘 수업 요약/다음 수업 테스트 푸시의 mow 계산용.
-function seoulMinuteOfWeek(now = new Date()) {
-  const kst = new Date(now.getTime() + 9 * 60 * 60 * 1000);
-  const isoDay = kst.getUTCDay() === 0 ? 7 : kst.getUTCDay();
-  return (isoDay - 1) * 1440 + kst.getUTCHours() * 60 + kst.getUTCMinutes();
-}
-
 // Mirrors the identical validation duplicated in push_subscribe() and
 // admin_push_subscribe() in the old schema.
 function assertSubscriptionShape(endpoint, p256dh, authKey) {
-  if (typeof endpoint !== 'string' || !endpoint.startsWith('https://') || endpoint.length > 1024) {
+  if (!isPushEndpoint(endpoint)) {
     invalid('잘못된 구독 정보입니다.');
   }
   if (typeof p256dh !== 'string' || p256dh.length > 256) invalid('잘못된 구독 정보입니다.');
@@ -47,21 +29,21 @@ function assertSubscriptionShape(endpoint, p256dh, authKey) {
 export const pushSubscribe = onCall(callable(), async (request) => {
   // uid is an abuse gate only, per push_subscribe()'s own comment — never
   // stored anywhere (pushSubscriptions has no uid field, design doc §3).
-  await requireActive(request);
+  const uid = await requireActive(request);
   const { endpoint, p256dh, auth: authKey } = request.data ?? {};
   assertSubscriptionShape(endpoint, p256dh, authKey);
+  await assertUnderLimit(uid, 'pushSubscribe');
 
+  // HOT 알림은 게시판 글 제목을 싣는다 — 게시판이 꺼진 계정의 기기에는 절대 가면 안 된다.
+  // 구독 문서엔 uid 가 없어 나중에 가려낼 수 없으므로 여기서 막는다. 앱이 켜질 때마다 이 함수가 다시
+  // 불리므로, 예전에 켜진 채로 등록된 기기도 다음 실행 때 꺼진다.
+  const community = (await db.doc(`users/${uid}`).get()).get('communityEnabled') === true;
   const ref = db.collection('pushSubscriptions').doc(subscriptionId(endpoint));
   await db.runTransaction(async (tx) => {
     const snap = await tx.get(ref);
-    // ON CONFLICT (endpoint) DO UPDATE SET p256dh=…, auth=… never touched
-    // hot_alerts — only set it here on first-create, so an existing device's
-    // toggle survives a re-subscribe (e.g. after a key rotation).
-    tx.set(
-      ref,
-      { endpoint, p256dh, auth: authKey, ...(snap.exists ? {} : { hotAlerts: true }) },
-      { merge: true }
-    );
+    // 이미 있는 기기의 토글은 재구독(키 회전 등)에도 유지한다 — 게시판이 꺼진 계정만 강제로 끈다.
+    const hot = !community ? { hotAlerts: false } : (snap.exists ? {} : { hotAlerts: true });
+    tx.set(ref, { endpoint, p256dh, auth: authKey, ...hot }, { merge: true });
   });
   return { status: 'OK' };
 });
@@ -79,15 +61,17 @@ export const pushUnsubscribe = onCall(callable(), async (request) => {
 });
 
 export const pushSetHot = onCall(callable(), async (request) => {
-  await requireActive(request);
+  const uid = await requireActive(request);
   const { endpoint, on } = request.data ?? {};
   if (typeof endpoint !== 'string') invalid('잘못된 요청입니다.');
 
   const ref = db.collection('pushSubscriptions').doc(subscriptionId(endpoint));
-  const snap = await ref.get();
+  const [snap, userSnap] = await Promise.all([ref.get(), db.doc(`users/${uid}`).get()]);
   if (!snap.exists) return { status: 'OK' }; // old UPDATE ... WHERE matching 0 rows was silent
   // COALESCE(p_on, TRUE): null/undefined means "on", anything else is coerced.
-  await ref.update({ hotAlerts: on === null || on === undefined ? true : Boolean(on) });
+  // 게시판이 꺼진 계정은 켤 수 없다(pushSubscribe 와 같은 이유).
+  const want = on === null || on === undefined ? true : Boolean(on);
+  await ref.update({ hotAlerts: want && userSnap.get('communityEnabled') === true });
   return { status: 'OK' };
 });
 
@@ -200,8 +184,8 @@ const TEST_KINDS = ['plain', 'quiet', 'next_class', 'today_summary'];
 function testPayload(kind) {
   switch (kind) {
     case 'plain':
-      // 구버전 SW 도 그대로 그리는 legacy 형태 — "푸시가 물리적으로 도착하는가" 만 확인.
-      return { kind: 'hot', title: '🔔 테스트 알림', board: '테스트', path: '/' };
+      // 'hot' 형태로 보내면 게시판 알림처럼 그려져 게시판이 꺼진 계정에도 HOT 문구가 보인다.
+      return { kind: 'test', title: '🔔 테스트 알림', body: '알림이 정상으로 도착했어요.', path: '/' };
     case 'quiet':
       return { kind: 'test', quiet: true, title: '🌙 무음 테스트', body: '소리·진동 없이 왔으면 정상이에요.', path: '/' };
     case 'next_class':

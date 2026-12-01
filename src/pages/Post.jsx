@@ -165,7 +165,6 @@ export default function Post() {
       <div className="page noscreenshot">
         <header className="page-header"><BackButton fallback="/boards" /><h2>게시글</h2></header>
         <div className="empty">
-          <span className="empty-emoji">🗑️</span>
           <span>삭제되었거나 존재하지 않는 게시글입니다.</span>
         </div>
       </div>
@@ -192,19 +191,19 @@ export default function Post() {
               title={`${post.board.name} 게시판으로 이동`}
             >{post.board.name}</button>
           )}
-          {post.hot && <span className="post-flag post-flag-hot">🔥 HOT</span>}
+          {post.hot && <span className="post-flag post-flag-hot">HOT</span>}
           {ago && <span>{ago}</span>}
-          <span className="metric">👀 {post.viewCount ?? 0}</span>
-          <span className="metric">💬 {comments.length}</span>
+          <span className="metric">조회 {post.viewCount ?? 0}</span>
+          <span className="metric">댓글 {comments.length}</span>
         </div>
         <p className="post-content">{post.content}</p>
         {postImageKeys(post).map((k) => <BoardImage key={k} imageKey={k} className="post-image" />)}
         <div className="post-react">
-          <button className={`react-pill${reacted.like ? ' is-on' : ''}`} onClick={() => doReact('like')}>👍 <b>{post.likeCount}</b></button>
-          <button className={`react-pill${reacted.dislike ? ' is-on' : ''}`} onClick={() => doReact('dislike')}>👎 <b>{post.dislikeCount}</b></button>
-          <button className={`react-pill react-report${reacted.report ? ' is-on' : ''}`} disabled={!!reacted.report} onClick={() => doReact('report')}>🚨 <b>{post.reportCount}</b></button>
+          <button className={`react-pill${reacted.like ? ' is-on' : ''}`} onClick={() => doReact('like')}>좋아요 <b>{post.likeCount}</b></button>
+          <button className={`react-pill${reacted.dislike ? ' is-on' : ''}`} onClick={() => doReact('dislike')}>싫어요 <b>{post.dislikeCount}</b></button>
+          <button className={`react-pill react-report${reacted.report ? ' is-on' : ''}`} disabled={!!reacted.report} onClick={() => doReact('report')}><b>{post.reportCount}</b></button>
           <button className={`react-pill${watching ? ' is-on' : ''}`} onClick={toggleWatch} title="이 글에 댓글이 달리면 푸시 알림">
-            {watching ? '🔔' : '🔕'} 알림
+            {watching ? '알림 켜짐' : '알림 꺼짐'}
           </button>
           <button className="rev-del-btn post-del-toggle" onClick={onDeleteClick}>삭제</button>
         </div>
@@ -232,7 +231,6 @@ export default function Post() {
       <ul className="comment-list">
         {roots.length === 0 && (
           <li className="empty">
-            <span className="empty-emoji">💬</span>
             <span>첫 댓글을 남겨보세요.</span>
           </li>
         )}

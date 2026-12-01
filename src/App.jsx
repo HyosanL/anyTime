@@ -12,6 +12,7 @@ import InstallGate from './components/InstallGate';
 import PushPrompt from './components/PushPrompt';
 import UpdatePrompt from './components/UpdatePrompt';
 import LocationHelp from './components/LocationHelp';
+import TabBar from './components/TabBar';
 
 // 홈/로그인만 초기 번들에 두고, 나머지는 지연 로드한다.
 // (특히 강의평·게시판 계열은 korcen, 관리자는 pdfjs 를 끌고 오므로 초기 번들에서 반드시 분리)
@@ -44,11 +45,11 @@ function GeoVerifyButton({ onDone, label }) {
   const [geoFailed, setGeoFailed] = useState(false); // 위치 실패 → 권한 안내 링크 노출
   const [showGeoHelp, setShowGeoHelp] = useState(false);
   async function go() {
-    setBusy(true); setMsg('📍 위치 확인 중…');
+    setBusy(true); setMsg('위치 확인 중…');
     const r = await verifyGeo();
     setBusy(false);
     setGeoFailed(r === 'NO_LOCATION');
-    if (r === 'OK') { setMsg('✅ 인증됨'); onDone?.(); }
+    if (r === 'OK') { setMsg('인증됨'); onDone?.(); }
     else setMsg(r === 'OUT_OF_AREA' ? '캠퍼스 범위 밖입니다.' : r === 'NO_LOCATION' ? '위치 권한이 필요합니다.' : '인증 실패');
   }
   return (
@@ -69,7 +70,7 @@ function GeoBlockScreen() {
   const { refreshCadet, logout } = useAuthContext();
   return (
     <div className="page-center" style={{ flexDirection: 'column', gap: '1rem', padding: '2rem', textAlign: 'center' }}>
-      <h2>📍 위치 재인증이 필요합니다</h2>
+      <h2>위치 재인증이 필요합니다</h2>
       <p className="muted">정기 위치 인증이 만료되었습니다.<br />교내에서 위치 확인을 한 번 하면 다시 이용할 수 있습니다.</p>
       <GeoVerifyButton onDone={refreshCadet} label="위치 확인하고 계속" />
       <button className="link-btn" onClick={logout}>로그아웃</button>
@@ -90,7 +91,7 @@ function GeoBanner() {
 
 function ProtectedRoute({ children }) {
   const { session, loading, geo } = useAuthContext();
-  if (loading) return <div className="page-center">로딩 중...</div>;
+  if (loading) return <div className="page-center">불러오는 중…</div>;
   if (!session) return <Navigate to="/login" replace />;
   if (geo?.expired) return <GeoBlockScreen />;
   return children;
@@ -106,8 +107,7 @@ function BoardRoute({ children }) {
   if (settings && settings.boardOpen === false) {
     return (
       <div className="page-center" style={{ flexDirection: 'column', gap: '0.55rem', textAlign: 'center', padding: '2rem 1.25rem' }}>
-        <span aria-hidden="true" style={{ fontSize: '2.6rem' }}>🚧</span>
-        <p style={{ margin: 0, fontWeight: 700, fontSize: '1.05rem' }}>익명게시판 준비중</p>
+                <p style={{ margin: 0, fontWeight: 700, fontSize: '1.05rem' }}>익명게시판 준비중</p>
         <p className="muted" style={{ margin: 0 }}>지금은 익명게시판을 열 수 없어요. 준비되면 다시 열게요.</p>
         <Link to="/" className="btn btn-primary" style={{ marginTop: '0.5rem' }}>홈으로</Link>
       </div>
@@ -180,7 +180,7 @@ function RouteBoundary({ children }) {
 // 이미 로그인했으면 홈으로 (가입/로그인 화면 가드).
 function PublicOnly({ children }) {
   const { session, loading } = useAuthContext();
-  if (loading) return <div className="page-center">로딩 중...</div>;
+  if (loading) return <div className="page-center">불러오는 중…</div>;
   if (session) return <Navigate to="/" replace />;
   return children;
 }
@@ -197,7 +197,7 @@ export default function App() {
         <GeoBanner />
         {/* 청크 로딩 실패(배포·캐시·네트워크)를 여기서 잡는다 — 없으면 그대로 검은 화면 */}
         <RouteBoundary>
-        <Suspense fallback={<div className="page-center">로딩 중...</div>}>
+        <Suspense fallback={<div className="page-center">불러오는 중…</div>}>
         <Routes>
           <Route path="/" element={<ProtectedRoute><Home /></ProtectedRoute>} />
           <Route path="/search" element={<ProtectedRoute><CourseSearch /></ProtectedRoute>} />
@@ -231,6 +231,7 @@ export default function App() {
         </Routes>
         </Suspense>
         </RouteBoundary>
+        <TabBar />
         </InstallGate>
       </div>
     </AuthProvider>

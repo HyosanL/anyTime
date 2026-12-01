@@ -34,10 +34,6 @@
 
 /* ---------- 공통 섹션 ---------- */
 .ab-sec { padding: 2.6rem var(--pad) 0; }
-.ab-sec-num {
-  font-size: 0.68rem; font-weight: 800; letter-spacing: 0.16em;
-  color: var(--primary); text-transform: uppercase;
-}
 .ab-sec-title {
   font-size: 1.42rem; font-weight: 800; letter-spacing: -0.03em;
   line-height: 1.25; margin-top: 0.35rem;
@@ -308,16 +304,6 @@
 }
 
 /* 홈 네비 타일 */
-.ab-nav { display: grid; grid-template-columns: 1fr 1fr; gap: 0.4rem; margin-top: 0.5rem; }
-.ab-nav-tile {
-  background: var(--card); border: 1px solid var(--border);
-  border-radius: var(--r-md); padding: 0.5rem 0.55rem 0.55rem;
-}
-.ab-nav-ic {
-  width: 24px; height: 24px; border-radius: 8px;
-  display: grid; place-items: center; font-size: 0.72rem;
-  margin-bottom: 0.25rem;
-}
 .ab-nav-t { font-size: 0.68rem; font-weight: 700; letter-spacing: -0.01em; }
 .ab-nav-s { font-size: 0.53rem; color: var(--text-3); line-height: 1.35; margin-top: 0.05rem; }
 
@@ -417,11 +403,6 @@
   display: flex; align-items: center; gap: 0.4rem;
   background: var(--warn-weak); border-radius: var(--r-md);
   padding: 0.42rem 0.5rem; margin-bottom: 0.45rem;
-}
-.ab-hot-ic {
-  width: 24px; height: 24px; border-radius: 8px; flex: none;
-  display: grid; place-items: center; font-size: 0.72rem;
-  background: var(--card); color: var(--warn);
 }
 .ab-hot-t { font-size: 0.68rem; font-weight: 700; color: var(--warn); }
 .ab-hot-s { font-size: 0.53rem; color: var(--text-2); }
@@ -626,7 +607,6 @@
   font-size: 0.82rem; color: var(--text-2); line-height: 1.5;
 }
 .ab-point b { color: var(--text); font-weight: 700; }
-.ab-point-ic { flex: none; font-size: 0.86rem; line-height: 1.5; }
 /* 화면 전환 페이드 — 탭을 바꾸면 Phone 이 새로 마운트되면서 이 애니메이션이 다시 돈다 */
 @keyframes ab-swap-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 
@@ -651,11 +631,6 @@
   display: flex; gap: 0.7rem; align-items: flex-start;
   background: var(--card); border: 1px solid var(--border);
   border-radius: var(--r-lg); padding: 0.85rem 0.9rem;
-}
-.ab-anon-ic {
-  width: 34px; height: 34px; border-radius: var(--r-md); flex: none;
-  display: grid; place-items: center; font-size: 1rem;
-  background: var(--primary-weak);
 }
 .ab-anon-t { font-size: 0.92rem; font-weight: 700; letter-spacing: -0.01em; }
 .ab-anon-d { font-size: 0.81rem; color: var(--text-2); line-height: 1.55; margin-top: 0.15rem; }
@@ -696,7 +671,6 @@
   background: var(--card); border: 1px solid var(--border);
   border-radius: var(--r-md); padding: 0.7rem 0.75rem;
 }
-.ab-gcard-ic { font-size: 1.05rem; }
 .ab-gcard-t { font-size: 0.82rem; font-weight: 700; margin-top: 0.3rem; letter-spacing: -0.01em; }
 .ab-gcard-s { font-size: 0.72rem; color: var(--text-3); line-height: 1.45; margin-top: 0.12rem; }
 
@@ -747,3 +721,12 @@
   .ab-sec-title { font-size: 1.28rem; }
   .ab-grid { grid-template-columns: 1fr; }
 }
+
+/* 목업: 홈의 바로가기 한 줄 + 하단 탭 */
+.ab-links { margin-top: 0.5rem; border: 1px solid var(--border); border-radius: 0.5rem; background: var(--card); padding: 0.4rem 0.5rem; }
+.ab-link { display: flex; align-items: center; gap: 0.4rem; color: var(--primary); }
+.ab-link .ab-nav-t { color: var(--text); }
+.ab-tabbar { margin-top: auto; display: flex; border-top: 1px solid var(--border); background: var(--card); }
+.ab-tabbar span { flex: 1; text-align: center; padding: 0.4rem 0; font-size: 0.5rem; font-weight: 600; color: var(--text-3); }
+.ab-tabbar span.is-on { color: var(--primary); }
+.ab-point::before { content: ''; flex: none; width: 5px; height: 5px; margin-top: 0.6em; border-radius: 50%; background: var(--primary); }

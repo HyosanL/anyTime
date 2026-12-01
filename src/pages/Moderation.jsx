@@ -467,7 +467,6 @@ export default function Moderation() {
           <h2>검열</h2>
         </header>
         <div className="empty">
-          <span className="empty-emoji">🔒</span>
           <p>관리자 권한이 없습니다.</p>
         </div>
       </div>
@@ -524,7 +523,7 @@ export default function Moderation() {
           </div>
           <ul className="mod-list">
             {items.length === 0 && (
-              <li className="empty"><span className="empty-emoji">🗂️</span><p>게시글이 없습니다.</p></li>
+              <li className="empty"><p>게시글이 없습니다.</p></li>
             )}
             {items.map((it) => (
               <li key={`${it.type}-${it.id}`} className={`card mod-card ${it.flags.length ? 'flagged' : ''}`}>
@@ -575,7 +574,7 @@ export default function Moderation() {
           </div>
           <ul className="mod-list">
           {reported.length === 0 && (
-            <li className="empty"><span className="empty-emoji">🚨</span><p>신고 누적 중인 글이 없습니다.</p></li>
+            <li className="empty"><p>신고 누적 중인 글이 없습니다.</p></li>
           )}
           {reported.map((it) => (
             <ReportCard key={`rep-${it.type}-${it.id}`} it={it} fmtDateTime={fmtDateTime} navigate={navigate}
@@ -620,7 +619,7 @@ export default function Moderation() {
           <h3 className="mod-corr-head">🚩 검토 대기 {corrGroups.length}건</h3>
           <ul className="mod-list">
             {corrGroups.length === 0 && (
-              <li className="empty"><span className="empty-emoji">🚩</span><p>대기 중인 수정 제안이 없습니다.</p></li>
+              <li className="empty"><p>대기 중인 수정 제안이 없습니다.</p></li>
             )}
             {corrGroups.map((g) => (
               <CorrectionCard key={`corr-${g.id}`} g={g} cat={cat} fmtDateTime={fmtDateTime}
@@ -649,7 +648,7 @@ export default function Moderation() {
           </p>
           <ul className="mod-list">
             {deleted.length === 0 && (
-              <li className="empty"><span className="empty-emoji">🗑️</span><p>자동삭제된 글이 없습니다.</p></li>
+              <li className="empty"><p>자동삭제된 글이 없습니다.</p></li>
             )}
             {deleted.map((it) => (
               <li key={`del-${it.id}`} className={`card mod-card ${it.reviewed ? '' : 'flagged'}`}>
@@ -680,7 +679,7 @@ export default function Moderation() {
           </p>
           <ul className="mod-list">
             {appReports.length === 0 && (
-              <li className="empty"><span className="empty-emoji">🐞</span><p>접수된 앱 문제가 없습니다.</p></li>
+              <li className="empty"><p>접수된 앱 문제가 없습니다.</p></li>
             )}
             {appReports.map((it) => (
               <AppReportCard key={`ar-${it.id}`} it={it} onReply={replyToAppReport} onAck={ackAppReport} fmtDateTime={fmtDateTime} />

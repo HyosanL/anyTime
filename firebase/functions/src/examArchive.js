@@ -1,8 +1,8 @@
-import { onCall, HttpsError } from 'firebase-functions/v2/https';
+import { onCall } from 'firebase-functions/v2/https';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { db, FieldValue, Timestamp, invalid } from './lib/context.js';
 import { requireActive } from './lib/geoGate.js';
-import { hashPassword, verifyPassword } from './lib/password.js';
+import { hashPassword, assertCanDelete } from './lib/password.js';
 import { callable } from './lib/opts.js';
 import { assertUnderLimit } from './lib/rateLimit.js';
 
@@ -10,6 +10,9 @@ import { assertUnderLimit } from './lib/rateLimit.js';
 // exam_file's rows become the embedded `files` array field (design doc §3) —
 // no subcollection, since attachments never need to be queried independently
 // of their parent archive doc.
+
+// functions/api/exam-upload.js 가 만드는 key 형식(exam-download 의 검증과 같다).
+const EXAM_KEY = /^[A-Za-z0-9_-]{1,32}\/[0-9a-fA-F-]{36}(\.[A-Za-z0-9]{1,8})?$/;
 
 export const createExam = onCall(callable(), async (request) => {
   const uid = await requireActive(request);
@@ -25,13 +28,16 @@ export const createExam = onCall(callable(), async (request) => {
 
   const embeddedFiles = files
     .filter((f) => f && typeof f.key === 'string' && f.key !== '')
-    .map((f, i) => ({
-      seq: i + 1,
-      objectKey: f.key,
-      filename: f.name && f.name !== '' ? f.name : '파일',
-      fileSize: f.size ?? null,
-      mimeType: f.mime ?? null,
-    }));
+    .map((f, i) => {
+      if (!EXAM_KEY.test(f.key)) invalid('첨부파일 정보가 올바르지 않습니다.');
+      return {
+        seq: i + 1,
+        objectKey: f.key,
+        filename: typeof f.name === 'string' && f.name !== '' ? f.name.slice(0, 200) : '파일',
+        fileSize: Number.isFinite(f.size) ? f.size : null,
+        mimeType: typeof f.mime === 'string' ? f.mime.slice(0, 100) : null,
+      };
+    });
   if (embeddedFiles.length === 0) invalid('첨부파일이 필요합니다.');
 
   const passwordHash = postPassword ? await hashPassword(postPassword) : null;
@@ -72,10 +78,7 @@ export const deleteExam = onCall(callable(), async (request) => {
 
   const isAdmin = request.auth.token.admin === true;
   const hash = authSnap.exists ? authSnap.get('postPasswordHash') : null;
-  if (hash && !isAdmin) {
-    const ok = await verifyPassword(postPassword, hash);
-    if (!ok) throw new HttpsError('permission-denied', '비밀번호가 일치하지 않습니다.');
-  }
+  await assertCanDelete(uid, isAdmin, hash, postPassword);
 
   await db.recursiveDelete(examRef); // covers _private/auth
   // See reviews.js deleteReview for why this stays a plain increment(-1)

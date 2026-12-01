@@ -635,7 +635,6 @@ export default function Admin() {
         <h2>관리자</h2>
       </header>
       <div className="empty">
-        <span className="empty-emoji">🔒</span>
         <p>관리자 권한이 없습니다.</p>
       </div>
     </div>
@@ -681,7 +680,6 @@ export default function Admin() {
           <h2>관리자</h2>
         </header>
         <div className="empty">
-          <span className="empty-emoji">🤔</span>
           <p>알 수 없는 기능입니다.</p>
           <Link to="/admin" className="link-btn">허브로 돌아가기</Link>
         </div>

@@ -24,6 +24,10 @@ export const LIMITS = {
   submitAppReport: { limit: 20, windowSec: DAY },
   replyFeedbackThread: { limit: 30, windowSec: HOUR },
   sendSelfTestPush: { limit: 5, windowSec: HOUR },
+  deleteWithPassword: { limit: 15, windowSec: HOUR }, // 삭제 비밀번호 무차별 대입 방지
+  signupAttempt: { limit: 100, windowSec: HOUR }, // IP 단위(캠퍼스 공용 IP 에서 한꺼번에 가입해도 걸리지 않는 값)
+  searchUsers: { limit: 60, windowSec: HOUR },
+  pushSubscribe: { limit: 100, windowSec: DAY },
   redeemCode: { limit: 10, windowSec: HOUR }, // 코드 무차별 대입 방지
 };
 

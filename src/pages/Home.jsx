@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuthContext } from '../contexts/AuthContext';
 import Badge, { badgeOf } from '../components/Badge';
+import Icon from '../components/Icon';
 import NoticePopup from '../components/NoticePopup';
 import FeedbackPopup from '../components/FeedbackPopup';
 import PullToRefresh from '../components/PullToRefresh';
@@ -74,7 +75,7 @@ function CustomClassForm({ onAdd }) {
 // 시간표는 학기마다 여러 개 가질 수 있고(지난 학기·다음 학기 초안), 학기별 1개가 '확정'이다.
 // 강의평·메모 자격은 확정 시간표만 인정한다(서버 RPC가 강제).
 export default function Home() {
-  const { cadet, session, settings } = useAuthContext();
+  const { cadet, session } = useAuthContext();
   const navigate = useNavigate();
   const uid = session?.uid;
   const count = cadet?.postCount ?? 0;
@@ -96,11 +97,6 @@ export default function Home() {
   const [fbUnread, setFbUnread] = useState(0);   // 🚩 배지 — 안 읽은 피드백 수
   // 수강신청용 요약표(어느 시간표든 목록에서 바로) — { tt, entries, customs, loading }
   const [summary, setSummary] = useState(null);
-  // 게시판 활성 여부는 부팅 RPC 로 이미 와 있다 — 홈 진입마다 board_enabled() 를 따로 부르지 않는다.
-  // 게시판은 전역 스위치 + 본인의 커뮤니티 모드(cadet.communityEnabled)가 모두 켜져야 보인다.
-  // 서버가 '열림'을 확인했고(boardOpen===true), 지금 로그인한 본인 프로필(캐시가 다른 계정 것이 아님)이
-  // 권한을 가진 경우에만 보인다 — 응답 전·캐시 불일치 순간에 카드가 비치지 않게 모두 엄격히 확인.
-  const boardOn = settings.boardOpen === true && !!session && cadet?.id === session.uid && cadet?.communityEnabled === true;
 
   const selected = useMemo(
     () => timetables.find((t) => t.id === selectedId) ?? null,
@@ -406,9 +402,9 @@ export default function Home() {
         </Link>
         <div className="home-header-actions">
           <Link to="/feedback" className="link-btn home-flag-wrap" title="내 피드백" aria-label="내 피드백">
-            🚩{fbUnread > 0 && <span className="home-flag-badge">{fbUnread > 9 ? '9+' : fbUnread}</span>}
+            <Icon name="flag" size={20} />{fbUnread > 0 && <span className="home-flag-badge">{fbUnread > 9 ? '9+' : fbUnread}</span>}
           </Link>
-          {isAdmin && <Link to="/admin/moderation" className="link-btn home-mod-link" title="검열" aria-label="검열">🧹</Link>}
+          {isAdmin && <Link to="/admin/moderation" className="link-btn home-mod-link" title="검열" aria-label="검열"><Icon name="shieldcheck" size={20} /></Link>}
         </div>
       </header>
 
@@ -431,22 +427,22 @@ export default function Home() {
               {offline && <span className="cache-tag">오프라인</span>}
               {(mine.length > 0 || customClasses.length > 0) && (
                 <button className="btn-ghost btn-sm tt-icon-btn" title="시간표를 이미지로 저장" aria-label="시간표를 이미지로 저장"
-                  onClick={() => setImgSheetOpen(true)}>🖼️</button>
+                  onClick={() => setImgSheetOpen(true)}><Icon name="image" size={18} /></button>
               )}
               <button className="btn-ghost btn-sm tt-icon-btn" title="친구 시간표 공유" aria-label="친구 시간표 공유"
-                onClick={() => navigate('/friends')}>👥</button>
+                onClick={() => navigate('/friends')}><Icon name="people" size={18} /></button>
               <button className="btn-ghost btn-sm tt-icon-btn" title="시간표 색상 테마" aria-label="시간표 색상 테마"
-                onClick={() => setPalOpen(true)}>⚙️</button>
+                onClick={() => setPalOpen(true)}><Icon name="palette" size={18} /></button>
               <button className="btn-ghost btn-sm tt-icon-btn" disabled={!selected}
                 title={adding ? '직접 추가 닫기' : '직접 추가한 강의'} aria-label={adding ? '직접 추가 닫기' : '직접 추가한 강의'}
-                onClick={() => setAdding((v) => !v)}>{adding ? '✕' : '＋'}</button>
+                onClick={() => setAdding((v) => !v)}><Icon name={adding ? 'close' : 'plus'} size={18} /></button>
             </div>
           </div>
           {adding && selected && <CustomClassForm onAdd={handleAddCustom} />}
           {isStale && (
             <div className="tt-sem-banner" role="status">
               <p className="tt-sem-banner-t">
-                📅 지금은 <strong>{current.year}-{current.term}학기</strong>입니다.
+                지금은 <strong>{current.year}-{current.term}학기</strong>입니다.
                 {selected.name ? ` ‘${selected.name}’은(는) ` : ' 지금 보는 건 '}지난 학기 시간표예요.
               </p>
               <div className="tt-sem-banner-actions">
@@ -456,7 +452,7 @@ export default function Home() {
                   </button>
                 ) : (
                   <>
-                    <button className="btn-add btn-sm" onClick={startNewSemesterWizard}>🪄 마법사로 짜기</button>
+                    <button className="btn-add btn-sm" onClick={startNewSemesterWizard}>마법사로 짜기</button>
                     <button className="btn-ghost btn-sm"
                       onClick={() => handleCreate({ year: current.year, term: current.term, name: '내 시간표' })}>
                       빈 시간표
@@ -468,13 +464,13 @@ export default function Home() {
           )}
           {conflicts.pairs.length > 0 && (
             <div className="tt-conflict-warn" role="alert">
-              <p className="tt-conflict-t">⚠️ 시간이 겹치는 강의가 있습니다 — 저장한 뒤 수업정보가 바뀐 것 같아요.</p>
+              <p className="tt-conflict-t">시간이 겹치는 강의가 있습니다. 저장한 뒤 수업 정보가 바뀐 것 같아요.</p>
               <ul className="tt-conflict-list">
                 {conflicts.pairs.map((p) => (
                   <li key={`${p.a} ${p.b}`}>‘{p.a}’ 와 ‘{p.b}’ 가 겹칩니다.</li>
                 ))}
               </ul>
-              <button className="btn-add btn-sm" onClick={openWizardFix}>🪄 마법사로 고치기</button>
+              <button className="btn-add btn-sm" onClick={openWizardFix}>마법사로 고치기</button>
             </div>
           )}
           <div className="home-tt-body">
@@ -507,7 +503,7 @@ export default function Home() {
           )}
           {planningSem && !isStale && (
             <p className="tt-draft-note">
-              📖 {planningSem.year}-{planningSem.term}학기 수강 계획을 미리 시작할 수 있어요.
+              {planningSem.year}-{planningSem.term}학기 수강 계획을 미리 시작할 수 있어요.
               {' '}
               <button type="button" className="link-btn"
                 onClick={() => handleCreate({ year: planningSem.year, term: planningSem.term, name: '수강 계획' })}>
@@ -517,45 +513,15 @@ export default function Home() {
           )}
         </section>
 
-        <nav className="home-nav">
-          <Link to="/search" className="nav-tile">
-            <span className="nav-tile-ic" aria-hidden="true">🔍</span>
-            <span className="nav-tile-title">강의 검색</span>
-            <span className="nav-tile-sub">과목·강의평 찾기</span>
+        <nav className="home-links" aria-label="바로가기">
+          <Link to="/calc" className="home-link">
+            <Icon name="calc" />
+            <span><strong>학점·과락 계산</strong><small>평점, 기말에서 필요한 점수</small></span>
           </Link>
-
-          <Link to="/professors" className="nav-tile nav-tile-prof">
-            <span className="nav-tile-ic" aria-hidden="true">🎓</span>
-            <span className="nav-tile-title">교수 검색</span>
-            <span className="nav-tile-sub">교수별 강의평·시간표</span>
-          </Link>
-
-          <Link to="/rooms" className="nav-tile nav-tile-rooms">
-            <span className="nav-tile-ic" aria-hidden="true">🚪</span>
-            <span className="nav-tile-title">빈 강의실</span>
-            <span className="nav-tile-sub">요일·교시로 빈 강의실 찾기</span>
-          </Link>
-
-          <Link to="/calc" className="nav-tile nav-tile-accent">
-            <span className="nav-tile-ic" aria-hidden="true">🧮</span>
-            <span className="nav-tile-title">학점·과락 계산</span>
-            <span className="nav-tile-sub">평점·기말 필요점수 계산</span>
-          </Link>
-
-          {/* 익명게시판: 활성화되면 관리자처럼 통칸 버튼으로 등장. 비활성이면 아예 숨김. */}
-          {boardOn && (
-            <Link to="/boards" className="nav-tile nav-tile-accent nav-tile-wide">
-              <span className="nav-tile-ic" aria-hidden="true">💬</span>
-              <span className="nav-tile-title">익명게시판</span>
-              <span className="nav-tile-sub">자유롭게 이야기 나누기</span>
-            </Link>
-          )}
-
           {isAdmin && (
-            <Link to="/admin" className="nav-tile nav-tile-admin nav-tile-wide">
-              <span className="nav-tile-ic" aria-hidden="true">🛠️</span>
-              <span className="nav-tile-title">관리자</span>
-              <span className="nav-tile-sub">카탈로그·가입코드·게시글 관리</span>
+            <Link to="/admin" className="home-link">
+              <Icon name="shield" />
+              <span><strong>관리자</strong><small>카탈로그·가입코드·게시글 관리</small></span>
             </Link>
           )}
         </nav>

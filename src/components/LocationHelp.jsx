@@ -44,7 +44,7 @@ function SamsungSteps() {
     <ol className="ios-steps">
       <li>화면 맨 위를 쓸어내려 빠른 설정에서 <b>위치</b>(GPS)를 켜세요.</li>
       <li>
-        주소창의 <b>자물쇠 🔒</b> → <b>권한</b> → <b>위치</b>를 <b>허용</b>으로 바꾸세요.
+        주소창의 <b>자물쇠</b> → <b>권한</b> → <b>위치</b>를 <b>허용</b>으로 바꾸세요.
       </li>
       <li>
         안 보이면: 메뉴 <b>≡</b> → <b>설정</b> → <b>사이트 및 다운로드</b> →{' '}
@@ -59,7 +59,7 @@ function AndroidSteps() {
     <ol className="ios-steps">
       <li>화면 맨 위를 쓸어내려 빠른 설정에서 <b>위치</b>(GPS)를 켜세요.</li>
       <li>
-        주소창의 <b>자물쇠 🔒</b>(또는 설정 아이콘) → <b>권한</b> → <b>위치</b>를{' '}
+        주소창의 <b>자물쇠</b>(또는 설정 아이콘) → <b>권한</b> → <b>위치</b>를{' '}
         <b>허용</b>으로 바꾸세요.
       </li>
       <li>
@@ -80,7 +80,7 @@ export default function LocationHelp({ onClose }) {
   return (
     <div className="ios-guide-overlay" role="dialog" aria-modal="true" onClick={onClose}>
       <div className="ios-guide" onClick={(e) => e.stopPropagation()}>
-        <h3>📍 위치 권한 켜는 방법</h3>
+        <h3>위치 권한 켜는 방법</h3>
         {ios ? <IosSteps /> : samsung ? <SamsungSteps /> : <AndroidSteps />}
         <p className="note">
           설정을 바꾼 뒤 이 화면으로 돌아와 다시 시도해주세요. 그래도 안 되면

@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { onCall } from 'firebase-functions/v2/https';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { db, FieldValue, invalid } from './lib/context.js';
@@ -6,6 +5,8 @@ import { requireActive } from './lib/geoGate.js';
 import { pushFanoutUrl, pushFanoutSecret } from './lib/secrets.js';
 import { pushFanout } from './lib/pushFanout.js';
 import { callable } from './lib/opts.js';
+import { subscriptionId, seoulMinuteOfWeek } from './lib/pushEndpoint.js';
+
 
 // "다음 수업" 알림 — 설계: docs/superpowers/specs/2026-09-01-next-class-alert-design.md (접근 B).
 // 익명 유지: 구독 문서(pushSubscriptions/{hash})에 과목·강의실은 저장하지 않는다. 기기가
@@ -13,22 +14,8 @@ import { callable } from './lib/opts.js';
 // 걸리는 구독에 '내용 없는' 핑을 쏘고, SW(public/push-sw.js)가 기기 Cache 에서 과목·강의실을
 // 꺼내 표시한다. push.js 의 pushSubscribe/pushWatch 와 같은 문서ID·검증 규칙을 따른다.
 
-// push.js 와 동일한 문서ID 규칙(sha256(endpoint) hex) — endpoint 자체가 이미 추측 불가능한
-// capability URL 이라 salt 불필요("upsert by endpoint" 를 plain doc set 으로 바꾸는 용도).
-function subscriptionId(endpoint) {
-  return createHash('sha256').update(endpoint).digest('hex');
-}
-
 const MINUTES_PER_WEEK = 7 * 24 * 60;
 const VALID_LEADS = [0, 5, 10, 15];
-
-// 지금(Asia/Seoul)의 '주간 분값' — 월요일 00:00 = 0 … 일요일 23:59 = 10079.
-// 한국은 DST 가 없어 UTC+9 고정이므로 오프셋만 더하면 된다(nextClass.js 와 동일 규약).
-function seoulMinuteOfWeek(now = new Date()) {
-  const kst = new Date(now.getTime() + 9 * 60 * 60 * 1000);
-  const isoDay = kst.getUTCDay() === 0 ? 7 : kst.getUTCDay(); // 1=월 … 7=일
-  return (isoDay - 1) * 1440 + kst.getUTCHours() * 60 + kst.getUTCMinutes();
-}
 
 export const setNextClassAlerts = onCall(callable(), async (request) => {
   // uid 는 남용 방지 게이트일 뿐 — pushSubscribe 와 같이 어디에도 저장하지 않는다.

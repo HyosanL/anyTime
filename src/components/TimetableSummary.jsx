@@ -142,7 +142,7 @@ export default function TimetableSummary({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="tt-sum-head">
-          <b>📋 {timetable.year}-{timetable.term} {timetable.name}</b>
+          <b>{timetable.year}-{timetable.term} {timetable.name}</b>
           <button type="button" className="tt-sum-x" onClick={onClose} aria-label="닫기">✕</button>
         </div>
         <p className="tt-sum-sub">
@@ -191,7 +191,7 @@ export default function TimetableSummary({
 
         <div className="tt-sum-foot">
           <button type="button" className="btn-ghost btn-sm" disabled={!rows.length} onClick={copy}>
-            {copied ? '✅ 복사됨' : '📋 표 복사'}
+            {copied ? '복사됨' : '표 복사'}
           </button>
           <button type="button" className="btn-add btn-sm" onClick={onClose}>닫기</button>
         </div>

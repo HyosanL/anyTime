@@ -1,11 +1,11 @@
 import { createHash } from 'node:crypto';
-import { onCall, HttpsError } from 'firebase-functions/v2/https';
+import { onCall } from 'firebase-functions/v2/https';
 import { onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { db, FieldValue, Timestamp, invalid } from './lib/context.js';
 import { requireActive } from './lib/geoGate.js';
 import { actorHashSalt, pushFanoutUrl, pushFanoutSecret } from './lib/secrets.js';
 import { actorHash } from './lib/hash.js';
-import { hashPassword, verifyPassword } from './lib/password.js';
+import { hashPassword, assertCanDelete } from './lib/password.js';
 import { archiveDeleted } from './lib/archive.js';
 import { inPrimaryTimetable, timetableHeldDays } from './lib/eligibility.js';
 import { adminPush } from './lib/adminNotify.js';
@@ -31,7 +31,11 @@ export const createReview = onCall(callable(), async (request) => {
     postPassword,
   } = request.data ?? {};
 
-  if (!courseCode) invalid('courseCode가 필요합니다.');
+  if (typeof courseCode !== 'string' || !courseCode || courseCode.length > 40) invalid('courseCode가 필요합니다.');
+  if (professorCode != null && (typeof professorCode !== 'string' || professorCode.length > 40)) invalid('교수 정보가 올바르지 않습니다.');
+  for (const v of [fail, teamplay, presentation]) {
+    if (v != null && typeof v !== 'boolean') invalid('잘못된 요청입니다.');
+  }
   if (year == null || term == null || sectionNo == null) invalid('분반 정보가 필요합니다.');
   if (!isValidScore(overall)) invalid('총별점(overall)은 1~5 사이 정수여야 합니다.');
   for (const [name, v] of [['workload', workload], ['progress', progress], ['difficulty', difficulty], ['classTime', classTime]]) {
@@ -101,10 +105,7 @@ export const deleteReview = onCall(callable(), async (request) => {
 
   const isAdmin = request.auth.token.admin === true;
   const hash = authSnap.exists ? authSnap.get('postPasswordHash') : null;
-  if (hash && !isAdmin) {
-    const ok = await verifyPassword(postPassword, hash);
-    if (!ok) throw new HttpsError('permission-denied', '비밀번호가 일치하지 않습니다.');
-  }
+  await assertCanDelete(uid, isAdmin, hash, postPassword);
 
   await db.recursiveDelete(reviewRef); // covers _private/auth + reactions/* + events/*
   // Old GREATEST(post_count - 1, 0) clamp has no atomic Firestore equivalent;

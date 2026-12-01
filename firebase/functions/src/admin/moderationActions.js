@@ -179,9 +179,7 @@ async function deleteBannedWord(uid, payload) {
 }
 
 // =====================================================================
-//  가입코드 (auth.js 의 독립 onCall `setSignupCode` 와 별개 — admin-action 의
-//  원래 진입점을 그대로 게이트웨이 액션으로도 포팅한다. 둘 다 config/secrets.
-//  signupCode 하나를 같은 방식으로 갱신하므로 상충 없음.)
+//  가입코드
 // =====================================================================
 
 async function getSignupCode() {
@@ -549,14 +547,14 @@ async function dismissReport(uid, payload) {
     const batch = db.batch();
     for (const d of reportReactions.docs) batch.delete(d.ref);
     for (const d of reportEvents.docs) batch.delete(d.ref);
-    batch.update(ref, { reportCount: 0, reportReviewedCount: 0, ...dismissMark });
+    batch.update(ref, { reportCount: 0, reportCountStrong: 0, reportReviewedCount: 0, ...dismissMark });
     await batch.commit();
   } else {
     // review/class_memo: reactions/events 는 report 전용이다(강의평 좋아요는 별도
     // `likes/` 서브컬렉션, 메모는 좋아요 없음) — 통째로 지워도 안전하다.
     await db.recursiveDelete(ref.collection('reactions'));
     await db.recursiveDelete(ref.collection('events'));
-    await ref.update({ reportCount: 0, reportReviewedCount: 0, ...dismissMark });
+    await ref.update({ reportCount: 0, reportCountStrong: 0, reportReviewedCount: 0, ...dismissMark });
   }
   await closeContentThread(uid, table, id, 'kept', reason);
   return { status: 'OK' };
@@ -621,6 +619,7 @@ async function restoreDeleted(uid, payload) {
     const origId = String(snapshot.id ?? archSnap.get('origId'));
     delete snapshot.id; // 문서 데이터 안에 자기 자신의 id 를 중복 저장하지 않는다(원본도 그렇지 않았다)
     snapshot.reportCount = 0; // 복구 즉시 재삭제 방지
+    snapshot.reportCountStrong = 0; // 자동삭제 판정은 이 값을 본다 — 안 비우면 신고 1건에 다시 삭제된다
     snapshot.reportReviewedCount = 0;
 
     // 옛 FK RESTRICT(foreign_key_violation → PARENT_GONE)에 대응 — 소속 과목/게시판이
@@ -701,6 +700,12 @@ async function setAppSetting(uid, payload) {
     value = Math.round(Number(value));
     const min = INT_MIN0_FIELDS.includes(field) ? 0 : 1;
     if (!Number.isFinite(value) || value < min) invalid('값이 올바르지 않습니다.');
+  }
+  // 좌표가 숫자가 아니면 가입·재인증이 전부 막힌다(geo 설정 fail-closed) — 저장 전에 거른다.
+  if (field === 'campusLat' || field === 'campusLng') {
+    value = Number(value);
+    const max = field === 'campusLat' ? 90 : 180;
+    if (!Number.isFinite(value) || Math.abs(value) > max) invalid('좌표 값이 올바르지 않습니다.');
   }
   const targetDoc = APP_DOC_FIELDS.has(field) ? 'config/app' : 'config/secrets';
   await db.doc(targetDoc).set({ [field]: value }, { merge: true });
@@ -951,6 +956,7 @@ async function editPost(uid, payload) {
       patch.reportEditNote = noteOf(payload);
       patch.reportEditedAt = FieldValue.serverTimestamp();
       patch.reportCount = 0;
+      patch.reportCountStrong = 0;
       patch.reportReviewedCount = 0;
     }
   }

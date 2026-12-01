@@ -67,7 +67,7 @@ export default class ErrorBoundary extends Component {
     const chunk = isChunkError(error);
     return (
       <div className="page-center" style={{ flexDirection: 'column', gap: '1rem', padding: '2rem', textAlign: 'center' }}>
-        <h2>{chunk ? '🔄 화면을 불러오지 못했어요' : '😵 문제가 발생했어요'}</h2>
+        <h2>{chunk ? '화면을 불러오지 못했어요' : '문제가 발생했어요'}</h2>
         <p className="muted">
           {chunk
             ? '네트워크가 불안정하거나 앱이 업데이트 중일 수 있어요. 잠시 후 새로고침해 주세요.'

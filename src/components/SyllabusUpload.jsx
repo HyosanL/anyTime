@@ -108,7 +108,7 @@ export default function SyllabusUpload({ defaultYear = 2026, defaultTerm = 1, on
         : '';
       const named = r.blocks ? ` 공통 공강 시간 이름 ${r.blocks}개 저장.` : '';
       const partialNote = partial ? ' (빈 칸만 채우기 — 이미 값이 있던 항목은 그대로 두었습니다.)' : '';
-      setResult(`✅ 적용 완료 — 과목 ${total}개(신규 ${r.courses}), 분반 ${r.sections}개, 교수 신규 ${plan.stats.newProfessors}개.${cleaned}${named}${partialNote}`);
+      setResult(`적용 완료 — 과목 ${total}개(신규 ${r.courses}), 분반 ${r.sections}개, 교수 신규 ${plan.stats.newProfessors}개.${cleaned}${named}${partialNote}`);
       setPlan(null); setFile(null); setPaste('');
       onApplied?.();
     } catch (e) {
@@ -216,7 +216,7 @@ export default function SyllabusUpload({ defaultYear = 2026, defaultTerm = 1, on
 
       <div className="adm-btn-row syl-csv-tools">
         <label className="board-file-field syl-file">
-          <span className="board-file-label">📄 CSV 파일 선택{file ? ` · ${file.name}` : ''}</span>
+          <span className="board-file-label">CSV 파일 선택{file ? ` · ${file.name}` : ''}</span>
           <input type="file" accept=".csv,text/csv,text/plain" onChange={(e) => { setFile(e.target.files?.[0] || null); resetOut(); }} />
         </label>
         <button className="btn-ghost btn-sm" type="button" onClick={() => import('../lib/syllabus').then((l) => downloadCsv('강의일괄등록_양식.csv', l.CSV_TEMPLATE))}>양식 내려받기</button>
@@ -243,7 +243,7 @@ export default function SyllabusUpload({ defaultYear = 2026, defaultTerm = 1, on
           <div className="divider adm-divider" />
           {plan.semesterLooksOff && (
             <p className="error-msg">
-              ⚠️ {plan.year}년 {plan.term}학기에 이미 등록된 분반 중 상당수({plan.stats.staleSections}개)가
+              {plan.year}년 {plan.term}학기에 이미 등록된 분반 중 상당수({plan.stats.staleSections}개)가
               이 파일에서 발견되지 않았습니다. <b>연도·학기를 잘못 입력</b>했거나, 파일이 <b>일부만 분석</b>됐을 수 있습니다 —
               위 연도/학기와 아래 "이 파일에 없는 기존 분반" 목록을 확인한 뒤 적용하세요.
             </p>
@@ -266,7 +266,7 @@ export default function SyllabusUpload({ defaultYear = 2026, defaultTerm = 1, on
 
           {conflicts.length > 0 && (
             <details className="syl-collapse is-warn" open>
-              <summary className="section-label adm-sub-label">⚠️ 같은 교수 · 같은 교시 ({conflicts.length})</summary>
+              <summary className="section-label adm-sub-label">같은 교수 · 같은 교시 ({conflicts.length})</summary>
               <p className="note">
                 한 교수가 같은 교시에 두 분반을 <b>동시에</b> 담당하는 것으로 읽혔습니다.
                 같은 시간대에 나란히 열린 분반(예: 영어회화 4·5·6분반이 모두 목1교시)의 교수 이름을
@@ -286,7 +286,7 @@ export default function SyllabusUpload({ defaultYear = 2026, defaultTerm = 1, on
 
           {noProf.length > 0 && (
             <details className="syl-collapse is-warn" open>
-              <summary className="section-label adm-sub-label">⚠️ 교수 미정 분반 ({noProf.length})</summary>
+              <summary className="section-label adm-sub-label">교수 미정 분반 ({noProf.length})</summary>
               <p className="note">
                 담당교수를 읽지 못한 분반입니다. 원본의 교수 칸이 <b>원래 비어 있으면</b> 그대로 적용해도 됩니다(교수 미정으로 저장).
                 CSV에 교수를 적어 두었는데도 여기 뜬다면 그 행의 열이 밀린 것입니다.

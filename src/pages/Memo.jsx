@@ -182,14 +182,14 @@ export default function Memo() {
           className="cor-flag-btn"
           onClick={() => setCorr({ subject: sectionSubject(sectionForCorrection), options: sectionCorrectionOptions(sectionForCorrection, corrMeta) })}
         >
-          🚩 수정 제안
+          수정 제안
         </button>
       </div>
 
       {/* 카탈로그는 학교 공지를 옮겨 담은 것이라 실제와 다를 수 있다 — 고치는 길을 함께 알려 준다 */}
       <p className="cor-notice">
-        ⚠️ 강의 정보(시간·강의실·교수)가 실제와 다를 수 있습니다.
-        틀린 곳이 보이면 강의 카드의 <b>🚩 수정 제안</b>으로 알려 주세요.
+        강의 정보(시간·강의실·교수)가 실제와 다를 수 있습니다.
+        틀린 곳이 보이면 강의 카드의 <b>수정 제안</b>으로 알려 주세요.
       </p>
 
       {/* 강의평 쓰기 — 확정시간표 minDays일 이상 보유 시 활성화(눌러서 새 화면으로) */}
@@ -199,7 +199,7 @@ export default function Memo() {
           if (hasReviewed(courseCode, header.profCode)) {
             return (
               <Link to={`/reviews/${courseCode}`} className="btn-ghost btn-block">
-                ✍️ 강의평 작성 완료 · 보러 가기
+                강의평 작성 완료 · 보러 가기
               </Link>
             );
           }
@@ -207,7 +207,7 @@ export default function Memo() {
           if (eligible) {
             return (
               <Link to={`/review-write/${courseCode}/${y}/${t}/${sn}`} className="btn-add btn-block">
-                ✍️ 강의평 쓰기
+                강의평 쓰기
               </Link>
             );
           }
@@ -217,18 +217,17 @@ export default function Memo() {
               disabled
               title={`확정시간표에 ${minDays}일 이상 보유 후 작성 가능`}
             >
-              ✍️ 강의평 쓰기{daysHeld == null ? ' (미등록)' : ` (앞으로 ${minDays - daysHeld}일)`}
+              강의평 쓰기{daysHeld == null ? ' (미등록)' : ` (앞으로 ${minDays - daysHeld}일)`}
             </button>
           );
         })()}
-        <Link to={`/exams/${courseCode}`} className="btn-ghost btn-block">📄 족보 보기</Link>
+        <Link to={`/exams/${courseCode}`} className="btn-ghost btn-block">족보 보기</Link>
       </section>
 
       {loading ? (
         <p className="muted center">불러오는 중…</p>
       ) : !allowed ? (
         <div className="empty">
-          <span className="empty-emoji">{loadError ? '⚠️' : '🔒'}</span>
           {loadError || '이 분반을 확정시간표에 등록한 생도만 메모를 볼 수 있습니다.'}
           {loadError ? (
             <button type="button" className="section-review-link" onClick={() => loadMemos()}>다시 시도</button>
@@ -259,7 +258,6 @@ export default function Memo() {
           <ul className="memo-list">
             {memos.length === 0 && (
               <li className="empty">
-                <span className="empty-emoji">📝</span>
                 아직 메모가 없습니다.
               </li>
             )}
@@ -270,8 +268,8 @@ export default function Memo() {
                   <span className="memo-date">{memoDate(m.createdAt)?.toLocaleString('ko-KR')}</span>
                   <span className="memo-actions">
                     {getReacted('memo', m.id).report
-                      ? <span className="rev-reported">🚨 신고됨</span>
-                      : <button className="rev-del-btn rev-report" onClick={() => report(m.id)}>🚨 신고</button>}
+                      ? <span className="rev-reported">신고됨</span>
+                      : <button className="rev-del-btn rev-report" onClick={() => report(m.id)}>신고</button>}
                     {m.hasPassword && !isAdmin ? (
                       delTarget === m.id ? (
                         <span className="rev-del">

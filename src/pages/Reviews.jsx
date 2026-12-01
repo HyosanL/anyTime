@@ -171,7 +171,6 @@ export default function Reviews() {
           <p className="muted center">불러오는 중…</p>
         ) : shownSummary.length === 0 ? (
           <div className="empty">
-            <span className="empty-emoji">⭐</span>
             아직 집계된 평점이 없습니다.
           </div>
         ) : (
@@ -209,7 +208,6 @@ export default function Reviews() {
       <ul className="rev-list">
         {!loading && shownReviews.length === 0 && (
           <li className="empty">
-            <span className="empty-emoji">✍️</span>
             첫 강의평을 남겨보세요.
           </li>
         )}
@@ -226,14 +224,14 @@ export default function Reviews() {
                 {r.presentation && <span className="tag">발표</span>}
               </div>
             )}
-            {r.profComment && <p className="rev-comment">👤 {r.profComment}</p>}
-            {r.courseComment && <p className="rev-comment">📘 {r.courseComment}</p>}
+            {r.profComment && <p className="rev-comment">교수 {r.profComment}</p>}
+            {r.courseComment && <p className="rev-comment">과목 {r.courseComment}</p>}
             <div className="rev-card-bottom">
               <span className="rev-actions-left">
                 <button className="rev-like" onClick={() => like(r.id)}>♥ {r.likeCount}</button>
                 {getReacted('review', r.id).report
-                  ? <span className="rev-reported">🚨 신고됨</span>
-                  : <button className="rev-del-btn rev-report" onClick={() => report(r.id)}>🚨 신고</button>}
+                  ? <span className="rev-reported">신고됨</span>
+                  : <button className="rev-del-btn rev-report" onClick={() => report(r.id)}>신고</button>}
               </span>
               {r.hasPassword && !isAdmin ? (
                 delTarget === r.id ? (

@@ -749,7 +749,7 @@ export default function Wizard() {
 
             {q && (
               found.length === 0 ? (
-                <div className="empty"><span className="empty-emoji">🔍</span>검색 결과가 없습니다.</div>
+                <div className="empty">검색 결과가 없습니다.</div>
               ) : (
                 <ul className="wz-find">
                   {found.map((c) => (
@@ -771,7 +771,6 @@ export default function Wizard() {
             <h3 className="section-label">담은 과목 {items.length > 0 && `(${items.length})`}</h3>
             {items.length === 0 ? (
               <div className="empty">
-                <span className="empty-emoji">📚</span>
                 아직 담은 과목이 없습니다. 위에서 검색해 담으세요.
               </div>
             ) : (
@@ -1013,13 +1012,11 @@ export default function Wizard() {
           <>
             {raw.impossible.length > 0 ? (
               <div className="empty">
-                <span className="empty-emoji">🚫</span>
                 <p><strong>{raw.impossible.join(', ')}</strong> — 칠한 기피 시간 때문에 쓸 수 있는 시간이 남지 않았습니다.</p>
                 <span className="muted">기피 시간을 줄이거나 분반을 더 켜세요.</span>
               </div>
             ) : view.list.length === 0 ? (
               <div className="empty">
-                <span className="empty-emoji">🧩</span>
                 <p>고른 분반으로는 <strong>겹치지 않는 조합이 없습니다.</strong></p>
                 {raw.pairs.length > 0 && (
                   <ul className="wz-pairs">

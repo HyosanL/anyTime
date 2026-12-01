@@ -8,13 +8,14 @@
 // already allow any signed-in user to read it) — that single document read
 // already IS the one round trip, so a wrapper function would just add a hop.
 
+import { createHash } from 'node:crypto';
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { onDocumentUpdated } from 'firebase-functions/v2/firestore';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
-import { auth, db, FieldValue, requireAuth, requireAdmin, invalid } from './lib/context.js';
+import { auth, db, FieldValue, requireAuth, invalid } from './lib/context.js';
 import { callable } from './lib/opts.js';
 import { turnstileSecret, verifyTurnstile } from './lib/turnstile.js';
-import { FEATURES, matchFeatureCode, codeFieldForKind } from './lib/featureCodes.js';
+import { FEATURES, matchFeatureCode } from './lib/featureCodes.js';
 import { assertUnderLimit } from './lib/rateLimit.js';
 
 const REGION = 'asia-northeast3';
@@ -86,6 +87,10 @@ export const signup = onCall(callable({ region: REGION, secrets: [turnstileSecre
   if (!USERNAME_RE.test(username)) invalid('아이디는 영문/숫자/밑줄 3~20자여야 합니다.');
   if (!code) invalid('가입 코드를 입력하세요.');
   if (password.length < 8) invalid('비밀번호는 8자 이상이어야 합니다.');
+
+  // 가입 코드가 사실상 유일한 관문이라 무차별 대입을 막는다. 로그인 전이라 uid 가 없어 IP 를 쓴다.
+  const ip = request.rawRequest?.ip;
+  if (ip) await assertUnderLimit(`ip_${createHash('sha256').update(ip).digest('hex').slice(0, 16)}`, 'signupAttempt');
 
   // Turnstile — soft until BOTH the secret and a client token are present
   // (verifyTurnstile handles that), then hard. rawRequest.ip is Cloud Functions'
@@ -211,18 +216,6 @@ export const geoVerify = onCall(callable({ region: REGION }), async (request) =>
   return { status: 'OK' };
 });
 
-// set_signup_code: admin-only, updates the plaintext code admins can see/copy
-// in the admin screen (matches app_setting.signup_code being stored in the
-// clear, not hashed — it's a shared campus-wide code, not a secret-per-user).
-export const setSignupCode = onCall(callable({ region: REGION }), async (request) => {
-  requireAdmin(request);
-  const code = String(request.data?.code ?? '').trim().toUpperCase();
-  if (!/^[A-Z0-9]{6,}$/.test(code)) invalid('가입 코드는 대문자 영문+숫자 6자 이상이어야 합니다.');
-  const field = codeFieldForKind(request.data?.kind);
-  await db.doc('config/secrets').set({ [field]: code }, { merge: true });
-  return { status: 'OK' };
-});
-
 // 가입 후 프로필 화면에서 기능 코드를 입력해 해당 기능을 잠금해제한다(단방향).
 // 코드는 여러 개가 될 수 있다 — lib/featureCodes.js 의 FEATURES 에 추가하면 된다.
 // 위치 재검증은 하지 않는다 — 이미 지오펜스를 통과한 가입자이며, 정기 재인증은 geoVerify 가 맡는다.
@@ -285,6 +278,14 @@ export const purgeExpiredAccounts = onSchedule(
     // 관리자는 삭제 대상에서 제외한다(마지막 관리자가 재인증을 놓쳐 지워지는 사고 방지).
     const targets = expiredSnap.docs.filter((d) => d.get('isAdmin') !== true);
     const skippedAdmins = expiredSnap.size - targets.length;
+
+    // 설정 실수(geoValidDays·accountDeleteDays 가 너무 작게 바뀜)가 한 번에 전원 삭제로 이어지지 않게,
+    // 대상이 전체의 절반을 넘으면 아무것도 지우지 않고 멈춘다. 삭제는 되돌릴 수 없다.
+    const total = (await db.collection('users').count().get()).data().count;
+    if (targets.length > Math.max(20, total / 2)) {
+      console.error('[purgeExpiredAccounts] ABORT: too many targets', JSON.stringify({ targets: targets.length, total }));
+      return;
+    }
 
     const results = await Promise.allSettled(targets.map((doc) => deleteUserFully(doc.id)));
     let deleted = 0;

@@ -454,7 +454,7 @@ export default function TimetableImageSheet({ mine, periods, customClasses, comm
     <div className="pal-overlay" role="presentation" onClick={onClose}>
       <div className="pal-sheet tti-sheet" role="dialog" aria-modal="true" aria-label="시간표 이미지 저장" onClick={(e) => e.stopPropagation()}>
         <div className="pal-sheet-head">
-          <h3 className="pal-sheet-title">🖼️ 시간표 이미지</h3>
+          <h3 className="pal-sheet-title">시간표 이미지</h3>
           <button className="pal-sheet-x" onClick={onClose} aria-label="닫기">✕</button>
         </div>
 
@@ -533,7 +533,7 @@ export default function TimetableImageSheet({ mine, periods, customClasses, comm
                 <button type="button" aria-label="테마 추천 배경색"
                   className={`tti-color tti-rec${bgLower === recBg.toLowerCase() ? ' is-on' : ''}`}
                   style={{ background: recBg }} onClick={() => pickBg(recBg, true)} title="테마 추천색">
-                  <span aria-hidden="true">✦</span>
+                  <span aria-hidden="true"></span>
                 </button>
                 {PRESETS.map((c) => (
                   <button key={c} type="button" aria-label={`배경색 ${c}`}
@@ -565,7 +565,7 @@ export default function TimetableImageSheet({ mine, periods, customClasses, comm
         </div>
 
         <div className="tti-actions">
-          {saved && <span className="tti-saved" role="status">✓ 저장했어요</span>}
+          {saved && <span className="tti-saved" role="status">저장했어요</span>}
           <button type="button" className="btn btn-ghost" onClick={onClose}>닫기</button>
           <button type="button" className="btn btn-primary" onClick={onSave} disabled={busy || !hasGrid}>
             {busy ? '저장 중…' : (saved ? '다시 저장' : '저장')}

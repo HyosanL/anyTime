@@ -7,7 +7,6 @@ export {
   signup,
   deleteAccount,
   geoVerify,
-  setSignupCode,
   enableCommunity,
   redeemCode,
   syncAdminClaim,

@@ -174,7 +174,7 @@ export default function TimetableSwitcher({
               <button type="button" className="tt-switch-add" onClick={openCreate}>＋ 새 시간표 만들기</button>
               {/* 여러 경우의 수를 한 번에: 과목·가능한 분반만 고르면 조합을 만들어 준다 */}
               <Link to="/wizard" className="tt-switch-add tt-switch-wiz" onClick={close}>
-                🪄 시간표 마법사로 짜기
+                시간표 마법사로 짜기
               </Link>
             </>
           )}

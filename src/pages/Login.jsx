@@ -81,7 +81,7 @@ export default function Login() {
       </p>
 
       <Link to="/about" className="btn-ghost btn-block auth-about">
-        📖 애타는 어떤 앱인가요?
+        애타는 어떤 앱인가요?
       </Link>
     </div>
   );

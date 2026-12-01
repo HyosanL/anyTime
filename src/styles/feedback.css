@@ -16,7 +16,6 @@
   display: flex; align-items: center; gap: 0.5rem;
   padding: 0.7rem 0.85rem;
 }
-.fb-row-icon { flex: none; font-size: 0.95rem; }
 .fb-row-title {
   flex: 1 1 auto; min-width: 0;
   font-weight: 600; font-size: 0.9rem; color: var(--text);

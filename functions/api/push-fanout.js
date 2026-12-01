@@ -38,7 +38,7 @@ export async function onRequestPost(context) {
 // 0(fetch 예외); detail 은 실패 시 푸시서비스 응답 본문 일부(있을 때만).
 async function fanout(env, { kind, post_id, title, board, path, body: msgBody, mow, quiet, test }, targets) {
   const vapid = {
-    subject: env.VAPID_SUBJECT || 'mailto:hyosanl0211@gmail.com',
+    subject: env.VAPID_SUBJECT || 'https://anytime.rokafa.app',
     publicKey: env.VAPID_PUBLIC_KEY,
     privateKey: env.VAPID_PRIVATE_KEY,
   };

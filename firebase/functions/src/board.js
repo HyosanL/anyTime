@@ -7,7 +7,7 @@ import { requireActive } from './lib/geoGate.js';
 import { callable } from './lib/opts.js';
 import { actorHashSalt, pushFanoutUrl, pushFanoutSecret } from './lib/secrets.js';
 import { actorHash } from './lib/hash.js';
-import { hashPassword, verifyPassword } from './lib/password.js';
+import { hashPassword, assertCanDelete } from './lib/password.js';
 import { archiveDeleted } from './lib/archive.js';
 import { pushFanout } from './lib/pushFanout.js';
 import { adminPush } from './lib/adminNotify.js';
@@ -19,6 +19,10 @@ import { isYoungAccount } from './lib/accountAge.js';
 // board_referenced_keys()/notify_comment_push()/notify_hot_push()
 // (db/schema.sql). Design doc §3 has the Firestore collection map, §4 the
 // anonymity/hash/password redesign, §5 the webhook/trigger table.
+
+// functions/api/board-upload.js 가 만드는 key 형식. 임의 문자열이 글 문서에 박히지 않게 한다.
+const IMAGE_KEY = /^board\/[0-9a-f-]{36}[.a-z0-9]{0,40}$/;
+const MAX_IMAGES = 10;
 
 // 전역 스위치(config/app.boardEnabled) + 사용자별 커뮤니티 모드(users/{uid}.communityEnabled) 둘 다 열려야 한다.
 async function boardEnabledGuard(uid) {
@@ -108,9 +112,9 @@ export const createPost = onCall(callable(), async (request) => {
   const boardSnap = await boardRef.get();
   if (!boardSnap.exists) throw new HttpsError('not-found', '게시판을 찾을 수 없습니다.');
 
-  const images = Array.isArray(imageKeys)
-    ? imageKeys.filter((k) => typeof k === 'string' && k !== '').map((objectKey, i) => ({ seq: i + 1, objectKey }))
-    : [];
+  const keys = Array.isArray(imageKeys) ? imageKeys.filter((k) => k !== '') : [];
+  if (keys.length > MAX_IMAGES || !keys.every((k) => IMAGE_KEY.test(k))) invalid('이미지 정보가 올바르지 않습니다.');
+  const images = keys.map((objectKey, i) => ({ seq: i + 1, objectKey }));
   const passwordHash = postPassword ? await hashPassword(postPassword) : null;
 
   const postRef = db.collection('boardPosts').doc();
@@ -202,9 +206,6 @@ export const boardReact = onCall(callable({ secrets: [actorHashSalt, pushFanoutU
   if (!postSnap.exists) return { status: 'NOT_FOUND' };
   const boardId = postSnap.get('boardId');
   await boardEnabledGuard(uid);
-  // reportDeleteCount/reportBurstCount live in config/secrets, not config/app
-  // (design doc §3 — never part of the old get_boot_info() bundle).
-  const secretsConfigSnap = await db.doc('config/secrets').get();
 
   // Young accounts' reports still count (reportCount, dedup) and show to admins,
   // but are excluded from the auto-delete decision (accountAge.js, spec §C).
@@ -243,6 +244,9 @@ export const boardReact = onCall(callable({ secrets: [actorHashSalt, pushFanoutU
     return { status: 'OK' };
   }
 
+  // reportDeleteCount/reportBurstCount live in config/secrets, not config/app
+  // (design doc §3 — never part of the old get_boot_info() bundle).
+  const secretsConfigSnap = await db.doc('config/secrets').get();
   const reportCount = outcome.reportCountBefore + 1;        // true total (archive metadata)
   const strong = outcome.strongBefore + (young ? 0 : 1);   // drives auto-deletion
   const deleteThreshold = Math.max(1, secretsConfigSnap.get('reportDeleteCount') ?? 30);
@@ -335,10 +339,7 @@ export const deletePost = onCall(callable(), async (request) => {
 
   const isAdmin = request.auth.token.admin === true;
   const hash = authSnap.exists ? authSnap.get('postPasswordHash') : null;
-  if (hash && !isAdmin) {
-    const ok = await verifyPassword(postPassword, hash);
-    if (!ok) throw new HttpsError('permission-denied', '비밀번호가 일치하지 않습니다.');
-  }
+  await assertCanDelete(uid, isAdmin, hash, postPassword);
 
   await db.recursiveDelete(postRef); // covers _private/auth + comments/* + events/* + reactions/* + watchers/*
   // See reviews.js deleteReview for why this stays a plain increment(-1)
@@ -365,10 +366,7 @@ export const deleteComment = onCall(callable(), async (request) => {
 
   const isAdmin = request.auth.token.admin === true;
   const hash = authSnap.exists ? authSnap.get('postPasswordHash') : null;
-  if (hash && !isAdmin) {
-    const ok = await verifyPassword(postPassword, hash);
-    if (!ok) throw new HttpsError('permission-denied', '비밀번호가 일치하지 않습니다.');
-  }
+  await assertCanDelete(uid, isAdmin, hash, postPassword);
 
   await deleteCommentTree(postRef, commentId);
   // Old delete_comment_b() only ever decremented comment_count/post_count by
@@ -398,21 +396,31 @@ export const boardReferencedKeys = onRequest({ secrets: [pushFanoutSecret] }, as
     return;
   }
 
+  // R2 버킷은 게시판 이미지(board/…)와 족보 파일(<과목>/…)이 같이 쓴다. 살아 있는 글뿐 아니라
+  // 신고로 자동삭제돼 복구 대기 중인 글(deletedContent 스냅샷)이 참조하는 key 도 남겨야 한다 —
+  // 안 그러면 복구해도 이미지·첨부가 이미 지워져 있다.
   const keys = new Set();
-  const snap = await db.collection('boardPosts').select('images').get();
-  snap.forEach((doc) => {
-    for (const img of doc.get('images') || []) {
+  const addImages = (images) => {
+    for (const img of images || []) {
       if (img?.objectKey) {
         keys.add(img.objectKey);
         keys.add(`${img.objectKey}.thumb`);
       }
     }
-  });
+  };
+  const [posts, exams, archived] = await Promise.all([
+    db.collection('boardPosts').select('images').get(),
+    db.collection('examArchive').select('files').get(),
+    db.collection('deletedContent').select('snapshot').get(),
+  ]);
+  posts.forEach((d) => addImages(d.get('images')));
+  exams.forEach((d) => addImages(d.get('files')));
+  archived.forEach((d) => { addImages(d.get('snapshot.images')); addImages(d.get('snapshot.files')); });
   res.status(200).json([...keys]);
 });
 
-// Daily orphan-image sweep. Calls the Cloudflare Pages Function that diffs R2
-// `board/` objects against boardReferencedKeys and deletes the unreferenced
+// Daily orphan-file sweep. Calls the Cloudflare Pages Function that diffs R2
+// objects (board images and exam files) against boardReferencedKeys and deletes the unreferenced
 // ones past a 48h grace. Ported from the never-activated schema.sql
 // 'board-image-sweep' cron; runs here as onSchedule rather than Cloud Scheduler.
 // Authenticated with the shared push-fanout secret (X-Push-Secret) — the same

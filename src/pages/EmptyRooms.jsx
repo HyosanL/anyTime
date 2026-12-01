@@ -167,7 +167,7 @@ export default function EmptyRooms() {
               <div className="rooms-head">
                 <h3 className="card-title">{model.current.year}-{model.current.term} 요일·교시 선택</h3>
                 <div className="rooms-actions">
-                  <button className="btn-ghost btn-sm" onClick={selectNow}>📍 지금</button>
+                  <button className="btn-ghost btn-sm" onClick={selectNow}>지금</button>
                   <button className="btn-ghost btn-sm" onClick={() => { setSelected(new Set()); setNowMsg(''); }} disabled={!selected.size}>초기화</button>
                 </div>
               </div>

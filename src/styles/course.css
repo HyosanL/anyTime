@@ -71,7 +71,6 @@
   color: var(--primary);
   margin-top: 0.35rem;
 }
-.section-time-ic { font-size: 0.85rem; filter: grayscale(0.1); }
 
 .section-links {
   display: inline-flex;
@@ -271,7 +270,6 @@
   font-size: 0.8rem;
   color: var(--text-3);
 }
-.exam-meta-ic { font-size: 0.8rem; }
 
 /* 첨부파일 목록(파일명 + 개별 다운로드) */
 .exam-files {
@@ -294,7 +292,6 @@
 }
 .exam-file-row.muted { justify-content: flex-start; color: var(--text-3); font-size: 0.82rem; }
 .exam-file-info { display: flex; align-items: center; gap: 0.4rem; min-width: 0; }
-.exam-file-ic { flex: none; font-size: 0.82rem; }
 .exam-file-name {
   min-width: 0;
   font-size: 0.85rem;

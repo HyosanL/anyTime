@@ -5,7 +5,7 @@
 [![PWA](https://img.shields.io/badge/PWA-installable-5A0FC8)](https://web.dev/progressive-web-apps/)
 [![React](https://img.shields.io/badge/React-19-61DAFB)](https://react.dev)
 [![Vite](https://img.shields.io/badge/Vite-6-646CFF)](https://vitejs.dev)
-[![Supabase](https://img.shields.io/badge/Supabase-PostgreSQL%20%2B%20RLS-3ECF8E)](https://supabase.com)
+[![Firebase](https://img.shields.io/badge/Firebase-Firestore%20%2B%20Functions-FFCA28)](https://firebase.google.com)
 [![Cloudflare](https://img.shields.io/badge/Cloudflare-Pages%20%2B%20R2-F38020)](https://pages.cloudflare.com)
 
 **🔗 라이브 · [anytime.rokafa.app](https://anytime.rokafa.app)** — 브라우저로 접속해 홈 화면에 추가하면 앱처럼 쓸 수 있습니다.
@@ -47,8 +47,8 @@
 
 ```
 프론트   Vite + React + react-router  ·  PWA(vite-plugin-pwa / Workbox)
-백엔드   Supabase (PostgreSQL · Auth · 행 수준 보안 · Edge Functions)
-서버함수 Cloudflare Pages Functions  ·  스토리지 Cloudflare R2
+백엔드   Firebase (Auth · Firestore · Cloud Functions · App Check)
+호스팅   Cloudflare Pages + Pages Functions
 푸시     표준 Web Push(VAPID) — 외부 푸시 서비스 불필요
 ```
 

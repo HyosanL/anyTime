@@ -235,7 +235,7 @@ function GpaTab({ catalog, uid }) {
                   <option value="">—</option>
                   {GRADE_ORDER.map((g) => <option key={g} value={g}>{g}</option>)}
                 </select>
-                <button className="gpa-c-del icon-btn" aria-label="삭제" onClick={() => handleDelete(r.id)}>🗑️</button>
+                <button className="gpa-c-del icon-btn" aria-label="삭제" onClick={() => handleDelete(r.id)}>삭제</button>
               </div>
             ))}
           </div>
@@ -243,7 +243,7 @@ function GpaTab({ catalog, uid }) {
           <div className="calc-actions">
             <button className="btn-add btn-sm" onClick={handleAddRow}>＋ 과목 추가</button>
             <button className="btn-ghost btn-sm" onClick={handleSeed} disabled={seeding || !catalog}>
-              {seeding ? '불러오는 중…' : '🗓️ 시간표에서 불러오기'}
+              {seeding ? '불러오는 중…' : '시간표에서 불러오기'}
             </button>
           </div>
 
@@ -529,7 +529,7 @@ function FailTab({ catalog, uid }) {
 
       <div className="calc-actions">
         <button className="btn-add btn-sm" onClick={addCourse}>＋ 과목 추가</button>
-        <button className="btn-ghost btn-sm" onClick={reseed} disabled={!catalog}>🗓️ 시간표에서 다시 불러오기</button>
+        <button className="btn-ghost btn-sm" onClick={reseed} disabled={!catalog}>시간표에서 다시 불러오기</button>
       </div>
     </div>
   );
@@ -561,7 +561,7 @@ function FailCard({ course, warnThreshold, onPatchCourse, onPatchEval, onRemove 
             }}
           />
         </label>
-        <button className="fc-del icon-btn" aria-label="과목 삭제" onClick={() => onRemove(course.id)}>🗑️</button>
+        <button className="fc-del icon-btn" aria-label="과목 삭제" onClick={() => onRemove(course.id)}>삭제</button>
       </div>
 
       {ratioOff && <p className="fc-ratio-warn">반영비율 합이 {c.ratioSum}%예요 (100% 권장).</p>}
@@ -643,7 +643,7 @@ export default function Calc() {
     <div className="page calc-page">
       <header className="page-header">
         <BackButton />
-        <h2>🧮 학점·과락 계산</h2>
+        <h2>학점·과락 계산</h2>
       </header>
 
       <div className="calc-tabs">

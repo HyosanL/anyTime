@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useAuthContext } from '../contexts/AuthContext';
+import useBoardVisible from '../hooks/useBoardVisible';
 import { pushSupported, pushEnabled, enablePush } from '../lib/push';
 
 const DISMISS_KEY = 'pushPromptDismissed';
@@ -18,6 +19,7 @@ function isStandalone() {
 // 자동 요청 대신 "알림 켜기" 버튼 클릭 → enablePush() 로 요청한다.
 export default function PushPrompt() {
   const { session } = useAuthContext();
+  const board = useBoardVisible();
   // 자격은 마운트 시 1회 판정 — 권한 상태가 중간에 바뀌어도(허용/거부 직후)
   // 결과 메시지를 보여줄 수 있게 show 상태로만 닫는다.
   const [show, setShow] = useState(
@@ -51,7 +53,7 @@ export default function PushPrompt() {
     <div className="install-banner">
       <span>
         {msg || (
-          <>🔔 <b>다음 수업 시작 전 알림</b>과 내 글 댓글 알림을 푸시로 받을 수 있어요. 알림을 켜볼까요?</>
+          <><b>다음 수업 시작 전 알림</b>{board ? '과 내 글 댓글 알림' : ''}을 푸시로 받을 수 있어요. 알림을 켜볼까요?</>
         )}
       </span>
       <span className="install-actions">

@@ -169,7 +169,6 @@ export default function CourseSearch() {
             {s.professorName ?? '교수 미정'}
           </p>
           <p className="section-times">
-            <span className="section-time-ic" aria-hidden="true">🕒</span>
             {formatTimes(s.times)}
           </p>
           <span className="section-links">
@@ -187,7 +186,7 @@ export default function CourseSearch() {
               className="cor-flag-btn"
               onClick={() => setCorr({ subject: sectionSubject(s), options: sectionCorrectionOptions(s, meta) })}
             >
-              🚩 수정 제안
+              수정 제안
             </button>
           </span>
         </div>
@@ -254,8 +253,8 @@ export default function CourseSearch() {
 
       {/* 카탈로그는 학교 공지를 옮겨 담은 것이라 실제와 다를 수 있다 — 고치는 길을 함께 알려 준다 */}
       <p className="cor-notice">
-        ⚠️ 강의 정보(시간·강의실·교수)가 실제와 다를 수 있습니다.
-        틀린 곳이 보이면 강의 카드의 <b>🚩 수정 제안</b>으로 알려 주세요.
+        강의 정보(시간·강의실·교수)가 실제와 다를 수 있습니다.
+        틀린 곳이 보이면 강의 카드의 <b>수정 제안</b>으로 알려 주세요.
       </p>
 
       {error && <p className="error-msg">{error}</p>}
@@ -264,12 +263,10 @@ export default function CourseSearch() {
         <p className="muted center">불러오는 중…</p>
       ) : !target ? (
         <div className="empty">
-          <span className="empty-emoji">🗓️</span>
           시간표가 없습니다. 홈에서 시간표를 먼저 만들어 주세요.
         </div>
       ) : sections.length === 0 ? (
         <div className="empty">
-          <span className="empty-emoji">📭</span>
           {target.year}-{target.term}학기 강의 정보가 아직 등록되지 않았습니다.
           <span className="muted">홈의 ‘＋ 직접 추가’로 직접 넣을 수 있어요.</span>
         </div>
@@ -279,7 +276,6 @@ export default function CourseSearch() {
           <h3 className="section-label">검색 결과</h3>
           {results.length === 0 ? (
             <div className="empty">
-              <span className="empty-emoji">🔍</span>
               검색 결과가 없습니다.
             </div>
           ) : (
@@ -302,7 +298,6 @@ export default function CourseSearch() {
             </>
           ) : (
             <div className="empty">
-              <span className="empty-emoji">🔍</span>
               과목명·과목코드·교수명으로 검색해 강의를 추가하세요.
             </div>
           )}

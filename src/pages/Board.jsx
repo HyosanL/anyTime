@@ -31,7 +31,7 @@ export default function Board() {
   const { id } = useParams();
   const navigate = useNavigate();
   const isHot = id === 'hot';
-  const [title, setTitle] = useState(isHot ? '🔥 HOT' : '게시판');
+  const [title, setTitle] = useState(isHot ? 'HOT' : '게시판');
   const [posts, setPosts] = useState(null); // null = 아직 캐시/서버 어느 쪽도 안 옴
   const [loadingMore, setLoadingMore] = useState(false); // 첫/추가 로딩 진행 중
   const [hasMore, setHasMore] = useState(true);          // 더 불러올 과거 글이 있는지
@@ -84,7 +84,7 @@ export default function Board() {
       const rows = page.items;
       if (seq.current !== my) return;
       gotFresh = true;
-      if (isHot) setTitle('🔥 HOT');
+      if (isHot) setTitle('HOT');
       else { setTitle(b?.name || '게시판'); if (b) kvSet(`bb:board:${id}`, b); }
       setPosts(rows);
       cursorRef.current = page.cursor;
@@ -164,7 +164,6 @@ export default function Board() {
 
       {!enabled && (
         <div className="empty">
-          <span className="empty-emoji">🚧</span>
           <span>익명게시판이 비활성화되었습니다.</span>
         </div>
       )}
@@ -174,7 +173,7 @@ export default function Board() {
           <input className="board-title-input" value={pTitle} onChange={(e) => setPTitle(e.target.value)} placeholder="제목" />
           <textarea value={content} onChange={(e) => setContent(e.target.value)} placeholder="무슨 생각을 하고 있나요?" />
           <label className="board-file-field">
-            <span className="board-file-label">📷 이미지 첨부{files.length ? ` · ${files.length}장` : ` (최대 ${MAX_IMAGES}장)`}</span>
+            <span className="board-file-label">이미지 첨부{files.length ? ` · ${files.length}장` : ` (최대 ${MAX_IMAGES}장)`}</span>
             <input
               type="file" accept="image/*" multiple
               onChange={(e) => { pickFiles(e.target.files); e.target.value = ''; }}
@@ -201,7 +200,6 @@ export default function Board() {
           <ul className="post-list">
             {posts !== null && posts.length === 0 && (
               <li className="empty">
-                <span className="empty-emoji">📝</span>
                 <span>아직 글이 없습니다.{!isHot ? ' 첫 글을 남겨보세요.' : ''}</span>
               </li>
             )}
@@ -223,16 +221,16 @@ export default function Board() {
                         >{p.board.name}</button>
                       )}
                       <span className="post-item-title">{p.title || '(제목 없음)'}</span>
-                      {p.hot && <span className="post-flag post-flag-hot">🔥</span>}
-                      {postImageKeys(p).length > 0 && <span className="post-flag">🖼</span>}
+                      {p.hot && <span className="post-flag post-flag-hot">HOT</span>}
+                      {postImageKeys(p).length > 0 && <span className="post-flag">사진</span>}
                     </span>
                     {snippet && <span className="post-item-preview">{snippet}</span>}
                     <span className="post-item-meta">
                       {ago && <span className="post-meta-time">{ago}</span>}
-                      <span className="metric">👀 {p.viewCount ?? 0}</span>
-                      <span className="metric">💬 {p.commentCount}</span>
-                      <span className="metric">👍 {p.likeCount}</span>
-                      {p.dislikeCount > 0 && <span className="metric">👎 {p.dislikeCount}</span>}
+                      <span className="metric">조회 {p.viewCount ?? 0}</span>
+                      <span className="metric">댓글 {p.commentCount}</span>
+                      <span className="metric">좋아요 {p.likeCount}</span>
+                      {p.dislikeCount > 0 && <span className="metric">싫어요 {p.dislikeCount}</span>}
                     </span>
                   </Link>
                 </li>

@@ -34,6 +34,17 @@ function Swatch({ value, onChange, ariaLabel }) {
   );
 }
 
+// WCAG 대비비(글씨색 vs 칸 색). 4.5 미만이면 작은 글씨가 읽기 어렵다.
+function lum(hex) {
+  const v = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+    .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
+}
+function contrast(a, b) {
+  const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
 export default function CustomThemeEditor({ onClose }) {
   const [{ colors, fg }, setState] = useState(() => getCustomPalette() || seedFromActive());
 
@@ -60,6 +71,7 @@ export default function CustomThemeEditor({ onClose }) {
 
   const save = () => { setCustomPalette({ colors, fg }); onClose(); };
 
+  const hardToRead = colors.filter((c) => /^#[0-9a-f]{6}$/i.test(c) && /^#[0-9a-f]{6}$/i.test(fg) && contrast(c, fg) < 4.5).length;
   const canRemove = colors.length > CUSTOM_MIN;
   const canAdd = colors.length < CUSTOM_MAX;
 
@@ -67,7 +79,7 @@ export default function CustomThemeEditor({ onClose }) {
     <div className="pal-overlay cte-overlay" role="presentation" onClick={onClose}>
       <div className="pal-sheet cte-sheet" role="dialog" aria-modal="true" aria-label="직접설정 테마" onClick={(e) => e.stopPropagation()}>
         <div className="pal-sheet-head">
-          <h3 className="pal-sheet-title">🎨 직접설정</h3>
+          <h3 className="pal-sheet-title">직접설정</h3>
           <button className="pal-sheet-x" onClick={onClose} aria-label="닫기">✕</button>
         </div>
 
@@ -100,6 +112,9 @@ export default function CustomThemeEditor({ onClose }) {
             <span className="cte-hex">{fg.toUpperCase()}</span>
             <span className="cte-fg-hint">모든 칸에 공통 적용</span>
           </div>
+          {hardToRead > 0 && (
+            <p className="cte-warn" role="status">글씨가 잘 안 보이는 색이 {hardToRead}개 있어요. 글씨색을 더 진하게(또는 밝게) 바꿔 보세요.</p>
+          )}
         </div>
 
         <p className="pal-sheet-note">이 기기에만 저장돼요.</p>

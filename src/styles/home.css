@@ -450,98 +450,15 @@
 .tt-add-row input[type="time"] { flex: 1; min-width: 0; }
 .tt-add-tilde { flex: none; color: var(--text-3); }
 
-/* ============================================================
-   홈 단축 타일 (보조 네비)
-   ============================================================ */
-.home-nav {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0.7rem;
-}
-.nav-tile {
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-  padding: 1rem 1rem 1.05rem;
-  min-height: 104px;
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: var(--r-lg);
-  box-shadow: var(--shadow-sm);
-  color: var(--text);
-  transition: background 0.15s ease, transform 0.06s ease, border-color 0.15s ease, box-shadow 0.15s ease;
-}
-.nav-tile:hover { background: var(--card-hover); border-color: var(--border-strong); box-shadow: var(--shadow-md); }
-.nav-tile:active { transform: scale(0.985); background: var(--card-active); }
-.nav-tile-wide { grid-column: 1 / -1; }
-
-.nav-tile-ic {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 38px;
-  height: 38px;
-  margin-bottom: 0.35rem;
-  border-radius: var(--r-md);
-  background: var(--primary-weak);
-  color: var(--primary);
-  font-size: 1.2rem;
-}
-.nav-tile-title {
-  font-size: 0.98rem;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-}
-.nav-tile-sub {
-  font-size: 0.76rem;
-  color: var(--text-3);
-  line-height: 1.4;
-}
-
-/* accent(게시판) 변형 — teal 토큰 */
-.nav-tile-accent .nav-tile-ic {
-  background: var(--accent-weak);
-  color: var(--accent);
-}
-
-/* prof(교수 검색) 변형 — amber 토큰 */
-.nav-tile-prof .nav-tile-ic {
-  background: var(--warn-weak);
-  color: var(--warn);
-}
-
-/* rooms(빈 강의실) 변형 — green 토큰 */
-.nav-tile-rooms .nav-tile-ic {
-  background: var(--success-weak);
-  color: var(--success);
-}
-
-/* admin 변형 — 강조 보더 + chip 아이콘 */
-.nav-tile-admin {
-  border-color: var(--primary-weak-border);
-  background: var(--primary-weak);
-}
-.nav-tile-admin:hover { background: var(--primary-weak); border-color: var(--primary); }
-.nav-tile-admin .nav-tile-ic {
-  background: var(--card);
-  color: var(--primary);
-}
-.nav-tile-admin .nav-tile-title { color: var(--primary-strong); }
-
-/* 비활성화된 타일 (예: 게시판 OFF) — 그레이아웃 + 클릭 불가 */
-.nav-tile.is-disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-  pointer-events: none;
-  box-shadow: none;
-  background: var(--card);
-  border-color: var(--border);
-}
-.nav-tile.is-disabled .nav-tile-ic {
-  background: var(--chip-bg);
-  color: var(--text-3);
-}
-.nav-tile.is-disabled .nav-tile-title { color: var(--text-2); }
+/* 홈 바로가기: 탭에 없는 기능만 한 줄씩 */
+.home-links { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--card); overflow: hidden; }
+.home-link { display: flex; align-items: center; gap: 0.85rem; padding: 0.85rem 1rem; color: var(--text); }
+.home-link + .home-link { border-top: 1px solid var(--border); }
+.home-link:hover { background: var(--card-hover); }
+.home-link:active { background: var(--card-active); }
+.home-link svg { flex: none; color: var(--primary); }
+.home-link strong { display: block; font-size: 0.95rem; font-weight: 700; }
+.home-link small { display: block; font-size: 0.78rem; color: var(--text-3); }
 
 /* ============================================================
    프로필 카드

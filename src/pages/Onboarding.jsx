@@ -39,7 +39,7 @@ export default function Onboarding() {
     setSubmitting(true);
     try {
       // 위치 권한 → 좌표 (지오펜싱 필수)
-      setStatus('📍 위치 확인 중… (권한 요청에 응답해 주세요)');
+      setStatus('위치 확인 중… (권한 요청에 응답해 주세요)');
       const { lat, lng, error: geoErr } = await getPosition();
       if (lat == null || lng == null) {
         setGeoFailed(true);
@@ -51,7 +51,7 @@ export default function Onboarding() {
         return;
       }
 
-      setStatus('🔐 가입 처리 중…');
+      setStatus('가입 처리 중…');
       const res = await signup({ username, password, code, lat, lng, turnstileToken: tsToken });
       if (res.status !== 'OK') {
         setError(STATUS_MSG[res.status] || STATUS_MSG.ERROR);
@@ -60,7 +60,7 @@ export default function Onboarding() {
       }
 
       // 가입 성공 → 곧바로 로그인 → 홈
-      setStatus('✅ 가입 완료, 로그인 중…');
+      setStatus('가입 완료, 로그인 중…');
       await login(username, password);
       navigate('/', { replace: true });
     } catch (err) {
@@ -125,7 +125,7 @@ export default function Onboarding() {
           {error && <p className="error-msg">{error}</p>}
           {geoFailed && (
             <button type="button" className="link-btn" onClick={() => setShowGeoHelp(true)}>
-              📍 위치 권한 켜는 방법 보기
+              위치 권한 켜는 방법 보기
             </button>
           )}
 

@@ -1,12 +1,12 @@
 import { createHash } from 'node:crypto';
-import { onCall, HttpsError } from 'firebase-functions/v2/https';
+import { onCall } from 'firebase-functions/v2/https';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { db, FieldValue, Timestamp, invalid } from './lib/context.js';
 import { requireActive } from './lib/geoGate.js';
 import { callable } from './lib/opts.js';
 import { actorHashSalt, pushFanoutUrl, pushFanoutSecret } from './lib/secrets.js';
 import { actorHash } from './lib/hash.js';
-import { hashPassword, verifyPassword } from './lib/password.js';
+import { hashPassword, assertCanDelete } from './lib/password.js';
 import { archiveDeleted } from './lib/archive.js';
 import { inPrimaryTimetable } from './lib/eligibility.js';
 import { adminPush } from './lib/adminNotify.js';
@@ -98,10 +98,7 @@ export const deleteMemo = onCall(callable(), async (request) => {
 
   const isAdmin = request.auth.token.admin === true;
   const hash = authSnap.exists ? authSnap.get('postPasswordHash') : null;
-  if (hash && !isAdmin) {
-    const ok = await verifyPassword(postPassword, hash);
-    if (!ok) throw new HttpsError('permission-denied', '비밀번호가 일치하지 않습니다.');
-  }
+  await assertCanDelete(uid, isAdmin, hash, postPassword);
 
   await db.recursiveDelete(memoRef); // covers _private/auth + reactions/* + events/*
   // See reviews.js deleteReview for why this stays a plain increment(-1)

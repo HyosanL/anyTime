@@ -90,7 +90,8 @@ service cloud.firestore {
       // server-validated (uniqueness, privilege, denormalized counter, geofence
       // check) and must go through a Cloud Function.
       allow update: if isOwner(uid)
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ttPublic']);
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ttPublic'])
+        && request.resource.data.ttPublic is bool;
 
       match /gradeEntries/{id} {
         allow read, write: if isOwner(uid);

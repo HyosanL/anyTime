@@ -128,12 +128,12 @@ export default function ProfessorDetail() {
         <div className="prof-head-main">
           <p className="prof-head-name">{profName}</p>
           <p className="prof-head-dept">{prof?.department || '학과 미정'}</p>
-          {prof?.office && <p className="prof-head-office">📍 {prof.office}</p>}
+          {prof?.office && <p className="prof-head-office">연구실 {prof.office}</p>}
         </div>
         <div className="prof-head-rating">
           <Stars value={overall.avgOverall} />
           <span className="prof-head-count">강의평 {totalReviews}개</span>
-          <button type="button" className="cor-flag-btn" onClick={() => setCorr(true)}>🚩 정보 수정 제안</button>
+          <button type="button" className="cor-flag-btn" onClick={() => setCorr(true)}>정보 수정 제안</button>
         </div>
       </section>
 
@@ -171,7 +171,6 @@ export default function ProfessorDetail() {
           <p className="muted center">불러오는 중…</p>
         ) : summary.length === 0 ? (
           <div className="empty">
-            <span className="empty-emoji">⭐</span>
             아직 이 교수님의 강의평이 없습니다.
           </div>
         ) : (
@@ -227,14 +226,14 @@ export default function ProfessorDetail() {
                   {r.presentation && <span className="tag">발표</span>}
                 </div>
               )}
-              {r.profComment && <p className="rev-comment">👤 {r.profComment}</p>}
-              {r.courseComment && <p className="rev-comment">📘 {r.courseComment}</p>}
+              {r.profComment && <p className="rev-comment">교수 {r.profComment}</p>}
+              {r.courseComment && <p className="rev-comment">과목 {r.courseComment}</p>}
               <div className="rev-card-bottom">
                 <span className="rev-actions-left">
                   <button className="rev-like" onClick={() => like(r.id)}>♥ {r.likeCount}</button>
                   {getReacted('review', r.id).report
-                    ? <span className="rev-reported">🚨 신고됨</span>
-                    : <button className="rev-del-btn rev-report" onClick={() => report(r.id)}>🚨 신고</button>}
+                    ? <span className="rev-reported">신고됨</span>
+                    : <button className="rev-del-btn rev-report" onClick={() => report(r.id)}>신고</button>}
                 </span>
                 <Link className="rev-del-btn" to={`/reviews/${r.courseCode}?prof=${code}`}>
                   자세히 →

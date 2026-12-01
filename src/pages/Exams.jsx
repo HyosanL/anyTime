@@ -143,7 +143,6 @@ export default function Exams() {
           <li className="muted center">불러오는 중…</li>
         ) : exams.length === 0 ? (
           <li className="empty">
-            <span className="empty-emoji">📂</span>
             아직 올라온 족보가 없습니다.
           </li>
         ) : (
@@ -157,7 +156,6 @@ export default function Exams() {
                 <span className="tag tag-accent">{ex.examType ?? '기타'}</span>
               </div>
               <p className="exam-meta">
-                <span className="exam-meta-ic" aria-hidden="true">📅</span>
                 {ex.srcYear ? `${ex.srcYear}-${ex.srcTerm ?? '?'}학기 출처` : '출처 미상'}
               </p>
               {ex.description && <p className="rev-comment">{ex.description}</p>}
@@ -167,7 +165,6 @@ export default function Exams() {
                 {files.map((f, i) => (
                   <li key={f.key || i} className="exam-file-row">
                     <span className="exam-file-info">
-                      <span className="exam-file-ic" aria-hidden="true">📎</span>
                       <span className="exam-file-name" title={f.name || ex.title}>{f.name || `첨부 ${i + 1}`}</span>
                       {f.size ? <span className="exam-file-size">{fmtSize(f.size)}</span> : null}
                     </span>
@@ -176,7 +173,7 @@ export default function Exams() {
                       onClick={() => download(f, ex.title)}
                       disabled={busyId === f.key}
                     >
-                      {busyId === f.key ? '…' : '⬇'}
+                      {busyId === f.key ? '…' : '받기'}
                     </button>
                   </li>
                 ))}
@@ -184,7 +181,6 @@ export default function Exams() {
 
               {expiry && (
                 <p className="exam-expire">
-                  <span className="exam-meta-ic" aria-hidden="true">⏳</span>
                   만료 {fmtDate(expiry)}
                 </p>
               )}

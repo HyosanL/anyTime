@@ -48,7 +48,7 @@ export default function Boards() {
       </div>
 
       {!q.trim() && (
-        <p className="board-create-hint">💡 찾는 게시판이 없나요? 검색하면 원하는 이름으로 바로 새 게시판을 만들 수 있어요.</p>
+        <p className="board-create-hint">찾는 게시판이 없나요? 검색하면 원하는 이름으로 바로 새 게시판을 만들 수 있어요.</p>
       )}
 
       {q.trim() && !exact && (
@@ -60,7 +60,7 @@ export default function Boards() {
 
       {/* HOT 바로가기 — 디렉터리 상단 강조 */}
       <Link to="/board/hot" className="board-hot-link">
-        <span className="board-hot-ic">🔥</span>
+        
         <span className="board-hot-body">
           <span className="board-hot-title">HOT 게시판</span>
           <span className="board-hot-sub">지금 가장 화제인 글 모아보기</span>
@@ -91,7 +91,6 @@ export default function Boards() {
 
         {boards !== null && sorted.length === 0 && !q.trim() && (
           <li className="empty">
-            <span className="empty-emoji">📭</span>
             <span>아직 게시판이 없습니다.</span>
           </li>
         )}

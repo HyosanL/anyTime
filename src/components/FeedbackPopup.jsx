@@ -92,7 +92,7 @@ export default function FeedbackPopup() {
         <header className="fbp-head">
           {active && !single
             ? <button className="fbp-back" onClick={() => setSel(null)} aria-label="목록으로">‹</button>
-            : <span className="fbp-head-icon" aria-hidden="true">📬</span>}
+            : null}
           <h2 className="fbp-title">{active ? active.title : `새 소식 ${items.length}건`}</h2>
           <button className="fbp-close" onClick={close} aria-label="닫기">✕</button>
         </header>

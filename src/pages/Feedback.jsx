@@ -5,7 +5,6 @@ import FeedbackThread from '../components/FeedbackThread';
 import { fetchFeedback, readThreadSeen, threadKeyOf } from '../lib/feedback';
 import '../styles/feedback.css';
 
-const CH_ICON = { correction: '🚩', appReport: '🐞', content: '🚨' };
 const OUTCOME_LABEL = {
   applied: '반영됨', rejected: '반려', resolved: '처리됨',
   removed: '삭제 조치', kept: '유지', edited: '수정 조치',
@@ -75,7 +74,6 @@ export default function Feedback() {
             return (
               <li key={key} className={`fb-row ${isOpen ? 'is-open' : ''}`}>
                 <button type="button" className="fb-row-head" onClick={() => setOpen(isOpen ? null : key)}>
-                  <span className="fb-row-icon" aria-hidden="true">{CH_ICON[item.kind]}</span>
                   <span className="fb-row-title">{item.title}</span>
                   {hasUnread(item) && <span className="fb-row-dot" aria-label="새 메시지" />}
                   <span className="fb-row-badge">{statusBadge(item)}</span>
@@ -88,7 +86,7 @@ export default function Feedback() {
         </ul>
 
         <button type="button" className="fb-report-btn" onClick={() => setModal(true)}>
-          🐞 앱에 문제가 있나요? 신고하기
+          앱에 문제가 있나요? 신고하기
         </button>
       </div>
 

@@ -7,11 +7,9 @@ import { callable } from './lib/opts.js';
 import { assertUnderLimit } from './lib/rateLimit.js';
 import { adminPush } from './lib/adminNotify.js';
 import { threadIdFor } from './lib/feedbackThread.js';
-
-// push.js·appReport.js 와 동일: sha256(endpoint) hex. 관리자 검토 시 pushSubscriptions/{subId} 를 찾는다.
-function subscriptionId(endpoint) {
-  return createHash('sha256').update(endpoint).digest('hex');
-}
+import { actorHashSalt } from './lib/secrets.js';
+import { actorHash } from './lib/hash.js';
+import { subscriptionId, isPushEndpoint } from './lib/pushEndpoint.js';
 
 // Port of submit_correction()/apply_correction_row() (db/schema.sql). The
 // `correction` table has NO RLS policy at all in the old schema — submission
@@ -310,7 +308,7 @@ export async function applyCorrectionRowInternal(tx, db, id) {
 //  submitCorrection — port of submit_correction(). Anonymous by design: no
 //  author field is ever written (design doc §4).
 // =====================================================================
-export const submitCorrection = onCall(callable({ secrets: [pushFanoutUrl, pushFanoutSecret] }), async (request) => {
+export const submitCorrection = onCall(callable({ secrets: [pushFanoutUrl, pushFanoutSecret, actorHashSalt] }), async (request) => {
   const uid = await requireActive(request);
   await assertUnderLimit(uid, 'submitCorrection');
   const { target, targetKey, label, field, suggested, note } = request.data ?? {};
@@ -352,10 +350,13 @@ export const submitCorrection = onCall(callable({ secrets: [pushFanoutUrl, pushF
 
   const sug = suggested || null;
   const { endpoint } = request.data ?? {};
-  const subId = (typeof endpoint === 'string' && endpoint.startsWith('https://') && endpoint.length <= 1024)
-    ? subscriptionId(endpoint)
-    : null;
-  const correctionRef = db.collection('corrections').doc();
+  const subId = isPushEndpoint(endpoint) ? subscriptionId(endpoint) : null;
+  // 문서 ID 를 (사람, 제안 내용) 해시로 정한다 — 같은 사람이 같은 제안을 여러 번 보내도 한 건이다.
+  // 예전엔 한 계정이 같은 제안을 3번 보내면 '3명이 동의'로 계산돼 분반 시간·강의실이 그대로 바뀌었다.
+  const sugDigest = createHash('sha256')
+    .update(JSON.stringify([target, professorCode, courseCode, year, term, sectionNo, field, sug])).digest('hex');
+  const correctionRef = db.collection('corrections').doc(actorHash(actorHashSalt.value(), uid, 'correction', sugDigest));
+  if ((await correctionRef.get()).exists) return { status: 'OK', applied: false, id: correctionRef.id };
   await correctionRef.set({
     target,
     professorCode,

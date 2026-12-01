@@ -5,6 +5,7 @@ import { buildCommonBlocks } from '../lib/commonBlock';
 import { setTtPublic, searchSharedUsers, getGallery, readGalleryCache, writeGalleryCache, followUser, unfollowUser, setNickname, reorderFollows } from '../lib/friends';
 import TimetableGrid from '../components/TimetableGrid';
 import BackButton from '../components/BackButton';
+import useBoardVisible from '../hooks/useBoardVisible';
 import '../styles/friends.css';
 
 // 한 사람의 확정시간표 격자 — 캐시된 카탈로그 + 그 사람의 (분반 id·직접추가)로 그린다(읽기 전용).
@@ -26,6 +27,7 @@ function FriendGrid({ catalog, item }) {
 // 화면: 시간표 공유(친구). 내 확정시간표 공개 토글 + 아이디 검색 + 팔로우한 사람들의 확정시간표 갤러리.
 export default function Friends() {
   const { cadet } = useAuthContext();
+  const board = useBoardVisible();
   const uid = cadet?.id;
 
   const [pub, setPub] = useState(() => !!cadet?.ttPublic);
@@ -138,7 +140,7 @@ export default function Friends() {
     <div className="page">
       <header className="page-header">
         <BackButton />
-        <h2>👥 시간표 공유</h2>
+        <h2>시간표 공유</h2>
       </header>
 
       <div className="home-body">
@@ -150,7 +152,7 @@ export default function Friends() {
           </label>
           <p className="account-note">
             켜면 다른 생도가 <b>아이디로 나를 검색</b>해 내 <b>확정 시간표</b>를 볼 수 있어요.
-            초안 시간표와 직접추가한 강의명은 공개되지만, 게시판 익명성과는 별개예요. 언제든 끌 수 있어요.
+            초안 시간표와 직접추가한 강의명은 공개돼요.{board && ' 게시판 익명성과는 별개예요.'} 언제든 끌 수 있어요.
           </p>
         </section>
 
@@ -195,7 +197,6 @@ export default function Friends() {
             <p className="muted center">불러오는 중…</p>
           ) : gallery.length === 0 ? (
             <div className="empty fr-gallery-empty">
-              <span className="empty-emoji" aria-hidden="true">🗓️</span>
               <p className="muted">아직 담은 친구가 없어요. 위에서 아이디로 검색해 추가해보세요.</p>
             </div>
           ) : (

@@ -112,17 +112,17 @@ export default function InstallGate({ children }) {
         <p className="install-gate-sub">
           애타는 홈 화면에 설치해서 쓰는 앱이에요.
           <br />
-          설치하면 댓글 푸시 알림도 받을 수 있어요.
+          설치하면 푸시 알림도 받을 수 있어요.
         </p>
       </div>
 
       {installed ? (
         <p className="status-msg">
-          ✅ 설치 완료! 홈 화면에서 <b>애타</b> 아이콘을 눌러 실행해주세요.
+          설치 완료! 홈 화면에서 <b>애타</b> 아이콘을 눌러 실행해주세요.
         </p>
       ) : installedApp ? (
         <div className="install-gate-steps">
-          <p className="status-msg">✅ 앱이 이미 설치되어 있어요!</p>
+          <p className="status-msg">앱이 이미 설치되어 있어요!</p>
           <p className="note">
             홈 화면의 <b>애타</b> 아이콘으로 열거나, Chrome 메뉴 <b>⋮</b> →{' '}
             <b>“앱에서 열기”</b> 를 눌러주세요.
@@ -149,7 +149,7 @@ export default function InstallGate({ children }) {
           </p>
         </div>
       ) : deferred ? (
-        <button className="btn-add btn-lg" onClick={install}>📲 앱 설치하기</button>
+        <button className="btn-add btn-lg" onClick={install}>앱 설치하기</button>
       ) : samsung ? (
         <div className="install-gate-steps">
           <button className="btn-add btn-lg" onClick={openInChrome}>Chrome으로 열기</button>

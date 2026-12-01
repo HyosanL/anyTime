@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { onCall } from 'firebase-functions/v2/https';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { db, FieldValue, invalid } from './lib/context.js';
@@ -7,12 +6,7 @@ import { pushFanoutUrl, pushFanoutSecret } from './lib/secrets.js';
 import { adminPush } from './lib/adminNotify.js';
 import { callable } from './lib/opts.js';
 import { assertUnderLimit } from './lib/rateLimit.js';
-
-// push.js 와 동일한 문서ID 규칙(sha256(endpoint) hex). endpoint 자체가 추측 불가능한
-// capability URL 이라 salt 불필요. 답변 시 pushSubscriptions/{subId} 를 그대로 찾는다.
-function subscriptionId(endpoint) {
-  return createHash('sha256').update(endpoint).digest('hex');
-}
+import { subscriptionId, isPushEndpoint } from './lib/pushEndpoint.js';
 
 // 앱 문제 리포트 — 정보 수정 제안(corrections.js, 강의 데이터 오류용)과는 별개 채널.
 // 앱 자체의 버그·오류를 익명으로 접수한다(작성자 정보 미저장, corrections.js 와 동일한
@@ -31,9 +25,7 @@ export const submitAppReport = onCall(callable({ secrets: [pushFanoutUrl, pushFa
   const s = sw != null ? String(sw).slice(0, 200) : null;
 
   const { endpoint } = request.data ?? {};
-  const subId = (typeof endpoint === 'string' && endpoint.startsWith('https://') && endpoint.length <= 1024)
-    ? subscriptionId(endpoint)
-    : null;
+  const subId = isPushEndpoint(endpoint) ? subscriptionId(endpoint) : null;
 
   const ref = await db.collection('appReports').add({
     text: t,
