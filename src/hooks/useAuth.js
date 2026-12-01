@@ -101,6 +101,7 @@ export function useAuth() {
       if (Date.now() - last < BOOT_RECHECK_MS) return;   // 복귀할 때마다는 과하다 — 10분에 한 번으로 묶는다
       last = Date.now();
       fetchBootInfo().then((boot) => {
+        if (boot === BOOT_DEFAULTS) return;   // 느리거나 오프라인 — 이미 받아 둔 설정을 기본값으로 덮지 않는다
         setSettings(boot);
         noteCatalogVersion(boot.catalogVersion);
       }).catch(() => {});

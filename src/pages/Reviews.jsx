@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
-import { collection, getDocs, query, where, orderBy, limit } from 'firebase/firestore';
+import { collection, query, where, orderBy, limit } from 'firebase/firestore';
+import { getDocs } from '../lib/serverDocs';
 import { db } from '../firebase';
 import { useAuthContext } from '../contexts/AuthContext';
 import { getCatalog } from '../lib/cache';
@@ -78,17 +79,21 @@ export default function Reviews() {
     // 강의평 목록과 교수별 집계(courseProfessorRatings — review 쓰기 트리거가 갱신)를 병렬로.
     // 예전엔 강의평 행을 받아 클라이언트에서 GROUP BY 했지만, 이제 그 집계가 서버 문서로
     // 이미 마련돼 있어(design doc §3) 왕복 1회로 둘 다 direct read 로 끝난다.
-    const [reviewsSnap, ratingsSnap] = await Promise.all([
-      getDocs(query(
-        collection(db, 'reviews'),
-        where('courseCode', '==', courseCode),
-        orderBy('createdAt', 'desc'),
-        limit(REVIEW_LIMIT)
-      )),
-      getDocs(query(collection(db, 'courseProfessorRatings'), where('courseCode', '==', courseCode))),
-    ]);
-    setReviews(reviewsSnap.docs.map((d) => ({ id: d.id, ...d.data() })));
-    setSummary(ratingsSnap.docs.map((d) => d.data()).sort((a, b) => b.reviewCount - a.reviewCount));
+    try {
+      const [reviewsSnap, ratingsSnap] = await Promise.all([
+        getDocs(query(
+          collection(db, 'reviews'),
+          where('courseCode', '==', courseCode),
+          orderBy('createdAt', 'desc'),
+          limit(REVIEW_LIMIT)
+        )),
+        getDocs(query(collection(db, 'courseProfessorRatings'), where('courseCode', '==', courseCode))),
+      ]);
+      setReviews(reviewsSnap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      setSummary(ratingsSnap.docs.map((d) => d.data()).sort((a, b) => b.reviewCount - a.reviewCount));
+    } catch {
+      setError('연결이 느리거나 끊겨 강의평을 못 불러왔어요. 화면을 아래로 당겨 다시 시도해 주세요.');
+    }
     setLoading(false);
   }
 

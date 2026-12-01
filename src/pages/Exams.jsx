@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { collection, query, where, orderBy, limit, getDocs } from 'firebase/firestore';
+import { collection, query, where, orderBy, limit } from 'firebase/firestore';
+import { getDocs } from '../lib/serverDocs';
 import { db } from '../firebase';
 import { useAuthContext } from '../contexts/AuthContext';
 import { getCatalog } from '../lib/cache';
@@ -53,6 +54,7 @@ export default function Exams() {
   const [courseName, setCourseName] = useState(courseCode);
   const [exams, setExams] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [slow, setSlow] = useState(false);   // 서버 응답이 느리거나 끊김
   const [showForm, setShowForm] = useState(false);
   const [busyId, setBusyId] = useState(null);
 
@@ -69,13 +71,18 @@ export default function Exams() {
 
     // 비밀번호 해시는 애초에 이 컬렉션에 없다(_private/auth 서브문서로 분리) — '*' 금지 규칙이
     // Firestore 에선 서브컬렉션 분리로 이미 지켜진다. 삭제 UI 는 hasPassword 로만 분기.
-    const snap = await getDocs(query(
-      collection(db, 'examArchive'),
-      where('courseCode', '==', courseCode),
-      orderBy('createdAt', 'desc'),
-      limit(100)
-    ));
-    setExams(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+    try {
+      const snap = await getDocs(query(
+        collection(db, 'examArchive'),
+        where('courseCode', '==', courseCode),
+        orderBy('createdAt', 'desc'),
+        limit(100)
+      ));
+      setExams(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      setSlow(false);
+    } catch {
+      setSlow(true);
+    }
     setLoading(false);
   }
 
@@ -141,6 +148,8 @@ export default function Exams() {
       <ul className="rev-list">
         {loading ? (
           <li className="muted center">불러오는 중…</li>
+        ) : slow && exams.length === 0 ? (
+          <li className="empty">연결이 느리거나 끊겨 족보를 못 불러왔어요. 화면을 아래로 당겨 다시 시도해 주세요.</li>
         ) : exams.length === 0 ? (
           <li className="empty">
             아직 올라온 족보가 없습니다.

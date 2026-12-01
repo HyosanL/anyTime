@@ -90,8 +90,10 @@ function GeoBanner() {
 }
 
 function ProtectedRoute({ children }) {
-  const { session, loading, geo } = useAuthContext();
-  if (loading) return <div className="page-center">불러오는 중…</div>;
+  const { session, loading, geo, cadet } = useAuthContext();
+  // 로그인 확인(수 ms~) 중에도 지난번 프로필이 기기에 있으면 로딩 문구 없이 바로 화면을 그린다.
+  // 확인 결과 세션이 없으면 아래에서 로그인으로 보낸다(로그아웃 땐 프로필 캐시도 지워져 있다).
+  if (loading) return cadet ? children : <div className="page-center">불러오는 중…</div>;
   if (!session) return <Navigate to="/login" replace />;
   if (geo?.expired) return <GeoBlockScreen />;
   return children;

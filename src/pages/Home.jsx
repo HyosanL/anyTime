@@ -191,6 +191,26 @@ export default function Home() {
     return list;
   }, [catalog]);
 
+  // 앱을 열자마자: 로그인 확인(session)이 오기 전에도 기기 캐시로 시간표를 먼저 그린다.
+  useEffect(() => {
+    if (uid || !cadet?.id) return undefined;
+    let active = true;
+    (async () => {
+      const [cat0, list] = await Promise.all([getCatalogCached(), readTimetablesCache()]);
+      if (!active) return;
+      if (cat0) setCatalog(cat0);
+      const pick = pickTimetable(list, cat0 ? currentSemester(cat0) : null, readSelectedId(), readSelectedAt());
+      if (pick) {
+        setTimetables(list);
+        setSelectedId(pick.id);
+        setEntries(await readEntriesCache(pick.id));
+        setCustomClasses(readCustomCache(pick.id));
+      }
+      if (active) setLoading(false);
+    })();
+    return () => { active = false; };
+  }, [uid, cadet?.id]);
+
   // ── 목록: 캐시 우선(즉시) → 백그라운드 갱신 ──────────────────────────
   useEffect(() => {
     if (!uid) return;
@@ -266,6 +286,7 @@ export default function Home() {
     (async () => {
       setEntries(await readEntriesCache(selectedId));      // 즉시: 캐시
       setCustomClasses(readCustomCache(selectedId));
+      if (!uid) return;   // 로그인 확인 전 — 캐시만 그리고, 세션이 오면 이 효과가 다시 돈다
       try {
         const [fresh, customs] = await Promise.all([
           listEntries(selectedId),

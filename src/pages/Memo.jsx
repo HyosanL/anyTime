@@ -86,13 +86,15 @@ export default function Memo() {
   async function loadMemos(silent = false) {
     if (!silent) setLoading(true);
     setError('');
-    const r = await callFn('getMemos', { courseCode, year: y, term: t, sectionNo: sn });
+    const r = await callFn('getMemos', { courseCode, year: y, term: t, sectionNo: sn }, undefined, { timeout: 10000 });
     if (!r.ok) {
       // CF 는 미등록 생도만 invalid-argument 로 막는다 — 그 외(internal 등: 색인 누락 같은
       // 서버 쪽 문제)를 "미등록"으로 오인 표시하지 않도록 코드로 분기한다(2026-09-01,
       // getMemos 색인 누락 버그에서 실제 원인이 이 화면에 안 보여 디버깅이 오래 걸렸다).
       setAllowed(r.status !== 'invalid-argument');
-      setLoadError(r.status === 'invalid-argument' ? '' : (r.message || '메모를 불러오지 못했습니다.'));
+      setLoadError(r.status === 'invalid-argument' ? ''
+        : r.status === 'deadline-exceeded' ? '연결이 느려 메모를 못 불러왔어요. 화면을 아래로 당겨 다시 시도해 주세요.'
+        : (r.message || '메모를 불러오지 못했습니다.'));
       setMemos([]);
     } else {
       setAllowed(true);

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import { collection, doc, getDoc, getDocs, query, where, orderBy, limit } from 'firebase/firestore';
+import { collection, doc, getDoc, query, where, orderBy, limit } from 'firebase/firestore';
+import { getDocs, withDeadline } from '../lib/serverDocs';
 import { db } from '../firebase';
 import { getCatalog, buildSections } from '../lib/cache';
 import { callFn } from '../lib/functions';
@@ -49,11 +50,13 @@ export default function ProfessorDetail() {
   const [summary, setSummary] = useState([]);     // courseProfessorRatings(이 교수, 과목별)
   const [overall, setOverall] = useState({ avgOverall: null, reviewCount: 0 }); // professorRatings 집계 문서
   const [loading, setLoading] = useState(true);
+  const [slow, setSlow] = useState(false);   // 서버 응답이 느리거나 끊김
   const [corr, setCorr] = useState(false);
 
   // silent: 당겨서 새로고침 때는 화면을 '불러오는 중…'으로 갈아치우지 않는다
   async function loadAll(silent = false) {
     if (!silent) setLoading(true);
+    setSlow(false);
     const catalog = await getCatalog().catch(() => null);
     if (catalog) {
       const p = (catalog.professors ?? []).find((x) => x.code === code);
@@ -68,19 +71,23 @@ export default function ProfessorDetail() {
     // 개별 강의평, 과목별 집계(courseProfessorRatings), 전 과목 통합 집계(professorRatings)를
     // 병렬로 direct read — 예전처럼 강의평 행을 받아 클라이언트에서 GROUP BY 하지 않는다
     // (review 쓰기 트리거가 두 집계 문서를 이미 갱신해 두고 있다, design doc §3).
-    const [reviewsSnap, ratingsSnap, overallSnap] = await Promise.all([
-      getDocs(query(
-        collection(db, 'reviews'),
-        where('professorCode', '==', code),
-        orderBy('createdAt', 'desc'),
-        limit(REVIEW_LIMIT)
-      )),
-      getDocs(query(collection(db, 'courseProfessorRatings'), where('professorCode', '==', code))),
-      getDoc(doc(db, 'professorRatings', code)),
-    ]);
-    setReviews(reviewsSnap.docs.map((d) => ({ id: d.id, ...d.data() })));
-    setSummary(ratingsSnap.docs.map((d) => d.data()).sort((a, b) => b.reviewCount - a.reviewCount));
-    setOverall(overallSnap.exists() ? overallSnap.data() : { avgOverall: null, reviewCount: 0 });
+    try {
+      const [reviewsSnap, ratingsSnap, overallSnap] = await Promise.all([
+        getDocs(query(
+          collection(db, 'reviews'),
+          where('professorCode', '==', code),
+          orderBy('createdAt', 'desc'),
+          limit(REVIEW_LIMIT)
+        )),
+        getDocs(query(collection(db, 'courseProfessorRatings'), where('professorCode', '==', code))),
+        withDeadline(getDoc(doc(db, 'professorRatings', code))),
+      ]);
+      setReviews(reviewsSnap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      setSummary(ratingsSnap.docs.map((d) => d.data()).sort((a, b) => b.reviewCount - a.reviewCount));
+      setOverall(overallSnap.exists() ? overallSnap.data() : { avgOverall: null, reviewCount: 0 });
+    } catch {
+      setSlow(true);
+    }
     setLoading(false);
   }
 
@@ -169,6 +176,8 @@ export default function ProfessorDetail() {
 
         {loading ? (
           <p className="muted center">불러오는 중…</p>
+        ) : slow && summary.length === 0 ? (
+          <div className="empty">연결이 느리거나 끊겨 강의평을 못 불러왔어요. 화면을 아래로 당겨 다시 시도해 주세요.</div>
         ) : summary.length === 0 ? (
           <div className="empty">
             아직 이 교수님의 강의평이 없습니다.

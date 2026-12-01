@@ -100,7 +100,7 @@ const NORMALIZERS = {
 };
 
 async function fetchTable(table) {
-  const snap = await getDocs(collection(db, table));
+  const snap = await getDocs(collection(db, table), 0);   // 첫 동기화는 느려도 기다린다(기한 없음)
   return snap.docs.map(NORMALIZERS[table]);
 }
 

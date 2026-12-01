@@ -12,9 +12,10 @@ import { functions } from '../firebase';
 // doesn't override auth.js's per-function region:'asia-northeast3'). Callers
 // hitting one of the 3 client-callable auth.js functions (signup/deleteAccount/
 // geoVerify) must pass `authFunctions` from '../firebase' explicitly.
-export async function callFn(name, payload = {}, fnInstance = functions) {
+// opts.timeout(ms): 읽기 호출은 짧게 줄여 느린 망에서 화면이 갇히지 않게 한다(기본 70초 — 쓰기는 그대로 둔다).
+export async function callFn(name, payload = {}, fnInstance = functions, opts) {
   try {
-    const { data } = await httpsCallable(fnInstance, name)(payload);
+    const { data } = await httpsCallable(fnInstance, name, opts)(payload);
     return { ok: true, status: data?.status ?? 'OK', data };
   } catch (e) {
     return { ok: false, status: e.code || 'ERROR', message: e.message, data: null };
