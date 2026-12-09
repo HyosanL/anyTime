@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import BackButton from '../components/BackButton';
 import { useAuthContext } from '../contexts/AuthContext';
 import { getCatalog, currentSemester } from '../lib/cache';
-import { DISCLAIMER, TRACKS, coursesFor, gradeOf, groupBySemester, isDone, matchGrades, nameOf, oldNameOf, optionsOf, statusOf, summarize } from '../lib/curriculum';
+import { DISCLAIMER, TRACKS, coursesFor, electiveStatus, gradeOf, groupBySemester, isDone, matchGrades, nameOf, oldNameOf, optionsOf, statusOf, summarize } from '../lib/curriculum';
 import { listGrades } from '../lib/grades';
 import { listCurricula, loadState, saveState } from '../lib/studyStore';
 import '../styles/study.css';
@@ -44,6 +44,7 @@ export default function Curriculum() {
   // 우선순위: 직접 체크 > 학점계산기 성적 > 지난 학기는 이수
   const recorded = cur ? matchGrades(cur, courses, grades) : null;
   const marks = { ...recorded?.done, ...state?.overrides };
+  const elective = cur && major ? electiveStatus(cur, state.firstTrack || major.track, grades) : null;
   const sum = ready && cur && major ? summarize(cur, courses, now, marks) : null;
   const grade = cur && now ? gradeOf(cur.cohort, now.year) : 0;
   const curKey = now ? (grade === 1 ? 10 : grade * 10 + now.term) : 0;
@@ -78,6 +79,27 @@ export default function Curriculum() {
               {cur.areas.map((a) => <li key={a.id}>{a.name} <b>{sum.by[a.id] ?? 0}</b>/{a.need}</li>)}
             </ul>
           </section>
+
+          {elective.areas.length > 0 && (
+            <section className="card card-pad">
+              <div className="study-head">
+                <strong>교양선택</strong>
+                <span className="muted">{elective.credits} / {elective.need}학점</span>
+              </div>
+              <ul className="study-list is-flush">
+                {elective.areas.map((a) => (
+                  <li key={a.name}>
+                    <div className="study-area">
+                      <b className={a.taken.length ? 'is-done' : undefined}>{a.taken.length ? '✓' : '○'} {a.name}</b>
+                      <span className="muted">{a.taken.join(', ') || '아직 없음'}</span>
+                    </div>
+                    {!a.taken.length && <details><summary>과목 보기</summary><small>{a.courses.join(', ')}</small></details>}
+                  </li>
+                ))}
+              </ul>
+              <p className="note">영역마다 1과목 이상. <Link to="/calc">학점 계산</Link>에 성적을 입력한 과목으로 판단합니다.</p>
+            </section>
+          )}
 
           {/* 다음 학기를 맨 위에, 나머지는 접어 둔다. */}
           {[...groups].sort((a, b) => (b.year * 10 + b.term === nextKey) - (a.year * 10 + a.term === nextKey)).map((g) => {

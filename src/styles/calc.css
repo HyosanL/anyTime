@@ -191,3 +191,10 @@ button.fc-del { width: 34px; height: 34px; flex: 0 0 auto; }
   .fc-eval { padding: 0.4rem 0.3rem; }
   .fc-suggest-main { font-size: 0.9rem; }
 }
+
+.gpa-adder-bar { display: flex; align-items: center; gap: 0.4rem; }
+.gpa-adder-bar input { flex: 1; min-width: 0; }
+.gpa-adder ul { list-style: none; margin: 0.3rem 0 0; padding: 0; border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; }
+.gpa-adder li + li { border-top: 1px solid var(--border); }
+.gpa-adder li button { display: block; width: 100%; min-height: 44px; padding: 0.5rem 0.8rem; text-align: left; background: var(--card); border: 0; color: var(--text); font: inherit; font-size: 0.9rem; cursor: pointer; }
+.gpa-adder li button.muted { color: var(--text-3); }

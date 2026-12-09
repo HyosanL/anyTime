@@ -9,7 +9,22 @@ export const DISCLAIMER = '교육안내서를 바탕으로 한 참고용 정보�
 export const TRACKS = { hum: '문과', sci: '이과' };
 
 // 교양선택 칸의 후보는 기수의 electives 한 곳에서 관리한다.
-export const optionsOf = (cur, c) => (c.options?.length ? c.options : c.name.startsWith('교양선택') ? cur.electives ?? [] : []);
+export const electivesOf = (cur) => (cur.electiveAreas?.length ? cur.electiveAreas.flatMap((a) => a.courses) : cur.electives ?? []);
+export const optionsOf = (cur, c) => (c.options?.length ? c.options : c.name.startsWith('교양선택') ? electivesOf(cur) : []);
+
+// 성적의 과목명이 후보 이름과 같은가. '제2외국어1(독)'은 '제2외국어Ⅰ'·'제2외국어'에, '인문학과삶(철학)'은 '인문학과 삶'에 든다.
+export function isOption(courseName, option) {
+  const name = normName(courseName);
+  const bare = name.replace(/\([^()]*\)$/, '');
+  return [name, bare, bare.replace(/[1-4]$/, '')].includes(normName(option));
+}
+
+// 교양선택 영역별 이수 현황(성적 기록 기준, F 제외). 교양선택은 과목당 3학점.
+export function electiveStatus(cur, track, grades) {
+  const passed = [...new Set(grades.filter((g) => g.grade && g.grade !== 'F').map((g) => g.courseName))];
+  const areas = (cur.electiveAreas ?? []).map((a) => ({ ...a, taken: passed.filter((n) => a.courses.some((o) => isOption(n, o))) }));
+  return { areas, credits: areas.reduce((n, a) => n + a.taken.length * 3, 0), need: cur.electiveNeed?.[track] ?? 0 };
+}
 
 // 저장 형태: name = 교육안내서의 이름, aka[0] = 이름이 바뀐 경우의 현재 수업명. 화면은 현재 이름이 주다.
 export const nameOf = (c) => c.aka?.[0] || c.name;
@@ -78,7 +93,7 @@ export function matchGrades(cur, courses, grades) {
     const year = gradeOf(cur.cohort, g.year);
     const free = courses.filter((c) => !(c.id in done));
     const named = free.filter((c) => [c.name, ...(c.aka ?? [])].some((n) => normName(n) === name));
-    const pool = named.length ? named : free.filter((c) => optionsOf(cur, c).some((o) => normName(o) === name));
+    const pool = named.length ? named : free.filter((c) => optionsOf(cur, c).some((o) => isOption(g.courseName, o)));
     const hit = pool.find((c) => c.year === year && (year === 1 || c.term === g.term)) ?? pool[0];
     if (hit) done[hit.id] = g.grade !== 'F';
     else if (g.grade !== 'F') unmatched.push(g.courseName);   // 재수강으로 이미 이수한 F 는 알릴 필요 없다

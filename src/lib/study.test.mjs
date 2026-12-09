@@ -2,9 +2,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
-import { coursesFor, gradeOf, statusOf, summarize, matchGrades, nameOf, oldNameOf } from './curriculum.js';
+import { coursesFor, gradeOf, statusOf, summarize, matchGrades, nameOf, oldNameOf, electiveStatus } from './curriculum.js';
 import { seedCurricula } from './curriculumSeed.js';
-import { unzip, parseWorkbook, splitItems, myExams, cellDate, rangeOf, normName, editColumn, linkKey } from './exam.js';
+import { unzip, parseWorkbook, splitItems, myExams, cellDate, rangeOf, normName, editColumn, linkKey, searchNames } from './exam.js';
 
 const [c76, c77, c78] = seedCurricula();
 const sum = (list) => list.reduce((n, c) => n + c.credit, 0);
@@ -140,4 +140,25 @@ test('직접 연결: 이름이 달라도 고른 시험이 내 시험이 된다',
   assert.equal(myExams(sheet, mine).length, 0);
   const got = myExams(sheet, mine, {}, '', { 새종목: linkKey(sheet.cells[0], { name: '체력검정' }) });
   assert.deepEqual([got[0].times[0].dayOfWeek, got[0].times[0].room], [2, '101']);
+});
+
+test('과목 검색: 띄어쓰기·로마 숫자 무시, 앞부분 일치 먼저, 중복 제거', () => {
+  const names = ['항공공학개론', '영어회화Ⅱ', '공업수학', '공업수학', '데이터 분석 방법론'];
+  assert.deepEqual(searchNames(names, '공'), ['공업수학', '항공공학개론']);
+  assert.deepEqual(searchNames(names, '회화2'), ['영어회화Ⅱ']);
+  assert.deepEqual(searchNames(names, '데이터분석'), ['데이터 분석 방법론']);
+  assert.deepEqual(searchNames(names, '  '), []);
+});
+
+test('교양선택 영역: 76~78기 목록 분할, 성적 기록으로 영역별 판정', () => {
+  const by = Object.fromEntries(seedCurricula().map((c) => [c.cohort, c]));
+  for (const c of Object.values(by)) assert.deepEqual(c.electiveAreas.flatMap((a) => a.courses), c.electives);
+  assert.deepEqual(by[76].electiveAreas.map((a) => [a.courses[0], a.courses.at(-1)]),
+    [['커뮤니케이션', '미디어영어'], ['공업수학Ⅱ', '비행역학'], ['언론과 미디어의 이해', '데이터 기반 수리적 모델링']]);
+  assert.deepEqual(by[78].electiveAreas.map((a) => [a.courses[0], a.courses.at(-1)]),
+    [['문학개론', 'Cross Cultural Communication'], ['공업수학Ⅱ', '우주천문학'], ['창의적 문제해결과 의사결정', '한국어 고급']]);
+  const row = (courseName, grade = 'A0') => ({ courseName, grade });
+  const got = electiveStatus(by[77], 'sci', [row('인문학과삶(철학)'), row('제2외국어1(독)'), row('항공기상', 'F'), row('알고리즘')]);
+  assert.deepEqual(got.areas.map((a) => a.taken.length), [2, 0, 0]);
+  assert.deepEqual([got.credits, got.need], [6, 12]);
 });

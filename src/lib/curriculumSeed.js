@@ -155,11 +155,21 @@ function notes(b, map) {
   }
 }
 
+// 교양선택 영역(영역마다 1과목 이상). 교과과정표의 순서대로 후보 목록을 개수로 자른다.
+// 합계 학점은 표의 값(권장이수체계의 칸 수와 일치). 76·77기 각주의 21/15는 표와 어긋나 쓰지 않는다.
+const split = (list, parts) => parts.map(([name, n], i) => {
+  const from = parts.slice(0, i).reduce((sum, p) => sum + p[1], 0);
+  return { name, courses: list.slice(from, from + n) };
+});
+
 function wrap(b, [gen, mil, major], electives) {
   return {
     cohort: b.cohort, published: false, total: 140,
     areas: [{ id: 'gen', name: '교양', need: gen }, { id: 'mil', name: '군사학', need: mil }, { id: 'major', name: '전공', need: major }],
     majors: MAJORS, electives,
+    ...(electives === ELECTIVES_78
+      ? { electiveAreas: split(electives, [['인간과 사회', 10], ['과학과 기술', 7], ['융합의 기초', 14]]), electiveNeed: { hum: 12, sci: 9 } }
+      : { electiveAreas: split(electives, [['인간과 사회', 14], ['과학과 기술', 8], ['창의와 융합', 7]]), electiveNeed: { hum: 18, sci: 12 } }),
     courses: b.courses,
   };
 }

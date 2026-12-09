@@ -136,6 +136,15 @@ export const normName = (s) => String(s ?? '')
   .replace(/Ⅰ/g, '1').replace(/Ⅱ/g, '2').replace(/Ⅲ/g, '3').replace(/Ⅳ/g, '4')
   .replace(/[\s·ㆍ_&:\-]|및/g, '').toLowerCase();
 
+// 과목명 검색(띄어쓰기·'·'·로마 숫자 무시). 앞에서부터 맞는 이름을 먼저.
+export function searchNames(names, q, limit = 8) {
+  const key = normName(q);
+  if (!key) return [];
+  const rank = (n) => (normName(n).startsWith(key) ? 0 : 1);
+  return [...new Set(names)].filter((n) => normName(n).includes(key))
+    .sort((a, b) => rank(a) - rank(b) || a.localeCompare(b, 'ko')).slice(0, limit);
+}
+
 // 같은 과목인가. '체육'·'영어회화'처럼 교수 없는 칸은 '영어회화Ⅱ' 같은 번호 붙은 과목도 받는다.
 function sameCourse(item, name) {
   const a = normName(item.name);

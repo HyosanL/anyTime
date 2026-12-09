@@ -33,7 +33,13 @@ function cleanCurriculum(c = {}) {
     return out;
   });
   if (new Set(courses.map((x) => x.id)).size !== courses.length) invalid('과목 코드가 중복됩니다.');
+  const extra = {};
+  if (c.electiveAreas?.length) {
+    extra.electiveAreas = list(c.electiveAreas, 8, '교양 영역').map((a) => ({ name: str(a.name, 30, '교양 영역 이름'), courses: words(a.courses, 100) }));
+    extra.electiveNeed = { hum: num(c.electiveNeed?.hum, 0, 60, '문과 교양선택 학점'), sci: num(c.electiveNeed?.sci, 0, 60, '이과 교양선택 학점') };
+  }
   return {
+    ...extra,
     cohort: num(c.cohort, 50, 150, '기수'), published: !!c.published, total: num(c.total, 1, 300, '총 학점'),
     areas, majors, courses, electives: words(c.electives, 100),
   };

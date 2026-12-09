@@ -12,6 +12,7 @@ import {
   computeCourse, isWarn, sortCourses, round1,
   loadState, saveState, makeCourse, mergeCourses,
 } from '../lib/failscore';
+import { searchNames } from '../lib/exam';
 import '../styles/calc.css';
 
 // 한 학기의 확정(없으면 최신) 시간표에 담긴 과목명을 뽑아 온다 — 두 계산기의 '시간표에서 불러오기' 공용.
@@ -26,6 +27,34 @@ async function timetableCourseNames(catalog, year, term) {
   return mine.map((s) => s.courseName);
 }
 
+// 과목 추가 검색창. 기기에 저장된 카탈로그에서만 찾는다(Firebase 읽기 없음).
+// 고르면 바로 추가하고 열어 둔다 — 여러 과목을 이어서 넣을 수 있게.
+function CourseAdder({ courses, have, onPick, onClose }) {
+  const [q, setQ] = useState('');
+  const typed = q.trim();
+  const names = useMemo(() => courses.map((c) => c.name), [courses]);
+  const found = searchNames(names.filter((n) => !have.has(n)), typed);
+  const pick = (name) => { onPick(name); setQ(''); };
+
+  return (
+    <form className="gpa-adder" onSubmit={(e) => { e.preventDefault(); if (typed) pick(found[0] ?? typed); }}>
+      <div className="gpa-adder-bar">
+        <input autoFocus type="search" enterKeyHint="done" maxLength={60} aria-label="과목 검색" placeholder="과목 이름 검색"
+          value={q} onChange={(e) => setQ(e.target.value)} />
+        <button type="button" className="link-btn" onClick={onClose}>닫기</button>
+      </div>
+      {typed && (
+        <ul>
+          {found.map((n) => <li key={n}><button type="button" onClick={() => pick(n)}>{n}</button></li>)}
+          {!found.includes(typed) && !have.has(typed) && (
+            <li><button type="button" className="muted" onClick={() => pick(typed)}>‘{typed}’ 그대로 추가</button></li>
+          )}
+        </ul>
+      )}
+    </form>
+  );
+}
+
 // =====================================================================
 //  학점계산기 탭 — 서버(grade_entry) 저장, 학기별 평점·누적·추이
 // =====================================================================
@@ -35,6 +64,7 @@ function GpaTab({ catalog, uid }) {
   const [sem, setSem] = useState(null);          // { year, term }
   const [err, setErr] = useState('');
   const [seeding, setSeeding] = useState(false);
+  const [adding, setAdding] = useState(false);
 
   // 성적은 편람과 무관한 개인 기록이라(스키마 주석), 편람에 없는 과거 학기도 직접 넣을 수 있어야 한다.
   const MANUAL_SEMS_KEY = `calc:manualSems:${uid || 'anon'}`;
@@ -134,12 +164,12 @@ function GpaTab({ catalog, uid }) {
     updateGrade(id, patch).catch(() => setErr('저장에 실패했어요. 네트워크를 확인하세요.'));
   }, []);
 
-  const handleAddRow = useCallback(async () => {
+  const handleAddRow = useCallback(async (courseName) => {
     if (!sem) return;
     setErr('');
     const order = (semRows.reduce((m, r) => Math.max(m, r.sortOrder ?? 0), 0)) + 1;
     try {
-      const made = await addGrade(uid, { year: sem.year, term: sem.term, courseName: '새 과목', credit: null, grade: null, sortOrder: order });
+      const made = await addGrade(uid, { year: sem.year, term: sem.term, courseName, credit: null, grade: null, sortOrder: order });
       setRows((prev) => [...(prev ?? []), made]);
     } catch {
       setErr('과목 추가에 실패했어요.');
@@ -240,8 +270,13 @@ function GpaTab({ catalog, uid }) {
             ))}
           </div>
 
+          {adding && (
+            <CourseAdder courses={catalog?.courses ?? []} have={new Set(semRows.map((r) => r.courseName))}
+              onPick={handleAddRow} onClose={() => setAdding(false)} />
+          )}
+
           <div className="calc-actions">
-            <button className="btn-add btn-sm" onClick={handleAddRow}>＋ 과목 추가</button>
+            <button className="btn-add btn-sm" onClick={() => setAdding(true)} disabled={adding}>＋ 과목 추가</button>
             <button className="btn-ghost btn-sm" onClick={handleSeed} disabled={seeding || !catalog}>
               {seeding ? '불러오는 중…' : '시간표에서 불러오기'}
             </button>

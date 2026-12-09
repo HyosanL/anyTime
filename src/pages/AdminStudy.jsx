@@ -97,7 +97,7 @@ function JsonImport({ prompt: text, onData, ed }) {
 
 const CURRICULUM_PROMPT = `첨부한 공군사관학교 교육안내서(교과과정표, 권장이수체계, 전공별 권장 이수체계)를 아래 JSON 하나로 옮겨 줘. 원문에 없는 내용은 만들지 말고, 서로 안 맞는 곳은 JSON 밖에 따로 적어 줘.
 {"cohort":79,"total":140,"areas":[{"id":"gen","name":"교양","need":0},{"id":"mil","name":"군사학","need":0},{"id":"major","name":"전공","need":0}],
-"majors":[{"id":"cs","name":"컴퓨터·사이버과학","track":"sci"}],"electives":["교양선택 후보"],
+"majors":[{"id":"cs","name":"컴퓨터·사이버과학","track":"sci"}],"electiveAreas":[{"name":"인간과 사회","courses":["과목명"]}],"electiveNeed":{"hum":0,"sci":0},
 "courses":[{"id":"고유값","name":"과목명","credit":3,"area":"gen","year":2,"term":1,"majors":["cs"],"options":["택1 후보"],"note":""}]}
 규칙: 전공 id 는 ir, biz, pol, cs, ai, aero, space, mech, ee, sys. track 은 문과 hum, 이과 sci. 1학년은 term 0 이고 majors 대신 "track" 으로 대상 표시. majors 가 없으면 전 전공.`;
 
@@ -121,6 +121,16 @@ export function AdminCurriculum() {
     const add = seedCurricula().filter((c) => !have.has(c.cohort));
     if (!add.length) { ed.setMsg('76~78기가 이미 있습니다.'); return; }
     for (const curriculum of add) if (!(await ed.send('set_curriculum', { curriculum }, `${curriculum.cohort}기를 게시 전 상태로 넣었습니다.`))) return;
+  }
+
+  // 이미 게시한 기수에 교양 영역만 덧붙인다(다른 수정 내용은 그대로).
+  const noAreas = list.filter((c) => !c.electiveAreas && seedCurricula().some((s) => s.cohort === c.cohort));
+  async function addAreas() {
+    for (const c of noAreas) {
+      const { electiveAreas, electiveNeed } = seedCurricula().find((s) => s.cohort === c.cohort);
+      if (!(await ed.send('set_curriculum', { curriculum: { ...c, electiveAreas, electiveNeed } }, `${c.cohort}기에 교양 영역을 넣었습니다.`))) return;
+    }
+    ed.setDraft(null);
   }
 
   function copyFrom(src) {
@@ -150,6 +160,11 @@ export function AdminCurriculum() {
             <button type="button" className="btn-ghost btn-sm" onClick={importSeed}>76~78기 초기 데이터 넣기</button>
           )}
         </div>
+        {noAreas.length > 0 && (
+          <button type="button" className="btn btn-primary btn-sm" disabled={ed.dirty} onClick={addAreas}>
+            {noAreas.map((c) => `${c.cohort}기`).join('·')}에 교양 영역 넣기
+          </button>
+        )}
         <details>
         <summary>새 기수 추가</summary>
         {draft && <button type="button" className="link-btn" onClick={() => copyFrom(draft)}>{draft.cohort}기를 복사해 만들기</button>}
@@ -183,9 +198,27 @@ export function AdminCurriculum() {
                 </div>
               ))}
               <button type="button" className="link-btn" onClick={() => ed.edit({ majors: [...draft.majors, { id: `m${Date.now()}`, name: '새 전공', track: 'sci' }] })}>전공 추가</button>
-              <div className="edit-row">
-                <textarea className="grow" aria-label="교양선택 후보(쉼표로 구분)" value={csv(draft.electives)} onChange={(e) => ed.edit({ electives: uncsv(e.target.value) })} />
-              </div>
+              {draft.electiveAreas ? (
+                <>
+                  {draft.electiveAreas.map((a, i) => (
+                    <div className="edit-row" key={i}>
+                      <input type="text" className="grow" aria-label="교양 영역 이름" value={a.name} onChange={(e) => ed.edit({ electiveAreas: put(draft.electiveAreas, i, { name: e.target.value }) })} />
+                      <textarea className="grow" aria-label={`${a.name} 과목(쉼표로 구분)`} value={csv(a.courses)} onChange={(e) => ed.edit({ electiveAreas: put(draft.electiveAreas, i, { courses: uncsv(e.target.value) }) })} />
+                    </div>
+                  ))}
+                  <div className="edit-row">
+                    {Object.entries(TRACKS).map(([k, v]) => (
+                      <label key={k}>{v} 교양선택 학점
+                        <input type="number" className="narrow" value={draft.electiveNeed?.[k] ?? 0} onChange={(e) => ed.edit({ electiveNeed: { ...draft.electiveNeed, [k]: Number(e.target.value) } })} />
+                      </label>
+                    ))}
+                  </div>
+                </>
+              ) : (
+                <div className="edit-row">
+                  <textarea className="grow" aria-label="교양선택 후보(쉼표로 구분)" value={csv(draft.electives)} onChange={(e) => ed.edit({ electives: uncsv(e.target.value) })} />
+                </div>
+              )}
             </details>
           </section>
           <SaveBar ed={ed} action="set_curriculum" field="curriculum" onDelete={async () => {
