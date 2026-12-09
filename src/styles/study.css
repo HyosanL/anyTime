@@ -1,0 +1,71 @@
+/* 이수과정·시험시간표 */
+.study, .exam { word-break: keep-all; overflow-wrap: anywhere; }
+.study > .card { margin: 0.6rem var(--pad); }
+.study-warn { margin: 0.6rem var(--pad); padding: 0.7rem 0.85rem; border-radius: var(--r-md); background: var(--danger-weak); color: var(--danger); border: 1px solid var(--danger-border); font-size: 0.74rem; line-height: 1.5; }
+.study-head { display: flex; justify-content: space-between; gap: 0.5rem; }
+.study-total { font-size: 1.6rem; font-weight: 800; margin: 0.3rem 0; }
+.study-total span { font-size: 0.85rem; font-weight: 500; }
+.study-areas { display: flex; flex-wrap: wrap; gap: 0.9rem; list-style: none; padding: 0; font-size: 0.88rem; }
+.study-sem-head { display: flex; align-items: center; gap: 0.5rem; width: 100%; padding: 0.8rem 1.1rem; background: none; border: 0; color: var(--text); font: inherit; cursor: pointer; }
+.study-sem-head .muted { margin-left: auto; font-size: 0.8rem; }
+.study-tag { font-size: 0.72rem; font-weight: 700; padding: 0.1rem 0.45rem; border-radius: 99px; background: var(--primary-weak); color: var(--primary); }
+.study-list { list-style: none; margin: 0; padding: 0 1.1rem 0.8rem; }
+.study-list li { padding: 0.35rem 0; border-top: 1px solid var(--border-strong); }
+.study-list label { display: flex; align-items: center; gap: 0.6rem; }
+.study-list label span { flex: 1; font-size: 0.9rem; }
+.study-list small { display: block; color: var(--text-3); font-size: 0.74rem; }
+.study-list em { font-style: normal; color: var(--text-3); font-size: 0.8rem; }
+.exam-pick { margin: 0 0.9rem 0.5rem; }
+.exam-pick select { width: 100%; }
+.exam th small { display: block; font-size: 0.64rem; font-weight: 600; color: var(--text-3); }
+.exam-today, .exam-today small { color: var(--primary); }
+.exam .tt-course { -webkit-line-clamp: 4; }
+.exam .tt-meta { white-space: normal; overflow-wrap: anywhere; }
+.exam > .exam-note, .exam > .link-btn { margin-left: 0.9rem; margin-right: 0.9rem; }
+
+.study-setup h3 { font-size: 0.95rem; margin: 0 0 0.6rem; }
+.study-setup h3 ~ h3 { margin-top: 1.2rem; }
+.study-chips { display: flex; flex-wrap: wrap; gap: 0.45rem; }
+.study-chips.is-majors { display: grid; grid-template-columns: 1fr 1fr; }
+.study-chips button { min-height: 46px; padding: 0.4rem 1rem; border: 1px solid var(--border-strong); border-radius: var(--r-md); background: var(--card); color: var(--text); font: inherit; font-size: 0.9rem; font-weight: 600; cursor: pointer; }
+.study-chips button[aria-pressed="true"] { border-color: var(--primary); background: var(--primary-weak); color: var(--primary); }
+.study-cross { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.9rem; font-size: 0.82rem; color: var(--text-3); }
+.study-fix { text-align: center; margin: 0.4rem var(--pad) 1.5rem; }
+.study-list details { font-size: 0.78rem; color: var(--text-3); }
+.study-list .is-missed { color: var(--danger); }
+
+/* 관리 편집 */
+.edit-row { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; padding: 0.5rem 0; border-top: 1px solid var(--border-strong); }
+.edit-row:first-child { border-top: 0; padding-top: 0; }
+.edit-row input, .edit-row select, .edit-row textarea { min-width: 0; width: auto; }
+.edit-row .grow { flex: 1 1 12rem; }
+.edit-row .narrow { width: 4.5rem; }
+.edit-row textarea.grow { min-height: 3.2rem; flex-basis: 100%; }
+.edit-row .is-unknown { border-color: var(--danger-border); }
+
+.exam-switch { display: flex; gap: 2px; margin: 0.2rem 0.7rem 0.6rem; padding: 3px; border-radius: var(--r-md); background: var(--primary-weak); }
+.exam-switch button { flex: 1; min-height: 38px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-3); font: inherit; font-size: 0.86rem; font-weight: 700; cursor: pointer; }
+.exam-switch button[aria-pressed="true"] { background: var(--card); color: var(--text); }
+.exam-note { margin: 0.5rem 0 0; font-size: 0.74rem; line-height: 1.5; color: var(--text-3); }
+
+.course-extra { display: none; flex-basis: 100%; gap: 0.35rem; }
+.edit-row:has(> details[open]) > .course-extra { display: flex; }
+
+/* PC: 관리 화면은 앱 폭을 넓히고, 목록·저장은 왼쪽에 붙여 두고 편집을 오른쪽에. */
+@media (min-width: 900px) {
+  .app:has(.page.admin) { max-width: 1120px; }
+  .adm-hub-list { display: grid; grid-template-columns: 1fr 1fr; }
+  .study-cols { display: grid; grid-template-columns: 320px minmax(0, 1fr); align-items: start; }
+  .study-cols > aside { position: sticky; top: 4rem; }
+  .study-cols > * > .card { margin: 0.6rem; }
+  .course-row { flex-wrap: wrap; }
+  .course-row > .grow:first-child { flex: 1 1 10rem; }
+  .course-row > .course-extra { display: flex; flex: 1 1 14rem; }
+  .course-row > details.grow { flex: 0 0 6.5rem; }
+  .course-row > details.grow[open] { flex-basis: 100%; order: 1; }
+  .course-extra select { flex: none; }
+  .course-extra input { flex: 1; }
+  .cell-row { flex-wrap: nowrap; }
+  .cell-row textarea.grow { flex: 1 1 14rem; min-height: 5rem; }
+  .cell-row input[type="number"] { width: 3.6rem; }
+}

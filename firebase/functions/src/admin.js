@@ -4,6 +4,7 @@ import { callable } from './lib/opts.js';
 import { pushFanoutUrl, pushFanoutSecret } from './lib/secrets.js';
 import { catalogActions } from './admin/catalogActions.js';
 import { moderationActions } from './admin/moderationActions.js';
+import { studyActions } from './admin/studyActions.js';
 
 // Port of supabase/functions/admin-action/index.ts — design doc §1: "관리자
 // 기능은 거의 전부 SQL 함수가 아니라 Edge Function 하나(admin-action, ~50개
@@ -16,7 +17,7 @@ import { moderationActions } from './admin/moderationActions.js';
 // requireAdmin() runs exactly once, here, before any branch — individual
 // handlers never re-check auth (CONVENTIONS.md's "requireAuth/requireAdmin
 // discipline").
-const actions = { ...catalogActions, ...moderationActions };
+const actions = { ...catalogActions, ...moderationActions, ...studyActions };
 
 // reply_app_report 가 리포트 작성자 기기에 푸시를 보낸다 — 그 한 액션 때문에 시크릿을
 // adminAction 전체에 바인딩한다(v2 시크릿은 함수 단위 바인딩, 핸들러 안에서 .value()).

@@ -394,6 +394,8 @@ const SECTIONS = [
   { key: 'professors', icon: '👤', title: '교수', sub: '교수 검색·추가·수정·삭제' },
   { key: 'professors-sync', icon: '🔄', title: '교수 명단 동기화', sub: '공식 홈페이지에서 교수 명단 자동 갱신' },
   { key: 'semesters', icon: '🗓️', title: '학기 · 교시', sub: '현재 학기와 교시 시각 설정' },
+  { key: 'curriculum', icon: '🎓', title: '이수과정', sub: '기수별 교육과정 편집·게시', to: '/admin/curriculum' },
+  { key: 'exam', icon: '📝', title: '시험시간표', sub: '셀 파일 올리기·수정·게시', to: '/admin/exam' },
   { key: 'blocks', icon: '⛔', title: '공통 공강 시간', sub: '학기별 생도대·군사훈련·공통연구 시간 관리' },
   { key: 'signup', icon: '🔑', title: '가입코드', sub: '가입 코드 확인·변경' },
   { key: 'settings', icon: '⚙️', title: '계정 위치 인증 및 인증 기간', sub: '캠퍼스 위치·반경, 위치 재인증·자격 기간' },

@@ -37,6 +37,9 @@ const Boards = lazy(() => import('./pages/Boards'));
 const Board = lazy(() => import('./pages/Board'));
 const Post = lazy(() => import('./pages/Post'));
 const About = lazy(() => import('./pages/About'));
+const Curriculum = lazy(() => import('./pages/Curriculum'));
+const AdminCurriculum = lazy(() => import('./pages/AdminStudy').then((m) => ({ default: m.AdminCurriculum })));
+const AdminExam = lazy(() => import('./pages/AdminStudy').then((m) => ({ default: m.AdminExam })));
 
 // 로그인(세션)한 사용자만. 미로그인 시 로그인 화면으로.
 function GeoVerifyButton({ onDone, label }) {
@@ -219,6 +222,9 @@ export default function App() {
           <Route path="/admin/moderation" element={<ProtectedRoute><Moderation /></ProtectedRoute>} />
           {/* 과목 하나만 다루는 화면 — 관리자 허브의 과목 검색에서 새 탭으로 연다 */}
           <Route path="/admin/courses/:code" element={<ProtectedRoute><AdminCourse /></ProtectedRoute>} />
+          <Route path="/admin/curriculum" element={<ProtectedRoute><AdminCurriculum /></ProtectedRoute>} />
+          <Route path="/admin/exam" element={<ProtectedRoute><AdminExam /></ProtectedRoute>} />
+          <Route path="/curriculum" element={<ProtectedRoute><Curriculum /></ProtectedRoute>} />
           <Route path="/admin/:section" element={<ProtectedRoute><Admin /></ProtectedRoute>} />
           <Route path="/boards" element={<ProtectedRoute><BoardRoute><Boards /></BoardRoute></ProtectedRoute>} />
           <Route path="/board/:id" element={<ProtectedRoute><BoardRoute><Board /></BoardRoute></ProtectedRoute>} />

@@ -161,3 +161,6 @@ scratchpad/
 *.tfvars
 !*.tfvars.example
 .terraform.lock.hcl
+
+# 교육안내서·시험시간표 원본 — 로컬 전용
+ref/

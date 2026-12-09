@@ -1,0 +1,82 @@
+// 이수과정 계산(순수 함수 — firebase 를 부르지 않는다: node --test 대상).
+//   curriculum: { cohort, published, total, areas:[{id,name,need}], majors:[{id,name,track}], electives:[],
+//                 courses:[{id,name,credit,area,year,term,majors?,track?,options?,aka?,optional?,note?}] }
+//   1학년(year 1)은 term 0 으로 묶고 계열(track)로, 2~4학년은 전공(majors)으로 대상을 정한다.
+
+import { normName } from './exam.js';
+
+export const DISCLAIMER = '교육안내서를 바탕으로 한 참고용 정보이며 공식 자료가 아닙니다. 교육과정은 변경될 수 있으니 반드시 교무 부서의 공지로 직접 확인하세요. 이 정보의 오류나 이용 결과에 대해 운영자는 책임지지 않습니다.';
+export const TRACKS = { hum: '문과', sci: '이과' };
+
+// 교양선택 칸의 후보는 기수의 electives 한 곳에서 관리한다.
+export const optionsOf = (cur, c) => (c.options?.length ? c.options : c.name.startsWith('교양선택') ? cur.electives ?? [] : []);
+
+export const gradeOf = (cohort, year) => year - (Number(cohort) + 1948) + 1;
+
+export function coursesFor(cur, majorId, firstTrack) {
+  const major = cur.majors.find((m) => m.id === majorId);
+  const track = firstTrack || major?.track;
+  const out = cur.courses.filter((c) =>
+    (!c.majors?.length || c.majors.includes(majorId)) && (!c.track || c.track === track));
+  // 문과→이과 계열변경: 상호인정 밖의 선형대수학을 3-2까지 추가 이수(교육안내서 계열 변경 규정).
+  if (track === 'hum' && major?.track === 'sci') {
+    out.push({ id: 'x-linear', name: '선형대수학', credit: 3, area: 'gen', year: 3, term: 2, note: '문→이 계열변경자는 3-2까지 필수 이수' });
+  }
+  return out;
+}
+
+// 학기 상태. now = { year, term }(현재 학기)
+export function statusOf(cohort, course, now) {
+  const grade = gradeOf(cohort, now.year);
+  if (course.year < grade) return 'done';
+  if (course.year > grade) return 'todo';
+  if (course.year === 1) return 'now';
+  if (course.term < now.term) return 'done';
+  return course.term === now.term ? 'now' : 'todo';
+}
+
+// 이수 여부: 사용자가 고친 값이 우선, 없으면 지난 학기만 이수(선택 α 과목은 직접 체크해야 한다).
+export const isDone = (course, status, overrides = {}) =>
+  overrides[course.id] ?? (status === 'done' && !course.optional);
+
+export function summarize(cur, courses, now, overrides) {
+  const by = Object.fromEntries(cur.areas.map((a) => [a.id, 0]));
+  let total = 0;
+  for (const c of courses) {
+    if (!isDone(c, statusOf(cur.cohort, c, now), overrides)) continue;
+    by[c.area] = (by[c.area] ?? 0) + c.credit;
+    total += c.credit;
+  }
+  return { total, by };
+}
+
+// [{ year, term, courses }] 학년·학기 순
+export function groupBySemester(courses) {
+  const map = new Map();
+  for (const c of courses) {
+    const key = c.year * 10 + (c.year === 1 ? 0 : c.term);
+    if (!map.has(key)) map.set(key, { year: c.year, term: c.year === 1 ? 0 : c.term, courses: [] });
+    map.get(key).courses.push(c);
+  }
+  return [...map.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => v);
+}
+
+// 학점계산기의 성적 기록(gradeEntries)을 이수과정 과목에 맞춘다.
+// 등급이 있는 행만 본다. 기록 하나는 과목 하나에만 쓴다(체육처럼 학기마다 같은 이름이 있다).
+//   반환: { done: { 과목id: 이수여부(F 는 false) }, unmatched: [과목명] }
+export function matchGrades(cur, courses, grades) {
+  const done = {};
+  const unmatched = [];
+  const graded = grades.filter((g) => g.grade).sort((a, b) => (a.grade === 'F') - (b.grade === 'F'));
+  for (const g of graded) {
+    const name = normName(g.courseName);
+    const year = gradeOf(cur.cohort, g.year);
+    const free = courses.filter((c) => !(c.id in done));
+    const named = free.filter((c) => [c.name, ...(c.aka ?? [])].some((n) => normName(n) === name));
+    const pool = named.length ? named : free.filter((c) => optionsOf(cur, c).some((o) => normName(o) === name));
+    const hit = pool.find((c) => c.year === year && (year === 1 || c.term === g.term)) ?? pool[0];
+    if (hit) done[hit.id] = g.grade !== 'F';
+    else if (g.grade !== 'F') unmatched.push(g.courseName);   // 재수강으로 이미 이수한 F 는 알릴 필요 없다
+  }
+  return { done, unmatched };
+}

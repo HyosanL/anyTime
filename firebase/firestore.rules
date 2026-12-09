@@ -77,6 +77,16 @@ service cloud.firestore {
     match /commonBlocks/{id} { allow read: if isSignedIn(); allow write: if false; }
     match /sections/{id} { allow read: if isSignedIn(); allow write: if false; }
 
+    // ---- 이수과정·시험시간표: 게시된 것만 읽기, 쓰기는 adminAction 만 ----
+    match /curricula/{id} {
+      allow read: if isAdmin() || (isActive() && resource.data.published == true);
+      allow write: if false;
+    }
+    match /examSchedules/{id} {
+      allow read: if isAdmin() || (isActive() && resource.data.published == true);
+      allow write: if false;
+    }
+
     // ---- users (owned-data tier) ----
     match /users/{uid} {
       // No cross-user reads — mirrors the old `read_own_cadet` RLS policy exactly.
@@ -100,6 +110,9 @@ service cloud.firestore {
         allow read, write: if isOwner(uid);
       }
       match /follows/{id} {
+        allow read, write: if isOwner(uid);
+      }
+      match /curriculum/{id} {
         allow read, write: if isOwner(uid);
       }
       match /favoriteBoards/{id} {

@@ -21,6 +21,10 @@ import { listCustomClasses, addCustomClass, removeCustomClass, readCustomCache, 
 import { detectConflicts } from '../lib/conflict';
 import { buildSeed, seedDraft, readDraft, clearDraft } from '../lib/wizardDraft';
 import { fetchFeedback, unreadCount } from '../lib/feedback';
+import ExamView, { aliasMap } from '../components/ExamView';
+import { gradeOf } from '../lib/curriculum';
+import { addDays, cellDate, myExams, rangeOf, todayStr } from '../lib/exam';
+import { listCurricula, listExams, loadState } from '../lib/studyStore';
 
 // 캔버스 렌더러(lib/timetableImage)는 버튼을 누른 사람만 쓴다 → 첫 화면 번들에서 빼고 그때 받는다.
 const TimetableImageSheet = lazy(() => import('../components/TimetableImageSheet'));
@@ -121,11 +125,48 @@ export default function Home() {
       .find((s) => !timetables.some((t) => t.year === s.year && t.term === s.term)) ?? null;
   }, [catalog, curKey, timetables]);
 
+  // 시험시간표는 시간표 자리를 대신한다(전환 가능).
+  const [study, setStudy] = useState({ exams: [], curricula: [], cohort: null });
+  const [view, setView] = useState(null);   // 'exam' | 'class' — 직접 고른 값
+  useEffect(() => {
+    if (!uid) return undefined;
+    let on = true;
+    Promise.all([listExams().catch(() => []), listCurricula().catch(() => []), loadState(uid).catch(() => null)])
+      .then(([exams, curricula, state]) => {
+        if (on) setStudy({ exams: exams.filter((e) => e.published), curricula: curricula.filter((c) => c.published), cohort: state?.cohort ?? null });
+      });
+    return () => { on = false; };
+  }, [uid]);
+
   // 선택한 시간표의 학기 기준으로 격자를 조립한다(지난·다음 학기도 그대로 그려진다).
   const { mine, periods } = useMemo(() => {
     if (!catalog) return { mine: [], periods: [] };
     return buildMyTimetable(catalog, entries, selected);
   }, [catalog, entries, selected]);
+
+  const aliases = useMemo(() => aliasMap(study.curricula), [study.curricula]);
+  const exam = useMemo(() => {
+    const doc = study.exams.find((e) => e.year === selected?.year && e.term === selected?.term);
+    if (!doc) return null;
+    // 내 학년: 이수과정에 넣은 기수 → 내 과목이 가장 많이 맞는 시트. 다른 학년 구경은 ExamView 안에서만.
+    const count = (s) => myExams(s, mine, aliases).length;
+    const guess = [...doc.sheets].sort((a, b) => count(b) - count(a))[0]?.grade;
+    const grade = (study.cohort ? gradeOf(study.cohort, doc.year) : guess);
+    const sheet = doc.sheets.find((s) => s.grade === grade) ?? doc.sheets[0];
+    // 내 시험기간 = 내 첫 시험 ~ 마지막 시험(못 맞추면 그 학년 전체)
+    const own = myExams(sheet, mine, aliases, doc.weekOf).flatMap((x) => x.times.map((t) => t.date));
+    const range = rangeOf(own.length ? own : sheet.cells.map((c) => cellDate(c, doc.weekOf)));
+    const today = todayStr();
+    // 2주 전부터 미리 볼 수 있고, 마지막 시험이 지나면 사라진다.
+    if (!range || today > range.end || today < addDays(range.start, -14)) return null;
+    return { doc, grade: sheet.grade, key: `exam:view:${doc.year}-${doc.term}-${doc.kind}`, during: today >= range.start, range };
+  }, [study, selected, mine, aliases]);
+  const examView = exam && (view ?? localStorage.getItem(exam.key) ?? (exam.during ? 'exam' : 'class')) === 'exam';
+  const toggleExam = () => {
+    const next = examView ? 'class' : 'exam';
+    localStorage.setItem(exam.key, next);
+    setView(next);
+  };
 
   // 저장한 뒤 관리자가 분반 시간을 고치면 담아 둔 시간표가 겹치게 된다 — 격자는 겹친 칸을
   // 말없이 덮어써 경고가 없으니, 여기서 직접 찾아 배너로 알리고 겹친 칸을 강조한다.
@@ -494,9 +535,19 @@ export default function Home() {
               <button className="btn-add btn-sm" onClick={openWizardFix}>마법사로 고치기</button>
             </div>
           )}
+          {exam && (
+            <div className="exam-switch" role="group" aria-label="보기 전환">
+              <button type="button" aria-pressed={!examView} onClick={() => examView && toggleExam()}>수업</button>
+              <button type="button" aria-pressed={examView} onClick={() => !examView && toggleExam()}>
+                {exam.doc.kind === 'mid' ? '중간' : '기말'}시험
+              </button>
+            </div>
+          )}
           <div className="home-tt-body">
             {loading ? (
               <p className="muted center">불러오는 중…</p>
+            ) : examView ? (
+              <ExamView doc={exam.doc} key={exam.key} grade={exam.grade} mine={mine} periods={periods} aliases={aliases} />
             ) : (
               <TimetableGrid
                 mine={mine}
@@ -535,6 +586,10 @@ export default function Home() {
         </section>
 
         <nav className="home-links" aria-label="바로가기">
+          <Link to="/curriculum" className="home-link">
+            <Icon name="book" />
+            <span><strong>내 이수과정</strong><small>다음 학기 과목, 남은 학점</small></span>
+          </Link>
           <Link to="/calc" className="home-link">
             <Icon name="calc" />
             <span><strong>학점·과락 계산</strong><small>평점, 기말에서 필요한 점수</small></span>

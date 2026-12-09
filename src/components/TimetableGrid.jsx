@@ -12,7 +12,7 @@ import { buildClassBlocks, layoutTimetable, pad2 } from '../lib/timetableLayout'
 // showProfessor = 칸에 교수명을 함께 적는다. 교수 상세(한 교수의 담당 시간표)에서는
 //   모든 칸이 같은 이름이라 잡음일 뿐이므로 끈다.
 // readOnly = 읽기 전용(친구 시간표 보기). 링크·삭제/숨기기 없이 그림만 보여준다.
-function TimetableGrid({ mine = [], periods = [], customClasses = [], commonBlocks = [], conflictCells = null, showProfessor = true, readOnly = false, onDeleteCustom, onHideBlock }) {
+function TimetableGrid({ mine = [], periods = [], customClasses = [], commonBlocks = [], conflictCells = null, showProfessor = true, readOnly = false, dayHead, onDeleteCustom, onHideBlock }) {
   // 사용자가 고른 색 테마 — 바뀌면(다른 화면·시트에서) 이벤트로 여기까지 와서 격자를 재채색한다.
   // prev(리비전)는 '직접설정' 색을 편집했을 때처럼 키는 'custom' 그대로인 채 내용만 바뀐 경우의 재계산 신호.
   const [pkey, , prev] = usePalette();
@@ -45,7 +45,7 @@ function TimetableGrid({ mine = [], periods = [], customClasses = [], commonBloc
           <tr>
             <th className="tt-corner" />
             {days.map((d) => (
-              <th key={d}>{dayLabel(d)}</th>
+              <th key={d}>{dayHead ? dayHead(d) : dayLabel(d)}</th>
             ))}
           </tr>
         </thead>

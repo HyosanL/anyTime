@@ -478,7 +478,7 @@ export default function Moderation() {
   const deletedUnread = deleted.filter((d) => !d.reviewed).length;
 
   return (
-    <PullToRefresh className="page" onRefresh={load}>
+    <PullToRefresh className="page admin" onRefresh={load}>
       <header className="page-header">
         <BackButton />
         <h2>검열</h2>
