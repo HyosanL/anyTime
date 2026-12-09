@@ -157,8 +157,8 @@ export default function Home() {
     const own = myExams(sheet, mine, aliases, doc.weekOf).flatMap((x) => x.times.map((t) => t.date));
     const range = rangeOf(own.length ? own : sheet.cells.map((c) => cellDate(c, doc.weekOf)));
     const today = todayStr();
-    // 2주 전부터 미리 볼 수 있고, 마지막 시험이 지나면 사라진다.
-    if (!range || today > range.end || today < addDays(range.start, -14)) return null;
+    // 임시로 3주 전부터(평소 기준은 2주) 미리 볼 수 있고, 마지막 시험이 지나면 사라진다.
+    if (!range || today > range.end || today < addDays(range.start, -21)) return null;
     return { doc, grade: sheet.grade, key: `exam:view:${doc.year}-${doc.term}-${doc.kind}`, during: today >= range.start, range };
   }, [study, selected, mine, aliases]);
   const examView = exam && (view ?? localStorage.getItem(exam.key) ?? (exam.during ? 'exam' : 'class')) === 'exam';

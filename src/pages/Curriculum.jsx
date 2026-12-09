@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import BackButton from '../components/BackButton';
 import { useAuthContext } from '../contexts/AuthContext';
 import { getCatalog, currentSemester } from '../lib/cache';
-import { DISCLAIMER, TRACKS, coursesFor, gradeOf, groupBySemester, isDone, matchGrades, optionsOf, statusOf, summarize } from '../lib/curriculum';
+import { DISCLAIMER, TRACKS, coursesFor, gradeOf, groupBySemester, isDone, matchGrades, nameOf, oldNameOf, optionsOf, statusOf, summarize } from '../lib/curriculum';
 import { listGrades } from '../lib/grades';
 import { listCurricula, loadState, saveState } from '../lib/studyStore';
 import '../styles/study.css';
@@ -106,8 +106,8 @@ export default function Curriculum() {
                                 onChange={(e) => update({ ...state, overrides: { ...state.overrides, [c.id]: e.target.checked } })} />
                             )}
                             <span>
-                              {c.name}
-                              {c.aka?.length > 0 && <small>현재 수업명: {c.aka.join(', ')}</small>}
+                              {nameOf(c)}
+                              {oldNameOf(c) && <small>기존: {oldNameOf(c)}</small>}
                               {c.note && <small>{c.note}</small>}
                             </span>
                             {!fixing && done && recorded.done[c.id] && <em>✓ 성적</em>}

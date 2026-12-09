@@ -7,7 +7,7 @@ import { callAdmin } from '../lib/admin';
 import { getCatalog } from '../lib/cache';
 import { TRACKS } from '../lib/curriculum';
 import { seedCurricula } from '../lib/curriculumSeed';
-import { addDays, cellDate, normName, parseWorkbook, todayStr, unzip } from '../lib/exam';
+import { addDays, cellDate, editColumn, normName, parseWorkbook, todayStr, unzip } from '../lib/exam';
 import { listCurricula, listExams } from '../lib/studyStore';
 import '../styles/study.css';
 import '../styles/admin.css';
@@ -208,21 +208,26 @@ export function AdminCurriculum() {
                 {[21, 22, 31, 32, 41, 42].map((k) => <option key={k} value={k}>{Math.floor(k / 10)}-{k % 10}</option>)}
               </select>
             </div>
-            <p className="note">이름이 바뀐 과목은 원래 이름을 두고 '현재 수업명'에 적으세요. 시험시간표 자동 연결에도 쓰입니다. 빨간 테두리는 수업 DB에 없는 이름입니다.</p>
+            <p className="note">이름이 바뀐 과목은 앞 칸에 현재 이름, '기존 수업명'에 교육안내서의 예전 이름을 적으세요. 시험시간표 자동 연결에도 쓰입니다. 빨간 테두리는 수업 DB에 없는 이름입니다.</p>
             <datalist id="db-courses">{names.map((n) => <option key={n} value={n} />)}</datalist>
             {shown.map(([c, i]) => {
               const found = [c.name, ...(c.aka ?? [])].some((n) => known.has(normName(n)));
               return (
                 <div className="edit-row course-row" key={c.id}>
-                  <input type="text" list="db-courses" aria-label="과목 이름" className={`grow${names.length && !found ? ' is-unknown' : ''}`}
-                    value={c.name} onChange={(e) => editCourse(i, { name: e.target.value })} />
+                  <input type="text" list="db-courses" aria-label="현재 수업명" className={`grow${names.length && !found ? ' is-unknown' : ''}`}
+                    value={c.aka?.length ? c.aka[0] : c.name}
+                    onChange={(e) => editCourse(i, c.aka?.length ? { aka: [e.target.value, ...c.aka.slice(1)] } : { name: e.target.value })} />
                   <input type="number" step="0.5" className="narrow" aria-label="학점" value={c.credit} onChange={(e) => editCourse(i, { credit: Number(e.target.value) })} />
                   <div className="course-extra">
                   <select aria-label="영역" value={c.area} onChange={(e) => editCourse(i, { area: e.target.value })}>
                     {draft.areas.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
                   </select>
-                  <input type="text" list="db-courses" className="grow" aria-label="현재 수업명" placeholder="현재 수업명(바뀐 경우)"
-                    value={csv(c.aka)} onChange={(e) => editCourse(i, { aka: e.target.value ? uncsv(e.target.value) : [] })} />
+                  <input type="text" className="grow" aria-label="기존 수업명" placeholder="기존 수업명(바뀐 경우)"
+                    value={c.aka?.length ? c.name : ''} onChange={(e) => {
+                      const old = e.target.value;
+                      if (old) editCourse(i, c.aka?.length ? { name: old } : { name: old, aka: [c.name] });
+                      else if (c.aka?.length) editCourse(i, { name: c.aka[0], aka: c.aka.slice(1) });
+                    }} />
                   </div>
                   <details className="grow">
                     <summary>더 고치기</summary>
@@ -241,7 +246,7 @@ export function AdminCurriculum() {
                       <input type="text" className="grow" aria-label="주석" placeholder="주석" value={c.note ?? ''} onChange={(e) => editCourse(i, { note: e.target.value })} />
                     </div>
                   </details>
-                  <button type="button" className="link-btn" onClick={() => confirm(`'${c.name}'을(를) 지울까요?`) && ed.edit({ courses: drop(courses, i) })}>삭제</button>
+                  <button type="button" className="link-btn" onClick={() => confirm(`'${c.aka?.[0] || c.name}'을(를) 지울까요?`) && ed.edit({ courses: drop(courses, i) })}>삭제</button>
                 </div>
               );
             })}
@@ -270,11 +275,21 @@ export function AdminExam() {
   const sheet = draft?.sheets[tab] ?? draft?.sheets[0];
   const index = draft?.sheets.indexOf(sheet);
   const editSheet = (patch) => ed.edit({ sheets: put(draft.sheets, index, patch) });
-  const editCell = (i, patch) => editSheet({ cells: put(sheet.cells, i, patch) });
-  const [column, setColumn] = useState(-1);
-  const visible = (c) => column < 0 || (c.c0 <= column && column <= c.c1);
-  // 반·전공·계열마다 주가 다를 수 있어, 골라 놓은 칸만 통째로 옮긴다(여러 열에 걸친 칸은 함께 움직인다).
-  const shift = (days) => editSheet({ cells: sheet.cells.map((c) => (visible(c) ? { ...c, date: addDays(cellDate(c, draft.weekOf), days) } : c)) });
+  const [column, setColumn] = useState(0);
+  const [together, setTogether] = useState(false);   // 켜면 같은 칸을 쓰는 다른 과도 함께 바뀐다
+  const visible = (c) => c.c0 <= column && column <= c.c1;
+  const editCell = (i, patch) => editSheet({ cells: together ? put(sheet.cells, i, patch) : editColumn(sheet.cells, i, column, patch) });
+  const removeCell = (i) => editSheet({ cells: together ? drop(sheet.cells, i) : editColumn(sheet.cells, i, column, null) });
+  // 반·전공마다 주가 다를 수 있어, 고른 과의 시험을 통째로 옮긴다.
+  const shift = (days) => {
+    let cells = sheet.cells;
+    sheet.cells.forEach((c, i) => {
+      if (!visible(c)) return;
+      const patch = { date: addDays(cellDate(c, draft.weekOf), days) };
+      cells = together ? put(cells, i, patch) : editColumn(cells, i, column, patch);
+    });
+    editSheet({ cells });
+  };
 
   async function upload(file) {
     if (!file) return;
@@ -343,21 +358,21 @@ export function AdminExam() {
             <summary>칸 내용·날짜 직접 고치기</summary>
             <div className="edit-row">
               {draft.sheets.map((s, i) => (
-                <button key={s.grade} type="button" className={`btn-sm ${s === sheet ? 'btn btn-primary' : 'btn-ghost'}`} onClick={() => { setTab(i); setColumn(-1); }}>{s.grade}학년</button>
+                <button key={s.grade} type="button" className={`btn-sm ${s === sheet ? 'btn btn-primary' : 'btn-ghost'}`} onClick={() => { setTab(i); setColumn(0); }}>{s.grade}학년</button>
               ))}
             </div>
             <div className="edit-row">
-              {sheet.columns.map((c, i) => (
-                <input key={i} type="text" className="narrow" aria-label={`${i + 1}번째 열 이름`} value={c}
-                  onChange={(e) => editSheet({ columns: sheet.columns.map((x, j) => (j === i ? e.target.value : x)) })} />
+              {sheet.columns.map((name, j) => (
+                <button key={j} type="button" className={`btn-sm ${j === column ? 'btn btn-primary' : 'btn-ghost'}`} onClick={() => setColumn(j)}>{name}</button>
               ))}
             </div>
             <div className="edit-row">
-              <select aria-label="열 고르기" value={column} onChange={(e) => setColumn(Number(e.target.value))}>
-                <option value={-1}>모든 반/전공</option>
-                {sheet.columns.map((name, j) => <option key={j} value={j}>{name}</option>)}
-              </select>
-              <button type="button" className="btn-ghost btn-sm" disabled={!draft.weekOf} onClick={() => shift(7)}>보이는 칸 1주 뒤로</button>
+              <input type="text" className="grow" aria-label="반/전공 이름" value={sheet.columns[column] ?? ''}
+                onChange={(e) => editSheet({ columns: sheet.columns.map((x, j) => (j === column ? e.target.value : x)) })} />
+              <label><input type="checkbox" checked={together} onChange={(e) => setTogether(e.target.checked)} /> 같이 보는 과도 함께 바꾸기</label>
+            </div>
+            <div className="edit-row">
+              <button type="button" className="btn-ghost btn-sm" disabled={!draft.weekOf} onClick={() => shift(7)}>이 과 시험 1주 뒤로</button>
               <button type="button" className="btn-ghost btn-sm" disabled={!draft.weekOf} onClick={() => shift(-7)}>1주 앞으로</button>
             </div>
             {sheet.cells.map((c, i) => visible(c) && (
@@ -369,16 +384,12 @@ export function AdminExam() {
                 </select>
                 <input type="number" className="narrow" aria-label="시작 교시" value={c.from} onChange={(e) => editCell(i, { from: Number(e.target.value) })} />
                 <input type="number" className="narrow" aria-label="끝 교시" value={c.to} onChange={(e) => editCell(i, { to: Number(e.target.value) })} />
-                {['c0', 'c1'].map((k) => (
-                  <select key={k} aria-label={k === 'c0' ? '시작 열' : '끝 열'} value={c[k]} onChange={(e) => editCell(i, { [k]: Number(e.target.value) })}>
-                    {sheet.columns.map((name, j) => <option key={j} value={j}>{name}</option>)}
-                  </select>
-                ))}
-                <button type="button" className="link-btn" onClick={() => editSheet({ cells: drop(sheet.cells, i) })}>삭제</button>
+                <button type="button" className="link-btn" onClick={() => removeCell(i)}>삭제</button>
                 <textarea className="grow" aria-label="과목(교수-강의실)" value={c.text} onChange={(e) => editCell(i, { text: e.target.value })} />
+                {c.c1 > c.c0 && <small className="shared">{sheet.columns.slice(c.c0, c.c1 + 1).join(', ')} 공통</small>}
               </div>
             ))}
-            <button type="button" className="btn-ghost btn-sm" onClick={() => editSheet({ cells: [...sheet.cells, { day: 1, from: 1, to: 2, c0: 0, c1: 0, text: '새 시험' }] })}>칸 추가</button>
+            <button type="button" className="btn-ghost btn-sm" onClick={() => editSheet({ cells: [...sheet.cells, { day: 1, from: 1, to: 2, c0: column, c1: column, text: '새 시험' }] })}>칸 추가</button>
           </details>
       )}
       </div>

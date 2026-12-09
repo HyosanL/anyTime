@@ -2,9 +2,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
-import { coursesFor, gradeOf, statusOf, summarize, matchGrades } from './curriculum.js';
+import { coursesFor, gradeOf, statusOf, summarize, matchGrades, nameOf, oldNameOf } from './curriculum.js';
 import { seedCurricula } from './curriculumSeed.js';
-import { unzip, parseWorkbook, splitItems, myExams, cellDate, rangeOf, normName } from './exam.js';
+import { unzip, parseWorkbook, splitItems, myExams, cellDate, rangeOf, normName, editColumn } from './exam.js';
 
 const [c76, c77, c78] = seedCurricula();
 const sum = (list) => list.reduce((n, c) => n + c.credit, 0);
@@ -111,4 +111,25 @@ test('성적 연동: 등급 있으면 이수, F 는 미이수, 같은 이름은 
   ]);
   assert.deepEqual(got.done, { p2: true, law: true, el: true, f: false });
   assert.deepEqual(got.unmatched, ['없는과목']);
+});
+
+test('교수 없는 칸은 내 과(열)의 것만', () => {
+  const cell = (day, c0, c1, text) => ({ day, from: 5, to: 6, c0, c1, text });
+  const sheet = { columns: ['국제관계', '컴퓨터과학'], cells: [cell(1, 1, 1, '영어회화'), cell(3, 0, 0, '영어회화'), cell(2, 1, 1, '운영체제(백인규-305)')] };
+  const got = myExams(sheet, [{ courseName: '영어회화Ⅳ' }, { courseName: '운영체제' }]);
+  assert.deepEqual(got[0].times.map((t) => t.dayOfWeek), [1]);
+});
+
+test('과별 편집: 공통 칸은 쪼개서 그 과만 바꾼다', () => {
+  const cells = [{ c0: 0, c1: 3, text: 'a' }, { c0: 0, c1: 0, text: 'z' }];
+  const span = (list) => list.map((c) => `${c.c0}-${c.c1}${c.text}`);
+  assert.deepEqual(span(editColumn(cells, 0, 2, { text: 'b' })), ['2-2b', '0-0z', '0-1a', '3-3a']);
+  assert.deepEqual(span(editColumn(cells, 0, 0, null)), ['0-0z', '1-3a']);
+});
+
+test('화면 이름: 현재 수업명이 주, 띄어쓰기만 다르면 기존 이름을 안 보인다', () => {
+  const law = { name: '항공우주법', aka: ['헌법과민주시민'] };
+  assert.deepEqual([nameOf(law), oldNameOf(law)], ['헌법과민주시민', '항공우주법']);
+  assert.equal(oldNameOf({ name: '창의공학 설계·실습(mUA)', aka: ['창의공학설계실습(mUA)'] }), '');
+  assert.deepEqual([nameOf({ name: '알고리즘' }), oldNameOf({ name: '알고리즘' })], ['알고리즘', '']);
 });

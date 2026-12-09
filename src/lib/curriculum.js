@@ -11,6 +11,11 @@ export const TRACKS = { hum: '문과', sci: '이과' };
 // 교양선택 칸의 후보는 기수의 electives 한 곳에서 관리한다.
 export const optionsOf = (cur, c) => (c.options?.length ? c.options : c.name.startsWith('교양선택') ? cur.electives ?? [] : []);
 
+// 저장 형태: name = 교육안내서의 이름, aka[0] = 이름이 바뀐 경우의 현재 수업명. 화면은 현재 이름이 주다.
+export const nameOf = (c) => c.aka?.[0] || c.name;
+// 띄어쓰기·'·'만 다른 건 바뀐 이름으로 치지 않는다.
+export const oldNameOf = (c) => (normName(nameOf(c)) === normName(c.name) ? '' : c.name);
+
 export const gradeOf = (cohort, year) => year - (Number(cohort) + 1948) + 1;
 
 export function coursesFor(cur, majorId, firstTrack) {

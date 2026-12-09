@@ -153,7 +153,7 @@ function sameCourse(item, name) {
 // 내 분반(mine: [{id, courseName, professorName}]) → 시험 목록(TimetableGrid 에 그대로 넣는 모양)
 //   aliases: { 정규화이름: [다른 이름] } — 과목명이 바뀐 경우(관리 페이지에서 지정)
 export function myExams(sheet, mine, aliases = {}, weekOf = '') {
-  const out = [];
+  const found = [];
   for (const s of mine) {
     const names = [s.courseName, ...(aliases[normName(s.courseName)] ?? [])];
     const hits = [];
@@ -162,15 +162,34 @@ export function myExams(sheet, mine, aliases = {}, weekOf = '') {
         if (!names.some((n) => sameCourse(item, n))) continue;
         const groups = item.detail.split('/').map((x) => x.trim());
         const own = s.professorName && groups.find((g) => g.includes(s.professorName));
-        hits.push({ own: !!own, time: { date: cellDate(cell, weekOf), dayOfWeek: cell.day, startPeriod: cell.from, endPeriod: cell.to, room: own || groups.length === 1 ? (own || item.detail).slice((own || item.detail).lastIndexOf('-') + 1) : item.detail } });
+        const room = own || groups.length === 1 ? (own || item.detail).slice((own || item.detail).lastIndexOf('-') + 1) : item.detail;
+        hits.push({ own: !!own, c0: cell.c0, c1: cell.c1, time: { date: cellDate(cell, weekOf), dayOfWeek: cell.day, startPeriod: cell.from, endPeriod: cell.to, room } });
       }
     }
     // 같은 과목이 여러 칸이면 내 교수 이름이 있는 칸만 남긴다.
-    const best = hits.some((h) => h.own) ? hits.filter((h) => h.own) : hits;
-    const times = [...new Map(best.map((h) => [`${h.time.date}-${h.time.dayOfWeek}-${h.time.startPeriod}`, h.time])).values()];
-    if (times.length) out.push({ ...s, times });
+    if (hits.length) found.push({ s, hits: hits.some((h) => h.own) ? hits.filter((h) => h.own) : hits });
   }
-  return out;
+  // 내 반/전공 = 내 과목이 가장 많이 걸리는 열. 교수 없는 칸('영어회화')은 그 열의 것만 내 시험이다.
+  const covers = (h, col) => h.c0 <= col && col <= h.c1;
+  const score = (sheet.columns ?? []).map((_, col) => found.filter((f) => f.hits.some((h) => covers(h, col))).length);
+  const top = Math.max(0, ...score);
+  const myCols = score.flatMap((n, col) => (n === top ? [col] : []));
+  return found.map(({ s, hits }) => {
+    const near = hits.filter((h) => myCols.some((col) => covers(h, col)));
+    const times = (near.length ? near : hits).map((h) => [`${h.time.date}-${h.time.dayOfWeek}-${h.time.startPeriod}`, h.time]);
+    return { ...s, times: [...new Map(times).values()] };
+  });
+}
+
+// 한 과(열)의 칸만 고친다. 여러 과가 같이 쓰는 칸은 쪼개서 이 과 몫만 바꾸거나(patch) 뺀다(patch=null).
+// 이 과 몫은 원래 자리에 남긴다(입력 중 포커스 유지), 나머지 조각은 뒤에 붙인다.
+export function editColumn(cells, i, col, patch) {
+  const cell = cells[i];
+  const rest = [];
+  if (cell.c0 < col) rest.push({ ...cell, c1: col - 1 });
+  if (cell.c1 > col) rest.push({ ...cell, c0: col + 1 });
+  const own = patch ? [{ ...cell, ...patch, c0: col, c1: col }] : [];
+  return [...cells.slice(0, i), ...own, ...cells.slice(i + 1), ...rest];
 }
 
 // 반/전공 한 열의 시험 칸
