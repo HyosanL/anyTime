@@ -163,7 +163,8 @@ export function myExams(sheet, mine, aliases = {}, weekOf = '') {
         const groups = item.detail.split('/').map((x) => x.trim());
         const own = s.professorName && groups.find((g) => g.includes(s.professorName));
         const room = own || groups.length === 1 ? (own || item.detail).slice((own || item.detail).lastIndexOf('-') + 1) : item.detail;
-        hits.push({ own: !!own, c0: cell.c0, c1: cell.c1, time: { date: cellDate(cell, weekOf), dayOfWeek: cell.day, startPeriod: cell.from, endPeriod: cell.to, room } });
+        // items·mine 은 칸을 눌렀을 때 전체 강의실을 보여 주는 데 쓴다.
+        hits.push({ own: !!own, c0: cell.c0, c1: cell.c1, time: { date: cellDate(cell, weekOf), dayOfWeek: cell.day, startPeriod: cell.from, endPeriod: cell.to, room, items: [item], mine: own || '' } });
       }
     }
     // 같은 과목이 여러 칸이면 내 교수 이름이 있는 칸만 남긴다.

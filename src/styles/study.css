@@ -51,6 +51,13 @@
 .course-extra { display: none; flex-basis: 100%; gap: 0.35rem; }
 .edit-row:has(> details[open]) > .course-extra { display: flex; }
 
+.tt-cell-select { border: 0; background: none; font: inherit; width: 100%; cursor: pointer; }
+.exam-detail { max-height: 80dvh; overflow-y: auto; word-break: keep-all; }
+.exam-detail h3 { margin: 0.7rem 0 0.3rem; }
+.exam-detail ul { list-style: none; margin: 0; padding: 0; }
+.exam-detail li { padding: 0.3rem 0; border-top: 1px solid var(--border); font-size: 0.92rem; }
+.exam-detail li.is-mine { font-weight: 800; color: var(--primary); }
+
 /* PC: 관리 화면은 앱 폭을 넓히고, 목록·저장은 왼쪽에 붙여 두고 편집을 오른쪽에. */
 @media (min-width: 900px) {
   .app:has(.page.admin) { max-width: 1120px; }

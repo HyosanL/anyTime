@@ -1,6 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import TimetableGrid from './TimetableGrid';
 import { detectConflicts } from '../lib/conflict';
+import { lockScroll, unlockScroll } from '../lib/scrollLock';
 import { addDays, cellDate, columnExams, mondayOf, myExams, normName, splitItems, todayStr } from '../lib/exam';
 import '../styles/study.css';
 
@@ -11,19 +12,19 @@ const md = (d) => `${Number(d.slice(5, 7))}/${Number(d.slice(8))}`;
 // 다른 반·전공은 원할 때만 펼친다.
 export default function ExamView({ doc, grade, mine, periods, aliases }) {
   const [pick, setPick] = useState(null);   // null=내 시험, ''=고르는 중, '학년:열'
+  const [open, setOpen] = useState(null);   // 누른 시험 칸
+  const close = useCallback(() => setOpen(null), []);
   const sheet = doc.sheets.find((s) => s.grade === grade) ?? doc.sheets[0];
   const exams = useMemo(() => myExams(sheet, mine, aliases, doc.weekOf), [sheet, mine, aliases, doc.weekOf]);
   const missing = mine.filter((s) => !exams.some((e) => e.id === s.id)).map((s) => s.courseName);
 
   // 격자에 넣을 모양: [{ id, courseName, times:[{date,dayOfWeek,startPeriod,endPeriod,room}] }]
   let blocks = exams;
-  const crowded = [];   // 한 칸에 여러 과목(선택과목) — 칸에 다 못 적어 아래에 푼다.
   if (pick) {
     const [g, col] = pick.split(':').map(Number);
     blocks = columnExams(doc.sheets.find((s) => s.grade === g), col).map((c, i) => {
       const items = splitItems(c.text);
-      const time = { date: cellDate(c, doc.weekOf), dayOfWeek: c.day, startPeriod: c.from, endPeriod: c.to, room: items.length === 1 ? items[0].detail : '' };
-      if (items.length > 1) crowded.push({ ...time, items });
+      const time = { date: cellDate(c, doc.weekOf), dayOfWeek: c.day, startPeriod: c.from, endPeriod: c.to, room: items.length === 1 ? items[0].detail : '', items, mine: '' };
       return { id: `col${i}`, courseCode: `col${i}`, courseName: items.length === 1 ? items[0].name : `${items[0].name} 외 ${items.length - 1}`, times: [time] };
     });
   }
@@ -52,7 +53,7 @@ export default function ExamView({ doc, grade, mine, periods, aliases }) {
 
       {weeks.map((w) => (
         <section key={w.week}>
-          <TimetableGrid mine={w.mine} periods={periods} showProfessor={false} readOnly dayHead={(d) => {
+          <TimetableGrid mine={w.mine} periods={periods} showProfessor={false} readOnly onSelect={setOpen} dayHead={(d) => {
             const date = addDays(w.week, d - 1);
             return <span className={date === today ? 'exam-today' : undefined}>{DAY[d]}<small>{md(date)}</small></span>;
           }} />
@@ -62,11 +63,7 @@ export default function ExamView({ doc, grade, mine, periods, aliases }) {
           ))}
         </section>
       ))}
-      {crowded.map((c) => (
-        <p key={`${c.date}-${c.startPeriod}`} className="exam-note">
-          {md(c.date)} {c.startPeriod}~{c.endPeriod}교시: {c.items.map((i) => (i.detail ? `${i.name}(${i.detail})` : i.name)).join(', ')}
-        </p>
-      ))}
+      {weeks.length > 0 && <p className="exam-note">칸을 누르면 전체 강의실이 나옵니다.</p>}
       {!pick && !weeks.length && <p className="muted center">내 과목과 맞는 시험이 없습니다.</p>}
       {!pick && missing.length > 0 && <p className="exam-note">시험표에 없는 과목: {missing.join(', ')}</p>}
 
@@ -74,6 +71,35 @@ export default function ExamView({ doc, grade, mine, periods, aliases }) {
         {pick === null ? '다른 반·전공 보기' : '내 시험으로 돌아가기'}
       </button>
       <p className="exam-note">시험 일정과 강의실은 바뀔 수 있으니 공지를 확인하세요. 오류에 대해 운영자는 책임지지 않습니다.</p>
+      {open && <ExamDetail time={open} onClose={close} />}
+    </div>
+  );
+}
+
+// 한 시험 칸의 전체 교수-강의실. 내 교수의 줄은 굵게.
+function ExamDetail({ time, onClose }) {
+  useEffect(() => {
+    lockScroll();
+    const onKey = (e) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => { unlockScroll(); window.removeEventListener('keydown', onKey); };
+  }, [onClose]);
+  return (
+    <div className="ios-guide-overlay" onClick={onClose}>
+      <div className="ios-guide exam-detail" role="dialog" aria-modal="true" aria-label="시험 강의실" onClick={(e) => e.stopPropagation()}>
+        <p className="muted">{md(time.date)} {DAY[time.dayOfWeek]} {time.startPeriod}~{time.endPeriod}교시</p>
+        {time.items.map((item) => (
+          <section key={`${item.name}-${item.detail}`}>
+            <h3>{item.name}</h3>
+            <ul>
+              {item.detail
+                ? item.detail.split('/').map((g) => g.trim()).map((g) => <li key={g} className={g === time.mine ? 'is-mine' : undefined}>{g}</li>)
+                : <li className="muted">강의실 표기 없음</li>}
+            </ul>
+          </section>
+        ))}
+        <button type="button" className="btn btn-primary ios-guide-close" onClick={onClose}>닫기</button>
+      </div>
     </div>
   );
 }

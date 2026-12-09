@@ -12,7 +12,7 @@ import { buildClassBlocks, layoutTimetable, pad2 } from '../lib/timetableLayout'
 // showProfessor = 칸에 교수명을 함께 적는다. 교수 상세(한 교수의 담당 시간표)에서는
 //   모든 칸이 같은 이름이라 잡음일 뿐이므로 끈다.
 // readOnly = 읽기 전용(친구 시간표 보기). 링크·삭제/숨기기 없이 그림만 보여준다.
-function TimetableGrid({ mine = [], periods = [], customClasses = [], commonBlocks = [], conflictCells = null, showProfessor = true, readOnly = false, dayHead, onDeleteCustom, onHideBlock }) {
+function TimetableGrid({ mine = [], periods = [], customClasses = [], commonBlocks = [], conflictCells = null, showProfessor = true, readOnly = false, dayHead, onSelect, onDeleteCustom, onHideBlock }) {
   // 사용자가 고른 색 테마 — 바뀌면(다른 화면·시트에서) 이벤트로 여기까지 와서 격자를 재채색한다.
   // prev(리비전)는 '직접설정' 색을 편집했을 때처럼 키는 'custom' 그대로인 채 내용만 바뀐 경우의 재계산 신호.
   const [pkey, , prev] = usePalette();
@@ -108,6 +108,11 @@ function TimetableGrid({ mine = [], periods = [], customClasses = [], commonBloc
                             <span className="tt-custom-tag">직접</span>
                           </button>
                         )
+                      ) : onSelect ? (
+                        <button type="button" className="tt-cell tt-cell-select" onClick={() => onSelect(c.time)}>
+                          <span className="tt-course">{c.title}</span>
+                          {c.meta && <span className="tt-meta">{c.meta}</span>}
+                        </button>
                       ) : readOnly ? (
                         <div className="tt-cell tt-readonly" title={[c.title, c.meta].filter(Boolean).join(' · ')}>
                           <span className="tt-course">{c.title}</span>
