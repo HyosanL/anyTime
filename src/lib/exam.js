@@ -136,10 +136,6 @@ export const normName = (s) => String(s ?? '')
   .replace(/Ⅰ/g, '1').replace(/Ⅱ/g, '2').replace(/Ⅲ/g, '3').replace(/Ⅳ/g, '4')
   .replace(/[\s·ㆍ_&:\-]|및/g, '').toLowerCase();
 
-// 체육 종목 수업은 시험표·이수과정에 '체육'으로만 적힌다. 수업 DB 에 구분 값이 없어 이름으로 안다.
-// shortcut: 목록에 없는 종목은 못 맞춘다 — 새 종목이 열리면 여기에 추가.
-export const isSport = (name) => /^(배구|축구|농구|럭비|테니스|배드민턴|탁구|수영|골프|무도|검도|유도|태권도)([1-4]|i+)?$/.test(normName(name));
-
 // 같은 과목인가. '체육'·'영어회화'처럼 교수 없는 칸은 '영어회화Ⅱ' 같은 번호 붙은 과목도 받는다.
 function sameCourse(item, name) {
   const a = normName(item.name);
@@ -163,7 +159,7 @@ export const linkKey = (cell, item) => `${cell.day}:${cell.from}:${normName(item
 export function myExams(sheet, mine, aliases = {}, weekOf = '', links = {}) {
   const found = [];
   for (const s of mine) {
-    const names = [s.courseName, ...(aliases[normName(s.courseName)] ?? []), ...(isSport(s.courseName) ? ['체육'] : [])];
+    const names = [s.courseName, ...(aliases[normName(s.courseName)] ?? [])];
     const hits = [];
     for (const cell of sheet.cells) {
       for (const item of splitItems(cell.text)) {

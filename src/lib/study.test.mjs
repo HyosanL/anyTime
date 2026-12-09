@@ -134,13 +134,6 @@ test('화면 이름: 현재 수업명이 주, 띄어쓰기만 다르면 기존 �
   assert.deepEqual([nameOf({ name: '알고리즘' }), oldNameOf({ name: '알고리즘' })], ['알고리즘', '']);
 });
 
-test('체육 종목(배구)은 시험표의 체육·이수과정의 체육(실기)에 맞춘다', () => {
-  const sheet = { columns: ['컴퓨터과학'], cells: [{ day: 3, from: 5, to: 6, c0: 0, c1: 0, text: '체육' }] };
-  assert.equal(myExams(sheet, [{ courseName: '배구' }])[0].times[0].dayOfWeek, 3);
-  const got = matchGrades({ cohort: 77 }, [{ id: 'pe', name: '체육(실기)', year: 2, term: 2 }], [{ courseName: '배구', grade: 'A0', year: 2026, term: 2 }]);
-  assert.deepEqual(got.done, { pe: true });
-});
-
 test('직접 연결: 이름이 달라도 고른 시험이 내 시험이 된다', () => {
   const sheet = { columns: ['a'], cells: [{ day: 2, from: 5, to: 6, c0: 0, c1: 0, text: '체력검정(홍길동-101)' }] };
   const mine = [{ courseName: '새종목' }];

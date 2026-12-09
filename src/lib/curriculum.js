@@ -3,7 +3,7 @@
 //                 courses:[{id,name,credit,area,year,term,majors?,track?,options?,aka?,optional?,note?}] }
 //   1학년(year 1)은 term 0 으로 묶고 계열(track)로, 2~4학년은 전공(majors)으로 대상을 정한다.
 
-import { isSport, normName } from './exam.js';
+import { normName } from './exam.js';
 
 export const DISCLAIMER = '교육안내서를 바탕으로 한 참고용 정보이며 공식 자료가 아닙니다. 교육과정은 변경될 수 있으니 반드시 교무 부서의 공지로 직접 확인하세요. 이 정보의 오류나 이용 결과에 대해 운영자는 책임지지 않습니다.';
 export const TRACKS = { hum: '문과', sci: '이과' };
@@ -77,8 +77,7 @@ export function matchGrades(cur, courses, grades) {
     const name = normName(g.courseName);
     const year = gradeOf(cur.cohort, g.year);
     const free = courses.filter((c) => !(c.id in done));
-    const want = isSport(g.courseName) ? [name, normName('체육(실기)')] : [name];
-    const named = free.filter((c) => [c.name, ...(c.aka ?? [])].some((n) => want.includes(normName(n))));
+    const named = free.filter((c) => [c.name, ...(c.aka ?? [])].some((n) => normName(n) === name));
     const pool = named.length ? named : free.filter((c) => optionsOf(cur, c).some((o) => normName(o) === name));
     const hit = pool.find((c) => c.year === year && (year === 1 || c.term === g.term)) ?? pool[0];
     if (hit) done[hit.id] = g.grade !== 'F';
