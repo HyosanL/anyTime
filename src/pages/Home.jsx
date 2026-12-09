@@ -24,7 +24,7 @@ import { fetchFeedback, unreadCount } from '../lib/feedback';
 import ExamView, { aliasMap } from '../components/ExamView';
 import { gradeOf } from '../lib/curriculum';
 import { addDays, cellDate, myExams, rangeOf, todayStr } from '../lib/exam';
-import { listCurricula, listExams, loadState } from '../lib/studyStore';
+import { listCurricula, listExams, loadState, readStudyCache } from '../lib/studyStore';
 
 // 캔버스 렌더러(lib/timetableImage)는 버튼을 누른 사람만 쓴다 → 첫 화면 번들에서 빼고 그때 받는다.
 const TimetableImageSheet = lazy(() => import('../components/TimetableImageSheet'));
@@ -133,10 +133,12 @@ export default function Home() {
   useEffect(() => {
     if (!uid) return undefined;
     let on = true;
+    const show = ({ exams, curricula, state }) => {
+      if (on) setStudy({ exams: exams.filter((e) => e.published), curricula: curricula.filter((c) => c.published), cohort: state?.cohort ?? null });
+    };
+    show(readStudyCache(uid));
     Promise.all([listExams().catch(() => []), listCurricula().catch(() => []), loadState(uid).catch(() => null)])
-      .then(([exams, curricula, state]) => {
-        if (on) setStudy({ exams: exams.filter((e) => e.published), curricula: curricula.filter((c) => c.published), cohort: state?.cohort ?? null });
-      });
+      .then(([exams, curricula, state]) => show({ exams, curricula, state }));
     return () => { on = false; };
   }, [uid]);
 

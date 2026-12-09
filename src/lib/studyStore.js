@@ -41,6 +41,12 @@ export async function loadState(uid) {
   }
 }
 
+// 홈이 서버를 기다리지 않고 바로 그리는 저장본(일반 시간표와 같은 방식).
+export function readStudyCache(uid) {
+  const read = (key) => JSON.parse(localStorage.getItem(key) || 'null');
+  return { exams: read('study:examSchedules') ?? [], curricula: read('study:curricula') ?? [], state: read(stateKey(uid)) };
+}
+
 export function saveState(uid, state) {
   localStorage.setItem(stateKey(uid), JSON.stringify(state));
   return setDoc(stateRef(uid), state);
