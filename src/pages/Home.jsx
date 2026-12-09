@@ -126,7 +126,9 @@ export default function Home() {
   }, [catalog, curKey, timetables]);
 
   // 시험시간표는 시간표 자리를 대신한다(전환 가능).
-  const [study, setStudy] = useState({ exams: [], curricula: [], cohort: null });
+  const fromCache = ({ exams, curricula, state }) => ({ exams: exams.filter((e) => e.published), curricula: curricula.filter((c) => c.published), cohort: state?.cohort ?? null });
+  // 첫 그림부터 로컬 캐시로 정한다 — 네트워크가 느리거나 없어도 시험표/수업표가 바로 맞게 뜬다.
+  const [study, setStudy] = useState(() => fromCache(uid ? readStudyCache(uid) : { exams: [], curricula: [], state: null }));
   const [view, setView] = useState(null);   // 'exam' | 'class' — 직접 고른 값
   // 시험표에서 못 찾는 과목을 직접 이은 것. shortcut: 이 기기에만 저장, 기기 간 동기화가 필요해지면 users/{uid} 로.
   const [allLinks, setAllLinks] = useState(() => JSON.parse(localStorage.getItem('exam:links') || '{}'));
@@ -134,7 +136,7 @@ export default function Home() {
     if (!uid) return undefined;
     let on = true;
     const show = ({ exams, curricula, state }) => {
-      if (on) setStudy({ exams: exams.filter((e) => e.published), curricula: curricula.filter((c) => c.published), cohort: state?.cohort ?? null });
+      if (on) setStudy(fromCache({ exams, curricula, state }));
     };
     show(readStudyCache(uid));
     Promise.all([listExams().catch(() => []), listCurricula().catch(() => []), loadState(uid).catch(() => null)])
