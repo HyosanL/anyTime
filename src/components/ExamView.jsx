@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import TimetableGrid from './TimetableGrid';
 import { detectConflicts } from '../lib/conflict';
 import { lockScroll, unlockScroll } from '../lib/scrollLock';
-import { addDays, cellDate, columnExams, mondayOf, myExams, normName, splitItems, todayStr } from '../lib/exam';
+import { addDays, cellDate, columnExams, linkKey, mondayOf, myExams, normName, splitItems, todayStr } from '../lib/exam';
 import '../styles/study.css';
 
 const DAY = ['', '월', '화', '수', '목', '금', '토', '일'];
@@ -10,12 +10,13 @@ const md = (d) => `${Number(d.slice(5, 7))}/${Number(d.slice(8))}`;
 
 // 홈 시간표 자리에 대신 뜬다. 고를 것 없이 내 시험을 수업 시간표와 같은 격자로 보여 주고,
 // 다른 반·전공은 원할 때만 펼친다.
-export default function ExamView({ doc, grade, mine, periods, aliases }) {
+export default function ExamView({ doc, grade, mine, periods, aliases, links, onLink }) {
   const [pick, setPick] = useState(null);   // null=내 시험, ''=고르는 중, '학년:열'
   const [open, setOpen] = useState(null);   // 누른 시험 칸
+  const [linking, setLinking] = useState('');   // 직접 연결 중인 과목명
   const close = useCallback(() => setOpen(null), []);
   const sheet = doc.sheets.find((s) => s.grade === grade) ?? doc.sheets[0];
-  const exams = useMemo(() => myExams(sheet, mine, aliases, doc.weekOf), [sheet, mine, aliases, doc.weekOf]);
+  const exams = useMemo(() => myExams(sheet, mine, aliases, doc.weekOf, links), [sheet, mine, aliases, doc.weekOf, links]);
   const missing = mine.filter((s) => !exams.some((e) => e.id === s.id)).map((s) => s.courseName);
 
   // 격자에 넣을 모양: [{ id, courseName, times:[{date,dayOfWeek,startPeriod,endPeriod,room}] }]
@@ -65,7 +66,28 @@ export default function ExamView({ doc, grade, mine, periods, aliases }) {
       ))}
       {weeks.length > 0 && <p className="exam-note">칸을 누르면 전체 강의실이 나옵니다.</p>}
       {!pick && !weeks.length && <p className="muted center">내 과목과 맞는 시험이 없습니다.</p>}
-      {!pick && missing.length > 0 && <p className="exam-note">시험표에 없는 과목: {missing.join(', ')}</p>}
+      {!pick && missing.length > 0 && (
+        <p className="exam-note">
+          시험표에 없는 과목:
+          {missing.map((name) => (
+            <button key={name} type="button" className="link-btn" onClick={() => setLinking(linking === name ? '' : name)}>{name} 연결</button>
+          ))}
+        </p>
+      )}
+      {!pick && missing.includes(linking) && (
+        <div className="exam-pick">
+          <select aria-label={`${linking} 시험 고르기`} value="" onChange={(e) => { onLink(linking, e.target.value); setLinking(''); }}>
+            <option value="" disabled>{linking}의 시험 고르기</option>
+            {linkOptions(sheet).map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
+          </select>
+        </div>
+      )}
+      {!pick && mine.filter((s) => links[s.courseName]).map((s) => (
+        <p key={s.id} className="exam-note">
+          직접 연결한 과목: {s.courseName}
+          <button type="button" className="link-btn" onClick={() => onLink(s.courseName, '')}>해제</button>
+        </p>
+      ))}
 
       <button type="button" className="link-btn" onClick={() => setPick(pick === null ? '' : null)}>
         {pick === null ? '다른 반·전공 보기' : '내 시험으로 돌아가기'}
@@ -74,6 +96,23 @@ export default function ExamView({ doc, grade, mine, periods, aliases }) {
       {open && <ExamDetail time={open} onClose={close} />}
     </div>
   );
+}
+
+// 직접 연결할 때 고르는 목록: 같은 요일·교시·과목은 한 줄로.
+function linkOptions(sheet) {
+  const map = new Map();
+  for (const c of [...sheet.cells].sort((a, b) => a.day - b.day || a.from - b.from)) {
+    for (const item of splitItems(c.text)) {
+      const key = linkKey(c, item);
+      const row = map.get(key) ?? { key, head: `${DAY[c.day]} ${c.from}~${c.to}교시 ${item.name}`, cols: new Set() };
+      sheet.columns.slice(c.c0, c.c1 + 1).forEach((name) => row.cols.add(name));
+      map.set(key, row);
+    }
+  }
+  return [...map.values()].map((r) => ({
+    key: r.key,
+    label: r.cols.size === sheet.columns.length ? r.head : `${r.head} (${[...r.cols].join('·')})`,
+  }));
 }
 
 // 한 시험 칸의 전체 교수-강의실. 내 교수의 줄은 굵게.

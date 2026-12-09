@@ -128,6 +128,8 @@ export default function Home() {
   // 시험시간표는 시간표 자리를 대신한다(전환 가능).
   const [study, setStudy] = useState({ exams: [], curricula: [], cohort: null });
   const [view, setView] = useState(null);   // 'exam' | 'class' — 직접 고른 값
+  // 시험표에서 못 찾는 과목을 직접 이은 것. shortcut: 이 기기에만 저장, 기기 간 동기화가 필요해지면 users/{uid} 로.
+  const [allLinks, setAllLinks] = useState(() => JSON.parse(localStorage.getItem('exam:links') || '{}'));
   useEffect(() => {
     if (!uid) return undefined;
     let on = true;
@@ -154,14 +156,23 @@ export default function Home() {
     const grade = (study.cohort ? gradeOf(study.cohort, doc.year) : guess);
     const sheet = doc.sheets.find((s) => s.grade === grade) ?? doc.sheets[0];
     // 내 시험기간 = 내 첫 시험 ~ 마지막 시험(못 맞추면 그 학년 전체)
-    const own = myExams(sheet, mine, aliases, doc.weekOf).flatMap((x) => x.times.map((t) => t.date));
+    const key = `${doc.year}-${doc.term}-${doc.kind}`;
+    const links = allLinks[key] ?? {};
+    const own = myExams(sheet, mine, aliases, doc.weekOf, links).flatMap((x) => x.times.map((t) => t.date));
     const range = rangeOf(own.length ? own : sheet.cells.map((c) => cellDate(c, doc.weekOf)));
     const today = todayStr();
     // 임시로 3주 전부터(평소 기준은 2주) 미리 볼 수 있고, 마지막 시험이 지나면 사라진다.
     if (!range || today > range.end || today < addDays(range.start, -21)) return null;
-    return { doc, grade: sheet.grade, key: `exam:view:${doc.year}-${doc.term}-${doc.kind}`, during: today >= range.start, range };
-  }, [study, selected, mine, aliases]);
+    return { doc, grade: sheet.grade, key: `exam:view:${key}`, linkId: key, links, during: today >= range.start, range };
+  }, [study, selected, mine, aliases, allLinks]);
   const examView = exam && (view ?? localStorage.getItem(exam.key) ?? (exam.during ? 'exam' : 'class')) === 'exam';
+  const linkExam = (name, value) => {
+    const links = { ...exam.links, [name]: value };
+    if (!value) delete links[name];
+    const next = { ...allLinks, [exam.linkId]: links };
+    localStorage.setItem('exam:links', JSON.stringify(next));
+    setAllLinks(next);
+  };
   const toggleExam = () => {
     const next = examView ? 'class' : 'exam';
     localStorage.setItem(exam.key, next);
@@ -547,7 +558,7 @@ export default function Home() {
             {loading ? (
               <p className="muted center">불러오는 중…</p>
             ) : examView ? (
-              <ExamView doc={exam.doc} key={exam.key} grade={exam.grade} mine={mine} periods={periods} aliases={aliases} />
+              <ExamView doc={exam.doc} key={exam.key} grade={exam.grade} mine={mine} periods={periods} aliases={aliases} links={exam.links} onLink={linkExam} />
             ) : (
               <TimetableGrid
                 mine={mine}
