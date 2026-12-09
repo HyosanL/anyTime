@@ -10,7 +10,7 @@ export const TRACKS = { hum: '문과', sci: '이과' };
 
 // 교양선택 칸의 후보는 기수의 electives 한 곳에서 관리한다.
 export const electivesOf = (cur) => (cur.electiveAreas?.length ? cur.electiveAreas.flatMap((a) => a.courses) : cur.electives ?? []);
-export const optionsOf = (cur, c) => (c.options?.length ? c.options : c.name.startsWith('교양선택') ? electivesOf(cur) : []);
+export const optionsOf = (cur, c) => (c.options?.length ? c.options : isElectiveSlot(c) ? electivesOf(cur) : []);
 
 // 성적의 과목명이 후보 이름과 같은가. '제2외국어1(독)'은 '제2외국어Ⅰ'·'제2외국어'에, '인문학과삶(철학)'은 '인문학과 삶'에 든다.
 export function isOption(courseName, option) {
@@ -19,9 +19,11 @@ export function isOption(courseName, option) {
   return [name, bare, bare.replace(/[1-4]$/, '')].includes(normName(option));
 }
 
-// 교양선택 영역별 이수 현황(성적 기록 기준, F 제외). 교양선택은 과목당 3학점.
-export function electiveStatus(cur, track, grades) {
-  const passed = [...new Set(grades.filter((g) => g.grade && g.grade !== 'F').map((g) => g.courseName))];
+export const isElectiveSlot = (c) => c.name.startsWith('교양선택');
+
+// 교양선택 영역별 이수 현황(성적 기록 F 제외 + 직접 고른 과목). 교양선택은 과목당 3학점.
+export function electiveStatus(cur, track, grades, picked = []) {
+  const passed = [...new Set([...grades.filter((g) => g.grade && g.grade !== 'F').map((g) => g.courseName), ...picked])];
   const areas = (cur.electiveAreas ?? []).map((a) => ({ ...a, taken: passed.filter((n) => a.courses.some((o) => isOption(n, o))) }));
   return { areas, credits: areas.reduce((n, a) => n + a.taken.length * 3, 0), need: cur.electiveNeed?.[track] ?? 0 };
 }
@@ -83,9 +85,10 @@ export function groupBySemester(courses) {
 
 // 학점계산기의 성적 기록(gradeEntries)을 이수과정 과목에 맞춘다.
 // 등급이 있는 행만 본다. 기록 하나는 과목 하나에만 쓴다(체육처럼 학기마다 같은 이름이 있다).
-//   반환: { done: { 과목id: 이수여부(F 는 false) }, unmatched: [과목명] }
+//   반환: { done: { 과목id: 이수여부(F 는 false) }, names: { 과목id: 성적의 과목명 }, unmatched: [과목명] }
 export function matchGrades(cur, courses, grades) {
   const done = {};
+  const names = {};
   const unmatched = [];
   const graded = grades.filter((g) => g.grade).sort((a, b) => (a.grade === 'F') - (b.grade === 'F'));
   for (const g of graded) {
@@ -95,8 +98,8 @@ export function matchGrades(cur, courses, grades) {
     const named = free.filter((c) => [c.name, ...(c.aka ?? [])].some((n) => normName(n) === name));
     const pool = named.length ? named : free.filter((c) => optionsOf(cur, c).some((o) => isOption(g.courseName, o)));
     const hit = pool.find((c) => c.year === year && (year === 1 || c.term === g.term)) ?? pool[0];
-    if (hit) done[hit.id] = g.grade !== 'F';
+    if (hit) { done[hit.id] = g.grade !== 'F'; names[hit.id] = g.courseName; }
     else if (g.grade !== 'F') unmatched.push(g.courseName);   // 재수강으로 이미 이수한 F 는 알릴 필요 없다
   }
-  return { done, unmatched };
+  return { done, names, unmatched };
 }

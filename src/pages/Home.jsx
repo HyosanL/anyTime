@@ -59,7 +59,7 @@ function CustomClassForm({ onAdd }) {
 
   return (
     <form className="tt-add-form" onSubmit={submit}>
-      <input className="tt-add-title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="강의명 (예: 자율학습)" />
+      <input className="tt-add-title" maxLength={60} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="강의명 (예: 자율학습)" />
       <div className="tt-add-row">
         <select value={day} onChange={(e) => setDay(e.target.value)}>
           {DAYS.map(([v, l]) => <option key={v} value={v}>{l}요일</option>)}
@@ -68,7 +68,7 @@ function CustomClassForm({ onAdd }) {
         <span className="tt-add-tilde">~</span>
         <input type="time" value={end} onChange={(e) => setEnd(e.target.value)} />
       </div>
-      <input value={room} onChange={(e) => setRoom(e.target.value)} placeholder="강의실 (선택)" />
+      <input maxLength={60} value={room} onChange={(e) => setRoom(e.target.value)} placeholder="강의실 (선택)" />
       {err && <p className="error-msg">{err}</p>}
       <button className="btn-add btn-block btn-sm" type="submit" disabled={busy}>{busy ? '추가 중…' : '시간표에 추가'}</button>
     </form>
@@ -150,22 +150,24 @@ export default function Home() {
 
   const aliases = useMemo(() => aliasMap(study.curricula), [study.curricula]);
   const exam = useMemo(() => {
-    const doc = study.exams.find((e) => e.year === selected?.year && e.term === selected?.term);
-    if (!doc) return null;
-    // 내 학년: 이수과정에 넣은 기수 → 내 과목이 가장 많이 맞는 시트. 다른 학년 구경은 ExamView 안에서만.
-    const count = (s) => myExams(s, mine, aliases).length;
-    const guess = [...doc.sheets].sort((a, b) => count(b) - count(a))[0]?.grade;
-    const grade = (study.cohort ? gradeOf(study.cohort, doc.year) : guess);
-    const sheet = doc.sheets.find((s) => s.grade === grade) ?? doc.sheets[0];
-    // 내 시험기간 = 내 첫 시험 ~ 마지막 시험(못 맞추면 그 학년 전체)
-    const key = `${doc.year}-${doc.term}-${doc.kind}`;
-    const links = allLinks[key] ?? {};
-    const own = myExams(sheet, mine, aliases, doc.weekOf, links).flatMap((x) => x.times.map((t) => t.date));
-    const range = rangeOf(own.length ? own : sheet.cells.map((c) => cellDate(c, doc.weekOf)));
-    const today = todayStr();
-    // 임시로 3주 전부터(평소 기준은 2주) 미리 볼 수 있고, 마지막 시험이 지나면 사라진다.
-    if (!range || today > range.end || today < addDays(range.start, -21)) return null;
-    return { doc, grade: sheet.grade, key: `exam:view:${key}`, linkId: key, links, during: today >= range.start, range };
+    // 같은 학기에 중간·기말이 함께 있을 수 있다 — 지금 보여 줄 기간인 것을 고른다.
+    for (const doc of study.exams.filter((e) => e.year === selected?.year && e.term === selected?.term)) {
+      // 내 학년: 이수과정에 넣은 기수 → 내 과목이 가장 많이 맞는 시트. 다른 학년 구경은 ExamView 안에서만.
+      const count = (s) => myExams(s, mine, aliases).length;
+      const guess = [...doc.sheets].sort((a, b) => count(b) - count(a))[0]?.grade;
+      const grade = (study.cohort ? gradeOf(study.cohort, doc.year) : guess);
+      const sheet = doc.sheets.find((s) => s.grade === grade) ?? doc.sheets[0];
+      // 내 시험기간 = 내 첫 시험 ~ 마지막 시험(못 맞추면 그 학년 전체)
+      const key = `${doc.year}-${doc.term}-${doc.kind}`;
+      const links = allLinks[key] ?? {};
+      const own = myExams(sheet, mine, aliases, doc.weekOf, links).flatMap((x) => x.times.map((t) => t.date));
+      const range = rangeOf(own.length ? own : sheet.cells.map((c) => cellDate(c, doc.weekOf)));
+      const today = todayStr();
+      // 임시로 3주 전부터(평소 기준은 2주) 미리 볼 수 있고, 마지막 시험이 지나면 사라진다.
+      if (!range || today > range.end || today < addDays(range.start, -21)) continue;
+      return { doc, grade: sheet.grade, key: `exam:view:${key}`, linkId: key, links, during: today >= range.start, range };
+    }
+    return null;
   }, [study, selected, mine, aliases, allLinks]);
   const examView = exam && (view ?? localStorage.getItem(exam.key) ?? (exam.during ? 'exam' : 'class')) === 'exam';
   const linkExam = (name, value) => {

@@ -22,6 +22,8 @@
 .exam .tt-course { -webkit-line-clamp: 4; }
 .exam .tt-meta { white-space: normal; overflow-wrap: anywhere; }
 .exam > .exam-note, .exam > .link-btn { margin-left: 0.9rem; margin-right: 0.9rem; }
+.exam > .link-btn { padding-left: 0; }
+.study > .exam-note { margin: 0.6rem var(--pad); }
 
 .study-setup h3 { font-size: 0.95rem; margin: 0 0 0.6rem; }
 .study-setup h3 ~ h3 { margin-top: 1.2rem; }
@@ -58,10 +60,8 @@
 .exam-detail li { padding: 0.3rem 0; border-top: 1px solid var(--border); font-size: 0.92rem; }
 .exam-detail li.is-mine { font-weight: 800; color: var(--primary); }
 
-.study-list.is-flush { padding: 0; margin: 0.4rem 0; }
-.study-area { display: flex; justify-content: space-between; gap: 0.8rem; font-size: 0.88rem; }
-.study-area span { text-align: right; }
-.study-area .is-done { color: var(--primary); }
+.study-pick { width: 100%; margin-top: 0.3rem; }
+.study-list .study-elective { font-size: 0.86rem; }
 
 /* PC: 관리 화면은 앱 폭을 넓히고, 목록·저장은 왼쪽에 붙여 두고 편집을 오른쪽에. */
 @media (min-width: 900px) {

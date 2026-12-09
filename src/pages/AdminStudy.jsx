@@ -6,7 +6,6 @@ import { useAuthContext } from '../contexts/AuthContext';
 import { callAdmin } from '../lib/admin';
 import { getCatalog } from '../lib/cache';
 import { TRACKS } from '../lib/curriculum';
-import { seedCurricula } from '../lib/curriculumSeed';
 import { addDays, cellDate, editColumn, normName, parseWorkbook, todayStr, unzip } from '../lib/exam';
 import { listCurricula, listExams } from '../lib/studyStore';
 import '../styles/study.css';
@@ -64,7 +63,13 @@ function SaveBar({ ed, action, field, onDelete }) {
   const { draft } = ed;
   const save = async (published) => {
     const next = { ...draft, published };
-    if (await ed.send(action, { [field]: next }, published ? '게시했습니다.' : '저장했습니다(사용자에게는 안 보임).')) ed.setDraft(next);
+    if (!await ed.send(action, { [field]: next }, published ? '게시했습니다.' : '저장했습니다(사용자에게는 안 보임).')) return;
+    // 시험시간표의 학기·종류를 바꿔 저장하면 새 문서가 된다 — 옛 문서는 지운다.
+    const { from } = draft;
+    if (from && (from.year !== next.year || from.term !== next.term || from.kind !== next.kind)) {
+      await ed.send('delete_exam', from, '옮겨 저장했습니다.');
+    }
+    ed.setDraft(from ? { ...next, from: { year: next.year, term: next.term, kind: next.kind } } : next);
   };
   return (
     <section className="card card-pad"><div className="edit-row">
@@ -116,23 +121,6 @@ export function AdminCurriculum() {
   useEffect(() => { getCatalog().then((c) => setNames([...new Set((c.courses ?? []).map((x) => x.name))])).catch(() => {}); }, []);
   const known = new Set(names.map(normName));
 
-  async function importSeed() {
-    const have = new Set(list.map((c) => c.cohort));
-    const add = seedCurricula().filter((c) => !have.has(c.cohort));
-    if (!add.length) { ed.setMsg('76~78기가 이미 있습니다.'); return; }
-    for (const curriculum of add) if (!(await ed.send('set_curriculum', { curriculum }, `${curriculum.cohort}기를 게시 전 상태로 넣었습니다.`))) return;
-  }
-
-  // 이미 게시한 기수에 교양 영역만 덧붙인다(다른 수정 내용은 그대로).
-  const noAreas = list.filter((c) => !c.electiveAreas && seedCurricula().some((s) => s.cohort === c.cohort));
-  async function addAreas() {
-    for (const c of noAreas) {
-      const { electiveAreas, electiveNeed } = seedCurricula().find((s) => s.cohort === c.cohort);
-      if (!(await ed.send('set_curriculum', { curriculum: { ...c, electiveAreas, electiveNeed } }, `${c.cohort}기에 교양 영역을 넣었습니다.`))) return;
-    }
-    ed.setDraft(null);
-  }
-
   function copyFrom(src) {
     const cohort = Number(prompt('새 기수 번호', String(Math.max(...list.map((c) => c.cohort)) + 1)));
     if (!cohort) return;
@@ -156,15 +144,7 @@ export function AdminCurriculum() {
               {c.cohort}기{c.published ? '' : ' (게시 전)'}
             </button>
           ))}
-          {[76, 77, 78].some((n) => !list.some((c) => c.cohort === n)) && (
-            <button type="button" className="btn-ghost btn-sm" onClick={importSeed}>76~78기 초기 데이터 넣기</button>
-          )}
         </div>
-        {noAreas.length > 0 && (
-          <button type="button" className="btn btn-primary btn-sm" disabled={ed.dirty} onClick={addAreas}>
-            {noAreas.map((c) => `${c.cohort}기`).join('·')}에 교양 영역 넣기
-          </button>
-        )}
         <details>
         <summary>새 기수 추가</summary>
         {draft && <button type="button" className="link-btn" onClick={() => copyFrom(draft)}>{draft.cohort}기를 복사해 만들기</button>}
@@ -345,7 +325,7 @@ export function AdminExam() {
       <section className="card card-pad">
         <div className="edit-row">
           {list.map((e) => (
-            <button key={examTitle(e)} type="button" className="btn-ghost btn-sm" onClick={() => { setTab(0); ed.open(e); }}>
+            <button key={examTitle(e)} type="button" className="btn-ghost btn-sm" onClick={() => { setTab(0); ed.open({ ...e, from: { year: e.year, term: e.term, kind: e.kind } }); }}>
               {examTitle(e)}{e.published ? '' : ' (게시 전)'}
             </button>
           ))}

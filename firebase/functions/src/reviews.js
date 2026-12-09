@@ -25,14 +25,13 @@ export const createReview = onCall(callable(), async (request) => {
   const uid = await requireActive(request);
   await assertUnderLimit(uid, 'createReview');
   const {
-    courseCode, professorCode, year, term, sectionNo,
+    courseCode, year, term, sectionNo,
     overall, workload, progress, difficulty, classTime,
     profComment, courseComment, fail, teamplay, presentation,
     postPassword,
   } = request.data ?? {};
 
   if (typeof courseCode !== 'string' || !courseCode || courseCode.length > 40) invalid('courseCode가 필요합니다.');
-  if (professorCode != null && (typeof professorCode !== 'string' || professorCode.length > 40)) invalid('교수 정보가 올바르지 않습니다.');
   for (const v of [fail, teamplay, presentation]) {
     if (v != null && typeof v !== 'boolean') invalid('잘못된 요청입니다.');
   }
@@ -58,13 +57,17 @@ export const createReview = onCall(callable(), async (request) => {
   const heldDays = await timetableHeldDays(db, uid, courseCode, year, term, sectionNo);
   if (heldDays < minDays) invalid(`이 강의를 확정시간표에 ${minDays}일 이상 보유한 생도만 강의평을 작성할 수 있습니다.`);
 
+  // 교수는 보낸 값이 아니라 분반에서 읽는다 — 안 듣는 교수의 평점을 건드릴 수 없게.
+  const sectionSnap = await db.collection('sections').doc(`${courseCode}_${year}_${term}_${sectionNo}`).get();
+  const professorCode = sectionSnap.get('professorCode') || null;
+
   const passwordHash = postPassword ? await hashPassword(postPassword) : null;
 
   const reviewRef = db.collection('reviews').doc();
   const batch = db.batch();
   batch.set(reviewRef, {
     courseCode,
-    professorCode: professorCode || null,
+    professorCode,
     overall,
     workload: workload ?? null,
     progress: progress ?? null,

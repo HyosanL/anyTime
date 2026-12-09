@@ -25,6 +25,10 @@ jobs:
         working-directory: firebase/functions
         run: npm ci
 
+      - name: Test Cloud Functions
+        working-directory: firebase/functions
+        run: npm test
+
       - uses: google-github-actions/auth@v2
         id: auth
         with:
@@ -39,12 +43,3 @@ jobs:
             --project anytime-rokafa \
             --non-interactive \
             --force
-
-      # 게시판 전역 스위치 레거시 키 정리(멱등) — 구버전 앱에서 게시판 카드가 비치지 않게 한다.
-      # 실패해도 배포 자체는 유효하므로 job 을 빨갛게 만들지 않고 로그로만 남긴다.
-      - name: Migrate board gate (idempotent)
-        continue-on-error: true
-        working-directory: firebase/functions
-        env:
-          GOOGLE_APPLICATION_CREDENTIALS: ${{ steps.auth.outputs.credentials_file_path }}
-        run: node scripts/migrate-board-gate.mjs

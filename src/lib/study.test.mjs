@@ -3,47 +3,15 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { coursesFor, gradeOf, statusOf, summarize, matchGrades, nameOf, oldNameOf, electiveStatus } from './curriculum.js';
-import { seedCurricula } from './curriculumSeed.js';
 import { unzip, parseWorkbook, splitItems, myExams, cellDate, rangeOf, normName, editColumn, linkKey, searchNames } from './exam.js';
 
-const [c76, c77, c78] = seedCurricula();
-const sum = (list) => list.reduce((n, c) => n + c.credit, 0);
-
-// 안내서 '학점계'(α 제외)와 대조. 순서: 1학년, 2-1 … 4-2
-const credits = (cur, major) => {
-  const list = coursesFor(cur, major).filter((c) => !c.optional);
-  return [10, 21, 22, 31, 32, 41, 42].map((k) => sum(list.filter((c) => c.year * 10 + c.term === k)));
+// 작은 예시 데이터. 실제 교육과정은 DB(curricula)에 있고 관리 화면에서 고친다.
+const cur = {
+  cohort: 77,
+  areas: [{ id: 'gen' }],
+  majors: [{ id: 'cs', track: 'sci' }],
+  courses: [{ id: 'a', credit: 31, area: 'gen', year: 1, term: 0 }, { id: 'b', credit: 3, area: 'gen', year: 3, term: 1 }],
 };
-
-test('78기 학기 학점이 안내서 학점계와 같다', () => {
-  for (const m of ['ir', 'biz', 'pol']) assert.deepEqual(credits(c78, m), [32, 16.5, 20.5, 22, 16.5, 18, 14.5], m);
-  // 컴퓨터·AI 는 전공 표가 3-2에 3과목, 4-2에 1과목(전체 표와 다름) — 전공 표를 따른다.
-  for (const m of ['cs', 'ai']) assert.deepEqual(credits(c78, m), [32, 16.5, 20.5, 22, 19.5, 18, 11.5], m);
-  // 항공은 비행역학(군사학선택 필수)이 4-1, 나머지 공학은 4-2.
-  assert.deepEqual(credits(c78, 'aero'), [32, 17.5, 19.5, 21, 17.5, 22, 10.5]);
-  for (const m of ['space', 'mech', 'ee', 'sys']) assert.deepEqual(credits(c78, m), [32, 17.5, 19.5, 21, 17.5, 19, 13.5], m);
-});
-
-test('76·77기 학년 학점이 안내서와 같다', () => {
-  for (const cur of [c76, c77]) {
-    for (const { id } of cur.majors) {
-      const [y1, a, b, c, d] = credits(cur, id);
-      assert.equal(y1, 31, `${cur.cohort} ${id} 1학년`);
-      assert.equal(a + b, ['cs', 'ee', 'aero', 'space', 'mech'].includes(id) ? 39 : 36, `${cur.cohort} ${id} 2학년`);
-      assert.ok(c >= 18 && d >= 18, `${cur.cohort} ${id} 3학년`);
-    }
-  }
-});
-
-test('전공 42학점, 과목 id 중복 없음', () => {
-  for (const cur of [c76, c77, c78]) {
-    for (const { id } of cur.majors) {
-      const list = coursesFor(cur, id);
-      assert.equal(sum(list.filter((c) => c.area === 'major')), 42, `${cur.cohort} ${id}`);
-      assert.equal(new Set(list.map((c) => c.id)).size, list.length, `${cur.cohort} ${id} id`);
-    }
-  }
-});
 
 test('학기 상태·계열변경', () => {
   assert.equal(gradeOf(77, 2027), 3);
@@ -51,9 +19,9 @@ test('학기 상태·계열변경', () => {
   assert.equal(statusOf(77, { year: 2, term: 1 }, now), 'done');
   assert.equal(statusOf(77, { year: 2, term: 2 }, now), 'now');
   assert.equal(statusOf(77, { year: 3, term: 1 }, now), 'todo');
-  assert.ok(coursesFor(c77, 'cs', 'hum').some((c) => c.id === 'x-linear'));
-  assert.ok(!coursesFor(c77, 'cs', 'sci').some((c) => c.id === 'x-linear'));
-  assert.equal(summarize(c77, coursesFor(c77, 'cs'), { year: 2026, term: 1 }, {}).total, 31);
+  assert.ok(coursesFor(cur, 'cs', 'hum').some((c) => c.id === 'x-linear'));
+  assert.ok(!coursesFor(cur, 'cs', 'sci').some((c) => c.id === 'x-linear'));
+  assert.equal(summarize(cur, coursesFor(cur, 'cs'), { year: 2026, term: 1 }, {}).total, 31);
 });
 
 test('시험 칸 나누기·내 시험 맞추기', () => {
@@ -150,15 +118,21 @@ test('과목 검색: 띄어쓰기·로마 숫자 무시, 앞부분 일치 먼저
   assert.deepEqual(searchNames(names, '  '), []);
 });
 
-test('교양선택 영역: 76~78기 목록 분할, 성적 기록으로 영역별 판정', () => {
-  const by = Object.fromEntries(seedCurricula().map((c) => [c.cohort, c]));
-  for (const c of Object.values(by)) assert.deepEqual(c.electiveAreas.flatMap((a) => a.courses), c.electives);
-  assert.deepEqual(by[76].electiveAreas.map((a) => [a.courses[0], a.courses.at(-1)]),
-    [['커뮤니케이션', '미디어영어'], ['공업수학Ⅱ', '비행역학'], ['언론과 미디어의 이해', '데이터 기반 수리적 모델링']]);
-  assert.deepEqual(by[78].electiveAreas.map((a) => [a.courses[0], a.courses.at(-1)]),
-    [['문학개론', 'Cross Cultural Communication'], ['공업수학Ⅱ', '우주천문학'], ['창의적 문제해결과 의사결정', '한국어 고급']]);
+test('교양선택 영역: 성적 기록으로 영역별 판정(F 제외, 괄호·번호 표기 허용)', () => {
+  const withAreas = {
+    electiveAreas: [{ name: '인간과 사회', courses: ['인문학과 삶', '제2외국어Ⅰ'] }, { name: '과학과 기술', courses: ['항공기상'] }],
+    electiveNeed: { hum: 18, sci: 12 },
+  };
   const row = (courseName, grade = 'A0') => ({ courseName, grade });
-  const got = electiveStatus(by[77], 'sci', [row('인문학과삶(철학)'), row('제2외국어1(독)'), row('항공기상', 'F'), row('알고리즘')]);
-  assert.deepEqual(got.areas.map((a) => a.taken.length), [2, 0, 0]);
+  const got = electiveStatus(withAreas, 'sci', [row('인문학과삶(철학)'), row('제2외국어1(독)'), row('항공기상', 'F'), row('알고리즘')]);
+  assert.deepEqual(got.areas.map((a) => a.taken.length), [2, 0]);
   assert.deepEqual([got.credits, got.need], [6, 12]);
+});
+
+test('직접 고른 교양선택도 영역에 들고, 성적의 과목명은 칸에 남는다', () => {
+  const c = { cohort: 77, electiveNeed: { sci: 12 }, electiveAreas: [{ name: '인간과 사회', courses: ['경제학개론'] }, { name: '과학과 기술', courses: ['로켓공학'] }] };
+  const got = electiveStatus(c, 'sci', [{ courseName: '경제학개론', grade: 'A0' }], ['로켓공학', '경제학개론']);
+  assert.equal(got.credits, 6);
+  const m = matchGrades(c, [{ id: 'e', name: '교양선택', year: 2, term: 1 }], [{ courseName: '경제학개론', grade: 'A0', year: 2026, term: 1 }]);
+  assert.equal(m.names.e, '경제학개론');
 });

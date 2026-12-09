@@ -108,6 +108,7 @@ export const renameTimetable = onCall(callable(), async (request) => {
   const trimmed = String(name || '').trim();
   if (!timetableId) invalid('시간표를 지정하세요.');
   if (!trimmed) invalid('이름을 입력하세요.');
+  if (trimmed.length > 20) invalid('시간표 이름은 20자 이하로 입력하세요.');
 
   const ref = timetablesCol(uid).doc(timetableId);
   const snap = await ref.get();
@@ -239,8 +240,9 @@ export const removeTimetableEntry = onCall(callable(), async (request) => {
 //     — port of custom_class_no_overlap()
 // =====================================================================
 
-function validateCustomClassFields({ title, day, startMin, endMin }) {
+function validateCustomClassFields({ title, day, startMin, endMin, room }) {
   if (typeof title !== 'string' || !title.trim()) invalid('강의명을 입력하세요.');
+  if (title.length > 60 || String(room ?? '').length > 60) invalid('강의명·강의실은 60자 이하로 입력하세요.');
   if (!Number.isInteger(day) || day < 1 || day > 7) invalid('요일이 올바르지 않습니다.');
   if (!Number.isInteger(startMin) || startMin < 0 || startMin > 1439) invalid('시작 시각이 올바르지 않습니다.');
   if (!Number.isInteger(endMin) || endMin < 1 || endMin > 1440) invalid('종료 시각이 올바르지 않습니다.');
@@ -285,7 +287,7 @@ export const addCustomClass = onCall(callable(), async (request) => {
   const uid = await requireActive(request);
   const { timetableId, title, day, startMin, endMin, room } = request.data || {};
   if (!timetableId) invalid('시간표를 지정하세요.');
-  validateCustomClassFields({ title, day, startMin, endMin });
+  validateCustomClassFields({ title, day, startMin, endMin, room });
 
   return db.runTransaction(async (tx) => {
     const ttRef = timetablesCol(uid).doc(timetableId);
@@ -311,7 +313,7 @@ export const updateCustomClass = onCall(callable(), async (request) => {
   const uid = await requireActive(request);
   const { timetableId, customClassId, title, day, startMin, endMin, room } = request.data || {};
   if (!timetableId || !customClassId) invalid('직접추가 강의를 지정하세요.');
-  validateCustomClassFields({ title, day, startMin, endMin });
+  validateCustomClassFields({ title, day, startMin, endMin, room });
 
   return db.runTransaction(async (tx) => {
     const ttRef = timetablesCol(uid).doc(timetableId);

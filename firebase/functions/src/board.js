@@ -221,7 +221,8 @@ export const boardReact = onCall(callable({ secrets: [actorHashSalt, pushFanoutU
     const reactExtra = (kind === 'report' && typeof endpoint === 'string' && endpoint.startsWith('https://') && endpoint.length <= 1024)
       ? { subId: createHash('sha256').update(endpoint).digest('hex') } : {};
     tx.set(reactionRef, { kind, ...reactExtra, ...(kind === 'report' ? { young } : {}), createdAt: FieldValue.serverTimestamp() });
-    tx.set(eventsRef.doc(), { kind, actorHash: hash, ...(kind === 'report' ? { young } : {}), createdAt: FieldValue.serverTimestamp() });
+    // 문서 ID 를 (종류, 사람)으로 고정 — 취소 후 다시 눌러도 HOT 계산에는 한 건이다.
+    tx.set(eventsRef.doc(`${kind}_${hash}`), { kind, actorHash: hash, ...(kind === 'report' ? { young } : {}), createdAt: FieldValue.serverTimestamp() });
     if (kind === 'like') tx.update(postRef, { likeCount: FieldValue.increment(1) });
     else if (kind === 'dislike') tx.update(postRef, { dislikeCount: FieldValue.increment(1) });
     else tx.update(postRef, {

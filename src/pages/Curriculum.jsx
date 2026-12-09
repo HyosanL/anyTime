@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import BackButton from '../components/BackButton';
 import { useAuthContext } from '../contexts/AuthContext';
 import { getCatalog, currentSemester } from '../lib/cache';
-import { DISCLAIMER, TRACKS, coursesFor, electiveStatus, gradeOf, groupBySemester, isDone, matchGrades, nameOf, oldNameOf, optionsOf, statusOf, summarize } from '../lib/curriculum';
+import { DISCLAIMER, TRACKS, coursesFor, electiveStatus, gradeOf, groupBySemester, isDone, isElectiveSlot, matchGrades, nameOf, oldNameOf, optionsOf, statusOf, summarize } from '../lib/curriculum';
 import { listGrades } from '../lib/grades';
 import { listCurricula, loadState, saveState } from '../lib/studyStore';
 import '../styles/study.css';
@@ -26,7 +26,7 @@ export default function Curriculum() {
     loadState(uid).then(setState).catch(() => setError('내 설정을 불러오지 못했습니다. 연결한 뒤 다시 열어 주세요.'));
     listGrades().then(setGrades).catch(() => setError('성적 기록을 못 불러와 지난 학기 기준으로만 계산했습니다.'));
     getCatalog().then((c) => setNow(currentSemester(c))).catch(() => setError('학기 정보를 불러오지 못했습니다.'));
-  }, [uid, cadet?.isAdmin]);
+  }, [uid, session?.uid, cadet?.isAdmin]);   // 로그인 확인 전에 읽은 성적은 비어 있다 — 확인되면 다시 읽는다
 
   const cur = list?.find((c) => c.cohort === state?.cohort);
   const major = cur?.majors.find((m) => m.id === state?.majorId);
@@ -44,12 +44,24 @@ export default function Curriculum() {
   // 우선순위: 직접 체크 > 학점계산기 성적 > 지난 학기는 이수
   const recorded = cur ? matchGrades(cur, courses, grades) : null;
   const marks = { ...recorded?.done, ...state?.overrides };
-  const elective = cur && major ? electiveStatus(cur, state.firstTrack || major.track, grades) : null;
   const sum = ready && cur && major ? summarize(cur, courses, now, marks) : null;
+  // 직접 고른 교양선택은 그 칸을 이수한 것으로 칠 때만 센다.
+  const picks = state?.picks ?? {};
+  const picked = ready ? courses.filter((c) => picks[c.id] && isDone(c, statusOf(cur.cohort, c, now), marks)).map((c) => picks[c.id]) : [];
+  const elective = cur && major ? electiveStatus(cur, state.firstTrack || major.track, grades, picked) : null;
   const grade = cur && now ? gradeOf(cur.cohort, now.year) : 0;
   const curKey = now ? (grade === 1 ? 10 : grade * 10 + now.term) : 0;
   const groups = groupBySemester(courses);
   const nextKey = groups.map((g) => g.year * 10 + g.term).find((k) => k > curKey);
+  // 교양선택 현황은 다음 학기 카드 안에 둔다(마지막 학기면 그 카드).
+  const statusKey = nextKey ?? (groups.length ? groups.at(-1).year * 10 + groups.at(-1).term : 0);
+  const left = elective?.areas.filter((a) => !a.taken.length) ?? [];
+
+  function pickElective(id, name) {
+    const next = { ...picks, [id]: name };
+    if (!name) delete next[id];
+    update({ ...state, picks: next });
+  }
 
   return (
     <div className="page study">
@@ -58,7 +70,7 @@ export default function Curriculum() {
         <h2>내 이수과정</h2>
       </header>
 
-      <p className="study-warn" role="note">{DISCLAIMER}</p>
+      <p className="exam-note" role="note">{DISCLAIMER}</p>
       {error && <p className="study-warn" role="alert">{error}</p>}
 
       {!ready ? (
@@ -80,27 +92,6 @@ export default function Curriculum() {
             </ul>
           </section>
 
-          {elective.areas.length > 0 && (
-            <section className="card card-pad">
-              <div className="study-head">
-                <strong>교양선택</strong>
-                <span className="muted">{elective.credits} / {elective.need}학점</span>
-              </div>
-              <ul className="study-list is-flush">
-                {elective.areas.map((a) => (
-                  <li key={a.name}>
-                    <div className="study-area">
-                      <b className={a.taken.length ? 'is-done' : undefined}>{a.taken.length ? '✓' : '○'} {a.name}</b>
-                      <span className="muted">{a.taken.join(', ') || '아직 없음'}</span>
-                    </div>
-                    {!a.taken.length && <details><summary>과목 보기</summary><small>{a.courses.join(', ')}</small></details>}
-                  </li>
-                ))}
-              </ul>
-              <p className="note">영역마다 1과목 이상. <Link to="/calc">학점 계산</Link>에 성적을 입력한 과목으로 판단합니다.</p>
-            </section>
-          )}
-
           {/* 다음 학기를 맨 위에, 나머지는 접어 둔다. */}
           {[...groups].sort((a, b) => (b.year * 10 + b.term === nextKey) - (a.year * 10 + a.term === nextKey)).map((g) => {
             const key = g.year * 10 + g.term;
@@ -119,7 +110,9 @@ export default function Curriculum() {
                     {g.courses.map((c) => {
                       const status = statusOf(cur.cohort, c, now);
                       const done = isDone(c, status, marks);
-                      const options = optionsOf(cur, c);
+                      const slot = isElectiveSlot(c) && elective.areas.length > 0;
+                      const options = slot ? [] : optionsOf(cur, c);
+                      const record = slot && done ? recorded.names[c.id] : '';
                       return (
                         <li key={c.id}>
                           <label>
@@ -129,6 +122,7 @@ export default function Curriculum() {
                             )}
                             <span>
                               {nameOf(c)}
+                              {record && <small>{record}</small>}
                               {oldNameOf(c) && <small>기존: {oldNameOf(c)}</small>}
                               {c.note && <small>{c.note}</small>}
                             </span>
@@ -136,12 +130,35 @@ export default function Curriculum() {
                             {!fixing && (status === 'done' || recorded.done[c.id] === false) && !done && !c.optional && <em className="is-missed">미이수</em>}
                             <em>{c.credit}</em>
                           </label>
+                          {/* 들은 학기의 교양선택은 무엇을 들었는지 고른다. 성적을 넣었으면 고를 것이 없다. */}
+                          {slot && !record && status !== 'todo' && (
+                            <select className="study-pick" aria-label={`${label} 교양선택 과목`} value={picks[c.id] ?? ''} onChange={(e) => pickElective(c.id, e.target.value)}>
+                              <option value="">들은 과목 고르기</option>
+                              {elective.areas.map((a) => (
+                                <optgroup key={a.name} label={a.name}>
+                                  {a.courses.map((n) => <option key={n} value={n}>{n}</option>)}
+                                </optgroup>
+                              ))}
+                            </select>
+                          )}
+                          {slot && status === 'todo' && (
+                            <details>
+                              <summary>{left.length ? '안 들은 영역의 과목' : '과목 보기'}</summary>
+                              {(left.length ? left : elective.areas).map((a) => <small key={a.name}><b>{a.name}</b> {a.courses.join(', ')}</small>)}
+                            </details>
+                          )}
                           {options.length > 0 && (
                             <details><summary>이 중에서 선택</summary><small>{options.join(', ')}</small></details>
                           )}
                         </li>
                       );
                     })}
+                    {key === statusKey && elective.areas.length > 0 && (
+                      <li className="study-elective">
+                        교양선택 <b>{elective.credits}</b>/{elective.need}학점
+                        <small>{left.length ? `아직 안 들은 영역: ${left.map((a) => a.name).join(', ')}` : '모든 영역을 들었습니다.'}</small>
+                      </li>
+                    )}
                   </ul>
                 )}
               </section>
@@ -167,13 +184,16 @@ export default function Curriculum() {
 // 누르면 바로 넘어간다: 기수 → 전공. 저장 버튼도 선택창도 없다.
 function Setup({ list, state, onSave }) {
   const [cohort, setCohort] = useState(state?.cohort ?? null);
-  const [crossed, setCrossed] = useState(false);
+  const [crossed, setCrossed] = useState(() => {
+    const m = list.find((c) => c.cohort === state?.cohort)?.majors.find((x) => x.id === state?.majorId);
+    return !!(m && state.firstTrack && state.firstTrack !== m.track);
+  });
   const cur = list.find((c) => c.cohort === cohort);
 
   function choose(m) {
     const same = state?.cohort === cohort && state?.majorId === m.id;
     const firstTrack = crossed ? Object.keys(TRACKS).find((t) => t !== m.track) : m.track;
-    onSave({ cohort, majorId: m.id, firstTrack, overrides: same ? state.overrides ?? {} : {} });
+    onSave({ cohort, majorId: m.id, firstTrack, overrides: same ? state.overrides ?? {} : {}, picks: state?.cohort === cohort ? state.picks ?? {} : {} });
   }
 
   return (

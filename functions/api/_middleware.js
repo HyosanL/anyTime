@@ -28,6 +28,17 @@ function unauth() {
   });
 }
 
+// 업로드 도배 차단. 계정·시각을 어디에도 저장하지 않으려고 메모리에서만 센다.
+// shortcut: 서버 인스턴스마다 따로 세고 재시작하면 잊는다. 우회가 보이면 Cloudflare 속도 제한 규칙을 건다.
+const UPLOADS_PER_HOUR = 60;
+const uploads = new Map();
+function tooMany(uid, now = Date.now()) {
+  const seen = (uploads.get(uid) ?? []).filter((t) => now - t < 3600_000);
+  if (seen.length >= UPLOADS_PER_HOUR) return true;
+  uploads.set(uid, [...seen, now]);
+  return false;
+}
+
 export async function onRequest(context) {
   const { request, env, next, data } = context;
   if (request.method === 'OPTIONS') return next();
@@ -63,6 +74,10 @@ export async function onRequest(context) {
   } catch {
     // 서명 불일치·만료·발급자/대상 불일치 등 사유를 가리지 않고 전부 401.
     return unauth();
+  }
+
+  if (path.endsWith('-upload') && tooMany(payload.sub)) {
+    return new Response(JSON.stringify({ status: 'RATE_LIMITED' }), { status: 429, headers: { 'Content-Type': 'application/json' } });
   }
 
   data.user = { id: payload.sub, email: payload.email, admin: payload.admin === true };

@@ -21,6 +21,7 @@ export async function pushFanout(fanoutUrl, fanoutSecret, payload, targets, { sy
         headers: { 'Content-Type': 'application/json', 'X-Push-Secret': fanoutSecret },
         body: JSON.stringify({ ...payload, targets: batch, ...(sync ? { sync: true } : {}) }),
       });
+      if (!res.ok) console.error('[pushFanout] rejected', res.status);
       if (sync) {
         const data = await res.json().catch(() => null);
         if (data && Array.isArray(data.results)) results.push(...data.results);
