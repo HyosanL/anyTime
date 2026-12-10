@@ -11,7 +11,7 @@ pages_build_output_dir = "dist"
 #   Pages 대시보드 Secret(또는 wrangler pages secret put)으로만 관리.
 [vars]
 VAPID_PUBLIC_KEY = "BGtso3kqB7AAA-AOUSuuA7GevBHMj2z4I3y-hY6XC9hftbYb1qyTUEAi4kyKOTnY0N1wP7LkNuhhMpMdsVYtNFQ"
-VAPID_SUBJECT = "mailto:hyosanl0211@gmail.com"
+VAPID_SUBJECT = "mailto:rokafaapp@gmail.com"
 
 # ※ Firebase 이관(2026-08-31, functions/api/_middleware.js): 로그인 검증은 Firebase ID
 #   토큰(RS256, JWKS)으로 한다. 새 시크릿 불필요 — JWKS(https://www.googleapis.com/
