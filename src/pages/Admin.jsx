@@ -383,30 +383,34 @@ function IncompleteSections({ cat, run }) {
   );
 }
 
-// 허브 항목 정의 (key는 라우팅 section 과 일치). 검열(moderation)은 별도 페이지로 링크하며 최상단.
+// 허브 정의. 한 항목(key = 라우팅 section)이 여러 카드(parts)를 한 화면에 모은다.
+// to 가 있으면 별도 페이지로 이동. 자주 쓰는 순서: 매일 → 학기마다 → 처음 한 번.
 const SECTIONS = [
-  { key: 'moderation', icon: '🧹', title: '검열', sub: '신고·자동필터 강의평·수정제안 검토', to: '/admin/moderation' },
-  { key: 'banned-words', icon: '🚫', title: '금지어', sub: '작성 시 자동으로 가려질 금지어 추가·삭제' },
-  { key: 'notices', icon: '📢', title: '공지사항', sub: '홈 화면 팝업 공지 작성·관리' },
-  { key: 'courses', icon: '📚', title: '과목 · 분반', sub: '과목 검색 → 새 탭에서 분반·교수·시간 관리' },
-  { key: 'incomplete', icon: '📋', title: '빈 정보 분반', sub: '교수·강의실·강의시간이 빈 분반을 한 화면에 모아 바로 채우기' },
-  { key: 'csv', icon: '📄', title: 'CSV 강의 일괄등록', sub: 'CSV 업로드/붙여넣기 → 자동 매칭 → 검토 후 적용' },
-  { key: 'professors', icon: '👤', title: '교수', sub: '교수 검색·추가·수정·삭제' },
-  { key: 'professors-sync', icon: '🔄', title: '교수 명단 동기화', sub: '공식 홈페이지에서 교수 명단 자동 갱신' },
-  { key: 'semesters', icon: '🗓️', title: '학기 · 교시', sub: '현재 학기와 교시 시각 설정' },
-  { key: 'curriculum', icon: '🎓', title: '이수과정', sub: '기수별 교육과정 편집·게시', to: '/admin/curriculum' },
-  { key: 'exam', icon: '📝', title: '시험시간표', sub: '셀 파일 올리기·수정·게시', to: '/admin/exam' },
-  { key: 'blocks', icon: '⛔', title: '공통 공강 시간', sub: '학기별 생도대·군사훈련·공통연구 시간 관리' },
-  { key: 'signup', icon: '🔑', title: '가입코드', sub: '가입 코드 확인·변경' },
-  { key: 'settings', icon: '⚙️', title: '계정 위치 인증 및 인증 기간', sub: '캠퍼스 위치·반경, 위치 재인증·자격 기간' },
-  { key: 'thresholds', icon: '🎚️', title: '기준값 설정', sub: 'HOT 승격·신고 자동삭제·강의평 작성 자격 기준' },
-  { key: 'board', icon: '💬', title: '게시판 관리', sub: '활성화·게시판별/전체 글 삭제' },
-  { key: 'admins', icon: '🛡️', title: '관리자', sub: '관리자 권한 부여·취소' },
+  { group: '매일', items: [
+    { key: 'moderation', icon: '🧹', title: '검열', sub: '신고·자동필터 강의평·수정제안 검토', to: '/admin/moderation' },
+    { key: 'notices', icon: '📢', title: '공지사항', sub: '홈 화면 팝업 공지', parts: ['notices'] },
+    { key: 'board', icon: '💬', title: '게시판', sub: '게시판 켜기·글 삭제·금지어', parts: ['banned-words', 'board'] },
+  ] },
+  { group: '학기 준비 (위에서 아래 순서)', items: [
+    { key: 'semesters', icon: '🗓️', title: '학기 · 교시 · 공통 공강', sub: '현재 학기, 교시 시각, 생도대·군사훈련 시간', parts: ['blocks', 'semesters'] },
+    { key: 'csv', icon: '📄', title: '수강편람 올리기', sub: '양식 받기 → AI가 채우기 → 업로드', parts: ['csv'] },
+    { key: 'courses', icon: '📚', title: '과목 · 분반', sub: '과목 검색·수정, 빈 정보 분반 채우기', parts: ['courses', 'incomplete'] },
+    { key: 'professors', icon: '👤', title: '교수', sub: '검색·수정·병합, 공식 홈페이지 명단 동기화', parts: ['professors', 'professors-sync'] },
+    { key: 'curriculum', icon: '🎓', title: '이수과정', sub: '기수별 교육과정 편집·게시', to: '/admin/curriculum' },
+    { key: 'exam', icon: '📝', title: '시험시간표', sub: '셀 파일 올리기·수정·게시', to: '/admin/exam' },
+  ] },
+  { group: '운영 설정 (가끔)', items: [
+    { key: 'settings', icon: '⚙️', title: '가입 · 인증 · 기준값', sub: '가입코드, 위치 인증, HOT·신고·강의평 기준', parts: ['signup', 'settings', 'thresholds'] },
+    { key: 'admins', icon: '🛡️', title: '관리자', sub: '관리자 권한 부여·취소', parts: ['admins'] },
+  ] },
 ];
-const TITLE_OF = Object.fromEntries(SECTIONS.map((s) => [s.key, s.title]));
+const ITEMS = SECTIONS.flatMap((g) => g.items);
+const TITLE_OF = Object.fromEntries(ITEMS.map((s) => [s.key, s.title]));
 
 export default function Admin() {
   const { section } = useParams();
+  const parts = ITEMS.find((s) => s.key === section)?.parts ?? [];
+  const on = (k) => parts.includes(k);
   // 관리자 여부는 cadet 프로필에 이미 실려 온다(useAuth) — isAdmin 을 별도로 조회하지 않는다.
   // 프로필이 아직 없으면(null) '확인 중'. 모든 관리자 액션은 서버(adminAction)가 다시 검증한다.
   const { cadet } = useAuthContext();
@@ -654,21 +658,25 @@ export default function Admin() {
           <h2>관리자</h2>
         </header>
         {banner}
-        <p className="note adm-hub-intro">관리할 기능을 선택하세요.</p>
-        <ul className="list adm-hub-list">
-          {SECTIONS.map((s) => (
-            <li key={s.key}>
-              <Link to={s.to || `/admin/${s.key}`} className="list-row">
-                <span className="row-lead">{s.icon}</span>
-                <div className="row-body">
-                  <div className="row-title"><span className="row-title-text">{s.title}</span></div>
-                  <div className="row-sub">{s.sub}</div>
-                </div>
-                <span className="row-chevron">›</span>
-              </Link>
-            </li>
-          ))}
-        </ul>
+        {SECTIONS.map((g) => (
+          <section key={g.group}>
+            <div className="section-label adm-hub-group">{g.group}</div>
+            <ul className="list adm-hub-list">
+              {g.items.map((s) => (
+                <li key={s.key}>
+                  <Link to={s.to || `/admin/${s.key}`} className="list-row">
+                    <span className="row-lead">{s.icon}</span>
+                    <div className="row-body">
+                      <div className="row-title"><span className="row-title-text">{s.title}</span></div>
+                      <div className="row-sub">{s.sub}</div>
+                    </div>
+                    <span className="row-chevron">›</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
       </div>
     );
   }
@@ -700,7 +708,7 @@ export default function Admin() {
       {banner}
 
       <div className="cards admin-cards">
-        {section === 'notices' && (
+        {on('notices') && (
           <Card icon="📢" title="공지사항" desc="사용자가 앱에 접속하면 홈 화면에서 게시 중인 공지를 팝업으로 봅니다. 게시 후 48시간이 지나면 자동으로 내려가고, 한 번 본 사용자에게는 다시 표시되지 않습니다(수정·재게시하면 다시 표시).">
             {notices.length === 0 ? (
               <p className="note adm-empty-row">등록된 공지가 없습니다. 아래에서 작성하세요.</p>
@@ -744,7 +752,7 @@ export default function Admin() {
           </Card>
         )}
 
-        {section === 'banned-words' && (
+        {on('banned-words') && (
           <Card icon="🚫" title="금지어" desc="여기에 등록한 단어는 강의평·강의메모·게시글·댓글·족보를 작성할 때 자동으로 *로 가려집니다(단어 일부만 포함돼도 그 부분이 가려짐). 기본 비속어는 이미 내장되어 있어, 새로 문제 되는 단어만 추가하면 됩니다. 대소문자는 구분하지 않으며, 이미 작성된 글에는 소급 적용되지 않습니다.">
             <label className="field"><span className="field-label">새 금지어</span>
               <input placeholder="가릴 단어 입력" value={newWord}
@@ -767,7 +775,7 @@ export default function Admin() {
           </Card>
         )}
 
-        {section === 'courses' && (
+        {on('courses') && (
           <Card icon="📚" title="과목 · 분반 관리" desc="과목을 검색해 고르면 그 과목만 다루는 화면으로 들어갑니다 — 분반·담당 교수·강의시간은 거기서 고치고, 뒤로가기로 이 목록으로 돌아옵니다. 여기서는 새 과목만 추가합니다(과목코드 자동 부여).">
             <div className="search-bar adm-inline-search">
               <input type="search" placeholder="과목 검색 (이름 또는 코드)" value={q}
@@ -811,13 +819,13 @@ export default function Admin() {
           </Card>
         )}
 
-        {section === 'incomplete' && (
+        {on('incomplete') && (
           <Card icon="📋" title="빈 정보 분반" desc="교수·강의실·강의시간이 비어 있는 분반을 학기 전체에서 모아 보여줍니다. 과목을 하나씩 찾아 들어가지 않고 여기서 바로 채우세요.">
             <IncompleteSections cat={cat} run={run} />
           </Card>
         )}
 
-        {section === 'csv' && (
+        {on('csv') && (
           <Card icon="📄" title="CSV 강의 일괄등록" desc="과목·분반 표를 CSV로 올리거나 붙여넣으면 기존 DB와 대조 후 적용합니다. 결정적(고정)이라 매번 같은 결과가 나옵니다. 양식을 내려받아 채우거나, 수강편람에서 옮겨 적은 CSV를 그대로 올리세요.">
             <SyllabusUpload
               defaultYear={cat?.semesters?.find((s) => s.isCurrent)?.year || 2026}
@@ -827,7 +835,7 @@ export default function Admin() {
           </Card>
         )}
 
-        {section === 'professors' && (
+        {on('professors') && (
           <Card icon="👤" title="교수 관리" desc="교수를 검색해 수정/삭제하고, 아래에서 새 교수를 추가합니다. 교수코드는 자동 부여됩니다. 같은 사람이 두 번 등록됐다면 체크해서 한 명으로 통합하세요.">
             {/* 사람이 아닌 교수: 담당교수 칸의 "신임교수"·"미정" 이 그대로 교수가 된 것.
                 지금은 파싱 단계에서 걸러지므로 새로 생기지 않는다 — 남아 있는 것만 지우면 된다. */}
@@ -978,11 +986,11 @@ export default function Admin() {
           </Card>
         )}
 
-        {section === 'professors-sync' && (
+        {on('professors-sync') && (
           <ProfessorSyncCard syncedAt={setting.professorsSyncedAt} onApplied={reloadWithCatalog} />
         )}
 
-        {section === 'blocks' && (
+        {on('blocks') && (
           <Card icon="⛔" title="공통 공강 시간"
             desc="전 생도가 수업이 없는 시간(생도대·군사훈련·공통연구 …). 생도 시간표와 시간표 마법사 격자에 회색으로 깔리고, 마법사가 이 시간을 '낀 시간(공강)'으로 세지 않습니다. 편람(PDF) 일괄등록 시 주간 격자에서 자동으로 읽어 오므로 보통은 손댈 일이 없습니다 — 여기서는 학기별로 확인·수정하거나 새 학기 것을 미리 넣습니다.">
             <div className="adm-form-grid">
@@ -1021,7 +1029,7 @@ export default function Admin() {
           </Card>
         )}
 
-        {section === 'semesters' && (
+        {on('semesters') && (
           <>
             <Card icon="🗓️" title="학기" desc="학기 추가 → 편람 입력 → '수강계획으로 공개'(생도가 미리 짤 수 있음) → 학기 시작일이 지나면 자동으로 현재 학기가 됩니다(수동 지정도 가능). 추가 직후에는 '숨김' 상태라 생도 화면에 안 뜹니다. ⚠️ 학기 삭제는 그 학기의 분반·강의시간과 생도들이 저장한 시간표까지 전부 지웁니다(되돌릴 수 없음).">
               <div className="adm-tags">
@@ -1072,7 +1080,7 @@ export default function Admin() {
           </>
         )}
 
-        {section === 'signup' && (
+        {on('signup') && (
           <>
           <Card icon="🔑" title="가입코드 (기본)" desc="기본 가입 코드입니다. 바꾸면 즉시 교체되고 이전 코드는 무효화됩니다.">
             <div className="adm-code-box">
@@ -1093,7 +1101,7 @@ export default function Admin() {
           </>
         )}
 
-        {section === 'settings' && (
+        {on('settings') && (
           <Card icon="⚙️" title="계정 위치 인증 및 인증 기간" desc="위치 인증·계정 삭제 대기 기간과 캠퍼스 위치·반경을 설정합니다. 항목별로 따로 저장합니다. 어디서든 가입·재인증이 되게 하려면 반경을 40000000(m)으로 두세요(지구 전체). 이때도 좌표 값은 있어야 하고, 재인증 주기와 미인증 계정 삭제는 그대로 적용됩니다. (강의평 작성 자격 일수는 ‘기준값 설정’에서 관리합니다.)">
             {[
               ['geoValidDays', '위치 재인증 유효기간', '일'],
@@ -1113,7 +1121,7 @@ export default function Admin() {
           </Card>
         )}
 
-        {section === 'thresholds' && (
+        {on('thresholds') && (
           <Card icon="🎚️" title="기준값 설정" desc="자동화 기준을 관리자가 직접 정합니다. 값을 바꾸면 즉시 반영됩니다(이미 쌓인 신고/반응에도 다음 이벤트부터 새 기준 적용). 항목별로 따로 저장하세요.">
             {[
               ['hotThreshold', 'HOT 게시판 승격 기준', '개', '30분 안에 좋아요·싫어요·댓글이 이 수 이상 달리면 HOT으로 올라갑니다.', 1],
@@ -1137,7 +1145,7 @@ export default function Admin() {
           </Card>
         )}
 
-        {section === 'board' && (
+        {on('board') && (
           <Card icon="💬" title="익명게시판 관리" desc="게시판 기능을 켜고 끄거나, 전체 글을 삭제하고, 게시판별로 삭제합니다.">
             <div className="adm-toggle-row">
               <div className="adm-toggle-body">
@@ -1163,7 +1171,7 @@ export default function Admin() {
           </Card>
         )}
 
-        {section === 'admins' && (
+        {on('admins') && (
           <Card icon="🛡️" title="관리자 관리" desc="관리자 권한을 부여하거나 취소합니다. 마지막 관리자는 취소할 수 없습니다.">
             <div className="section-label adm-sub-label">현재 관리자</div>
             <div className="adm-tags">

@@ -196,6 +196,7 @@
     }
   ],
   "fieldOverrides": [
-    { "collectionGroup": "rateLimits", "fieldPath": "expireAt", "ttl": true, "indexes": [] }
+    { "collectionGroup": "rateLimits", "fieldPath": "expireAt", "ttl": true, "indexes": [] },
+    { "collectionGroup": "deletedContent", "fieldPath": "expireAt", "ttl": true, "indexes": [] }
   ]
 }

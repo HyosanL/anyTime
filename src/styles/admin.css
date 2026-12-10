@@ -30,10 +30,10 @@
 }
 
 /* ====================== 허브(/admin) ====================== */
-/* 기능 선택 안내 문구 */
-.adm-hub-intro {
+/* 묶음 제목 */
+.adm-hub-group {
   padding: 0 var(--pad);
-  margin: 0.6rem 0 0.1rem;
+  margin: 1.1rem 0 0.35rem;
 }
 /* 기능 목록 — base .list / .list-row 사용, 아이콘 칸만 중성화 */
 .adm-hub-list .row-lead {
@@ -782,3 +782,8 @@ p.mod-time { margin: 0.1rem 0 0; }
 
 .ar-reply-ta { width: 100%; margin: 0.4rem 0; font: inherit; padding: 0.4rem 0.5rem; border: 1px solid var(--border); border-radius: var(--r-sm); resize: vertical; }
 .mod-subhead { margin: 1.2rem 0 0.5rem; font-size: 0.85rem; color: var(--text-2); }
+
+/* 수강편람 올리기 안내 — 순서대로 3단계 */
+.syl-steps { margin: 0 0 1rem; padding-left: 1.2rem; display: grid; gap: 0.5rem; }
+.syl-steps li { line-height: 1.5; }
+.syl-steps .adm-btn-row { margin-top: 0.4rem; }

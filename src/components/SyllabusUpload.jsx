@@ -36,6 +36,7 @@ function downloadCsv(name, text) {
 // 나오는 문제를 프롬프트로 계속 좁혀도 완전히 없어지지 않아, 결정적인 CSV 경로만 남겼다
 // (수강편람을 CSV로 옮겨 적어 올리는 흐름은 그대로 — 옮겨 적는 사람이 곧 검증자가 된다).
 export default function SyllabusUpload({ defaultYear = 2026, defaultTerm = 1, onApplied }) {
+  const [copied, setCopied] = useState(false);
   const [file, setFile] = useState(null);
   const [paste, setPaste] = useState('');
   const [year, setYear] = useState(defaultYear);
@@ -195,11 +196,20 @@ export default function SyllabusUpload({ defaultYear = 2026, defaultTerm = 1, on
 
   return (
     <div className="syl">
-      <p className="note">
-        과목·분반 표를 <b>CSV</b>로 올리면(또는 붙여넣으면) 기존 DB와 <b>대조</b>합니다.
-        열: <b>과목명·분반·담당교수·학과·강의시간·강의실</b>. <b>분반을 비우면</b> 과목별로 1,2,3… 자동 부여되고,
-        강의시간은 <b>“수1 수2 금1”</b>(요일+교시) 형식입니다. 교수는 이름으로 매칭하며 <b>적용 전 반드시 검토</b>하세요.
-      </p>
+      <ol className="syl-steps">
+        <li>
+          <b>양식 받기</b> — 빈 CSV 양식을 내려받습니다.
+          <div className="adm-btn-row">
+              </div>
+        </li>
+        <li>
+          <b>AI에게 채워 달라고 하기</b> — Claude 같은 AI에 <b>수강편람 PDF와 이 양식</b>을 올리고 아래 요청문을 붙여넣습니다. 돌려받은 CSV를 저장하세요.
+          <div className="adm-btn-row">
+            <button className="btn-ghost btn-sm" type="button" onClick={() => import('../lib/syllabus').then((l) => navigator.clipboard.writeText(l.AI_PROMPT).then(() => setCopied(true)))}>{copied ? '복사됨' : '요청문 복사'}</button>
+          </div>
+        </li>
+        <li><b>업로드</b> — 아래에 올리면 기존 DB와 대조합니다. 적용 전에 결과를 꼭 훑어보세요(교수는 이름으로 매칭).</li>
+      </ol>
 
       <label className="note syl-partial">
         <input type="checkbox" checked={partial} onChange={(e) => { setPartial(e.target.checked); setOnlyMissing(e.target.checked); }} />
