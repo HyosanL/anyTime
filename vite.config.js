@@ -54,7 +54,7 @@ export default defineConfig({
         // 두 배포 도메인 모두 등재. prefer_related_applications 는 두지 않는다(true 면 설치 유도가 스토어로 감).
         related_applications: [
           { platform: 'webapp', url: 'https://anytime.rokafa.app/manifest.webmanifest' },
-          { platform: 'webapp', url: 'https://anytime-dzi.pages.dev/manifest.webmanifest' }
+          { platform: 'webapp', url: 'https://anytime.rokafa.app/manifest.webmanifest' }
         ]
       },
       workbox: {
