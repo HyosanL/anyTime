@@ -10,7 +10,7 @@ pages_build_output_dir = "dist"
 # ※ 비밀값(SWEEP_SECRET·PUSH_SECRET·VAPID_PRIVATE_KEY)은
 #   Pages 대시보드 Secret(또는 wrangler pages secret put)으로만 관리.
 [vars]
-VAPID_PUBLIC_KEY = "BGtso3kqB7AAA-AOUSuuA7GevBHMj2z4I3y-hY6XC9hftbYb1qyTUEAi4kyKOTnY0N1wP7LkNuhhMpMdsVYtNFQ"
+VAPID_PUBLIC_KEY = "BDcPDgsx4wWNOldS3JKoZl9ZDxAhi6T8XfwCM362F2BffEgVYrylVrDPgaNWn1xZkk-FwRAFN5Pa23TdUuZcr2g"
 VAPID_SUBJECT = "mailto:rokafaapp@gmail.com"
 
 # ※ Firebase 이관(2026-08-31, functions/api/_middleware.js): 로그인 검증은 Firebase ID

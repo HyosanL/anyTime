@@ -47,6 +47,19 @@ async function subscribe(reg) {
   });
 }
 
+// 구독을 가져오되, 서버 VAPID 키가 바뀌어 옛 키로 만든 구독이면 해지하고 새 키로 다시 만든다
+// (권한은 이미 있어 프롬프트 없이 조용히 끝난다). 키를 바꾼 뒤 사용자의 다음 방문에 자가치유.
+async function ensureSubscription(reg) {
+  const sub = await reg.pushManager.getSubscription();
+  if (!sub) return subscribe(reg);
+  const want = b64uToU8(import.meta.env.VITE_VAPID_PUBLIC_KEY);
+  const have = sub.options?.applicationServerKey;
+  if (have && have.byteLength === want.length && new Uint8Array(have).every((b, i) => b === want[i])) return sub;
+  if (!have) return sub;   // 키를 읽을 수 없는 브라우저는 그대로 둔다
+  await sub.unsubscribe();
+  return subscribe(reg);
+}
+
 async function registerToServer(sub) {
   const j = sub.toJSON();
   await callFn('pushSubscribe', { endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth });
@@ -63,7 +76,7 @@ export async function enablePush() {
     const perm = await Notification.requestPermission();
     if (perm !== 'granted') return 'DENIED';
     const reg = await navigator.serviceWorker.ready;
-    const sub = (await reg.pushManager.getSubscription()) || (await subscribe(reg));
+    const sub = await ensureSubscription(reg);
     await registerToServer(sub);
     localStorage.setItem(ENABLED_KEY, '1');
     mirrorDnd(getDnd());   // 켜자마자 방해금지 설정을 SW(Cache)로 내려둔다
@@ -112,7 +125,7 @@ export async function syncPush() {
   mirrorDnd(getDnd());           // 방해금지 설정도 SW(Cache)로 미러 — 조용한 알림 판정에 사용
   try {
     const reg = await navigator.serviceWorker.ready;
-    const sub = (await reg.pushManager.getSubscription()) || (await subscribe(reg));
+    const sub = await ensureSubscription(reg);
     await registerToServer(sub);
   } catch { /* 오프라인 등 — 다음 실행 때 재시도 */ }
 }
