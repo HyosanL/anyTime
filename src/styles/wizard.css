@@ -72,6 +72,11 @@
 .wz-cur { margin-bottom: 1rem; }
 .wz-cur > .btn-add { margin-bottom: 0.6rem; }
 .wz-picks { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.5rem; }
+.wz-area { margin-top: 0.7rem; }
+.wz-area-h { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.5rem; font-size: 0.84rem; }
+.wz-area-h .is-have { color: var(--success); font-size: 0.74rem; font-weight: 600; }
+.wz-area-h .is-none { color: var(--warn); font-size: 0.74rem; font-weight: 600; }
+.wz-area .wz-picks { margin-top: 0.35rem; }
 .wz-pick {
   min-height: 36px;
   padding: 0.3rem 0.7rem;

@@ -11,7 +11,7 @@ import {
 } from '../lib/timetable';
 import { generateCombos, pickDiverse, groupByTime, deriveNoClass, timeKey, SORTS, DEFAULT_SORT } from '../lib/wizard';
 import { readDraft, writeDraft, clearDraft } from '../lib/wizardDraft';
-import { coursesFor, electivesOf, gradeOf, isElectiveSlot, majorOnlyNames, matchGrades, matchOpen, nameOf, semesterTodo } from '../lib/curriculum';
+import { coursesFor, electiveStatus, electivesOf, gradeOf, isDone, isElectiveSlot, isOption, majorOnlyNames, matchGrades, matchOpen, nameOf, semesterTodo, statusOf } from '../lib/curriculum';
 import { normName } from '../lib/exam';
 import { listGrades } from '../lib/grades';
 import { listCurricula, loadState } from '../lib/studyStore';
@@ -349,7 +349,11 @@ export default function Wizard() {
       const hit = lines.find((x) => x.key === key);
       if (hit) hit.n += 1; else lines.push({ ...r, key, n: 1 });
     }
-    return { cur, major, grade, lines };
+    // 분야별 이수 현황(성적 + 학기에서 직접 고른 교양선택). 이수과정 화면과 같은 계산이다.
+    const picks = study.state.picks ?? {};
+    const pickedNames = all.filter((c) => picks[c.id] && isDone(c, statusOf(cur.cohort, c, sem), done)).map((c) => picks[c.id]);
+    const el = electiveStatus(cur, study.state.firstTrack || major.track, study.grades, pickedNames);
+    return { cur, major, grade, lines, el };
   }, [study, sem, courses]);
 
   const pickedCodes = useMemo(() => new Set(picked.map((p) => p.code)), [picked]);
@@ -360,6 +364,11 @@ export default function Wizard() {
     });
     resetResults();
   }
+  const chip = (code, codes, n) => (
+    <button key={code} type="button" className="wz-pick" aria-pressed={pickedCodes.has(code)} onClick={() => pickChoice(codes, code, n)}>
+      {courses.get(code)?.name}
+    </button>
+  );
   // 택1 칸의 칩: 누르면 담고, 다시 누르면 뺀다. n개가 다 찼으면 가장 먼저 고른 것을 바꿔 담는다.
   function pickChoice(codes, code, n) {
     setPicked((prev) => {
@@ -840,14 +849,31 @@ export default function Wizard() {
                                 {kind === 'elective' && '이번 학기 개설된 후보가 없어요. 아래 검색에서 직접 고르세요.'}
                                 {kind === 'none' && '이번 학기 개설이 확인되지 않아요. 아래 검색에서 찾아보세요.'}
                               </p>
-                              {kind === 'choice' && (
+                              {kind === 'choice' && !isElectiveSlot(c) && (
                                 <div className="wz-picks">
-                                  {codes.map((code) => (
-                                    <button key={code} type="button" className="wz-pick" aria-pressed={pickedCodes.has(code)} onClick={() => pickChoice(codes, code, n)}>
-                                      {courses.get(code)?.name}
-                                    </button>
-                                  ))}
+                                  {codes.map((code) => chip(code, codes, n))}
                                 </div>
+                              )}
+                              {/* 교양선택은 분야별로 — 아직 안 들은 분야를 먼저, 이미 들은 분야는 무엇을 들었는지 알려 준다 */}
+                              {kind === 'choice' && isElectiveSlot(c) && (
+                                <>
+                                  <p className="wz-find-sub">지금까지 교양선택 {fromCur.el.credits}/{fromCur.el.need}학점</p>
+                                  {fromCur.el.areas
+                                    .map((a) => ({ a, cs: codes.filter((code) => a.courses.some((o) => isOption(courses.get(code)?.name, o))) }))
+                                    .filter((x) => x.cs.length)
+                                    .sort((x, y) => (x.a.taken.length > 0) - (y.a.taken.length > 0))
+                                    .map(({ a, cs }) => (
+                                      <div key={a.name} className="wz-area">
+                                        <p className="wz-area-h">
+                                          <b>{a.name}</b>
+                                          {a.taken.length
+                                            ? <span className="is-have">이미 들음 · {a.taken.join(', ')}</span>
+                                            : <span className="is-none">아직 안 들음</span>}
+                                        </p>
+                                        <div className="wz-picks">{cs.map((code) => chip(code, codes, n))}</div>
+                                      </div>
+                                    ))}
+                                </>
                               )}
                             </div>
                             {kind === 'match' && (
