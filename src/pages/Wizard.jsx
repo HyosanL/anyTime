@@ -25,6 +25,7 @@ const BUSY_HINT = 400;                 // 이 정도 경우의 수부터는 '분
 const NAME_MAX = 20;                   // timetable.name CHECK
 const CAND_NAME = (i) => `후보 ${String.fromCharCode(65 + i)}`;   // 후보 A, B, C…
 
+const SEM_KEY = 'anytime:wizardSem';
 const STEPS = ['과목', '분반', '조건', '후보'];
 
 // 한 시간 묶음(같은 시간·교수만 다른 분반들)에서 사용자가 고른 분반 — 기본은 첫 분반.
@@ -199,6 +200,9 @@ export default function Wizard() {
       if (draft) clearDraft();                  // 되살릴 수 없는 초안은 붙들고 있어 봐야 소용없다
       // 처음엔 '지금 학기'가 아니라 가장 새 학기(분반이 올라온 것)를 연다 — 마법사는 앞으로 들을 수업을 짜는 도구다.
       const hasSections = (sm) => (cat.sections ?? []).some((x) => x.year === sm.year && x.term === sm.term);
+      // 지난번에 직접 고른 학기가 있으면 그것을 — 담은 과목이 없으면 초안은 지워지므로 학기만 따로 기억한다.
+      const kept = localStorage.getItem(SEM_KEY);
+      if (kept && known.has(kept)) { setSemKey(kept); return; }
       const cur = semesterList(cat).find(hasSections) ?? currentSemester(cat);
       if (cur) setSemKey(`${cur.year}-${cur.term}`);
     };
@@ -523,9 +527,7 @@ export default function Wizard() {
     setBlocked(new Set());
     setProfPick({});
     setSlots(null);
-    setStep(1);
-    const cur = currentSemester(catalog);
-    if (cur) setSemKey(`${cur.year}-${cur.term}`);
+    setStep(1);                                  // 학기는 그대로 둔다 — 지금 보던 학기를 고른 것이다
     resetResults();
   }
 
@@ -608,6 +610,7 @@ export default function Wizard() {
 
   function changeSem(v) {
     setSemKey(v);
+    try { localStorage.setItem(SEM_KEY, v); } catch { /* 기억 못 해도 쓸 수 있다 */ }
     setPicked([]);
     setBlocked(new Set());
     setProfPick({});
