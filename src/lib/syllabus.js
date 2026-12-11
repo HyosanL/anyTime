@@ -43,6 +43,8 @@ function normRow(r) {
     times,
     room: r.room ? String(r.room).trim() : null,
     aud: Array.isArray(r.aud) && r.aud.length ? r.aud : null,
+    professorCode: r.professorCode ? String(r.professorCode).trim() : null,
+    courseCode: r.courseCode ? String(r.courseCode).trim() : null,
   };
 }
 
@@ -173,6 +175,8 @@ const CSV_ALIASES = {
   room: ['강의실', '장소', 'room'],
   aud: ['대상', 'audience'],
 };
+// 코드 열은 이름 열과 헤더가 겹친다('과목코드'⊃'과목', '교수코드'⊃'교수') — 코드 열을 먼저 가려낸다.
+const CODE_ALIASES = { profCode: ['교수코드', 'professorcode', 'profcode'], courseCode: ['과목코드', 'coursecode'] };
 
 // RFC4180 유사: 따옴표/이스케이프("") 처리해 [행][열] 문자열 표를 만든다.
 function parseCsvTable(text) {
@@ -196,10 +200,13 @@ function parseCsvTable(text) {
 }
 
 function mapCsvHeader(header) {
-  const idx = { course: -1, sectionNo: -1, professor: -1, department: -1, times: -1, room: -1, aud: -1 };
+  const idx = { course: -1, sectionNo: -1, professor: -1, department: -1, times: -1, room: -1, aud: -1, profCode: -1, courseCode: -1 };
   header.forEach((h, i) => {
     const key = String(h || '').replace(/\s+/g, '').toLowerCase();
     if (!key) return;
+    for (const [field, aliases] of Object.entries(CODE_ALIASES)) {
+      if (aliases.includes(key)) { if (idx[field] === -1) idx[field] = i; return; }
+    }
     for (const [field, aliases] of Object.entries(CSV_ALIASES)) {
       if (idx[field] === -1 && aliases.some((a) => key.includes(a))) idx[field] = i;
     }
@@ -244,6 +251,8 @@ export function parseCsvRows(text) {
       times: parseTimeString(get(r, 'times')),
       room: get(r, 'room') || null,
       aud: parseAud(get(r, 'aud')),
+      professorCode: get(r, 'profCode') || null,
+      courseCode: get(r, 'courseCode') || null,
     });
   }
 
@@ -262,19 +271,23 @@ export function parseCsvRows(text) {
       times: p.times,
       room: p.room,
       aud: p.aud,
+      professorCode: p.professorCode,
+      courseCode: p.courseCode,
     }))
     .filter(Boolean);
   // CSV 도 같은 그물을 통과시킨다 — 사람이 분반 번호를 겹쳐 적어도 분반이 사라지지 않는다.
   return { rows: dedupeSections(rows), periods: [] };
 }
 
+// 열: 이름 열은 사람이 읽는 값, 코드 열(교수코드·과목코드)은 기존 DB 와 정확히 이어 주는 값 — 코드가 있으면 코드를 믿는다.
+export const CSV_HEADER = '과목명,분반,담당교수,학과,강의시간,강의실,대상,교수코드,과목코드';
 export const CSV_TEMPLATE = [
-  '과목명,분반,담당교수,학과,강의시간,강의실,대상',
-  '# 분반을 비우면 과목별로 1,2,3… 자동 부여됩니다. 시간은 "요일+교시"(예: 수1 수2 금1), 연속교시는 수1-2 도 가능. 팀티칭은 대표교수 1명만. 대상은 들을 수 있는 기수·학과(예: 76기:컴퓨터사이버과학과;76기:전자통신공학과), 모든 학과가 들을 수 있으면 비웁니다.',
-  '기초물리학및실험,,김득수,,수1 수2 금1,403,76기:컴퓨터사이버과학과;76기:전자통신공학과',
-  '기초물리학및실험,,김득수,,수5 수6 금3,403,',
-  '대학수학,,이용균,,화6 목3 목4,401,',
-  '대학수학,,이용균,,화5 목1 목2,402,',
+  CSV_HEADER,
+  '# 분반을 비우면 과목별로 1,2,3… 자동 부여됩니다. 시간은 "요일+교시"(예: 수1 수2 금1), 연속교시는 수1-2 도 가능. 팀티칭은 대표교수 1명만. 대상은 들을 수 있는 기수·학과(예: 76기:컴퓨터사이버과학과;76기:전자통신공학과), 모든 학과가 들을 수 있으면 비웁니다. 교수코드·과목코드는 기존 DB의 것을 그대로 적으면 이름과 무관하게 그 교수·과목으로 이어지고(동명이인 구분), 새 교수·과목이면 비웁니다.',
+  '기초물리학및실험,,김득수,,수1 수2 금1,403,76기:컴퓨터사이버과학과;76기:전자통신공학과,,',
+  '기초물리학및실험,,김득수,,수5 수6 금3,403,,,',
+  '대학수학,,이용균,,화6 목3 목4,401,,,',
+  '대학수학,,이용균,,화5 목1 목2,402,,,',
 ].join('\n');
 
 // 기존 DB 의 한 학기 분반 → 업로드 양식과 같은 CSV. 새 편람 CSV 를 이것과 나란히 비교해
@@ -290,47 +303,76 @@ export function exportCatalogCsv(catalog, year, term) {
       const c = courseName.get(s.courseCode);
       const ts = s.sectionTimes ?? [];
       const times = ts.map((t) => `${DAY_NAME[t.dayOfWeek] ?? ''}${t.startPeriod}${t.endPeriod > t.startPeriod ? `-${t.endPeriod}` : ''}`).join(' ');
-      return [c?.name ?? s.courseCode, s.sectionNo, profName.get(s.professorCode) ?? '', c?.department ?? '', times, ts.find((t) => t.room)?.room ?? '', audToCsv(s.aud)];
+      return [c?.name ?? s.courseCode, s.sectionNo, profName.get(s.professorCode) ?? '', c?.department ?? '', times, ts.find((t) => t.room)?.room ?? '', audToCsv(s.aud), s.professorCode ?? '', s.courseCode];
     })
     .sort((a, b) => String(a[0]).localeCompare(String(b[0]), 'ko') || a[1] - b[1]);
-  return ['과목명,분반,담당교수,학과,강의시간,강의실,대상', ...rows.map((r) => r.map((v) => q(String(v))).join(','))].join('\n');
+  return [CSV_HEADER, ...rows.map((r) => r.map((v) => q(String(v))).join(','))].join('\n');
 }
 
 // AI(Claude 등)에게 수강편람을 보여 주며 붙여넣는 요청문 — 양식 파일과 함께 올린다.
+// 편람을 직접 옮겨 적으며 부딪힌 함정(학과별 삭선, 종목별 쪽, 표기 차이, 코드)을 규칙으로 못 박아 둔 것이다.
 export const AI_PROMPT = [
   '첨부한 수강편람(PDF/이미지)을 보고, 첨부한 CSV 양식을 채워서 CSV 파일 하나로 돌려줘.',
-  '- 열: 과목명,분반,담당교수,학과,강의시간,강의실,대상 (첫 줄 헤더와 # 설명 줄은 그대로 둬도 돼)',
-  '- 분반마다 한 줄. 분반 번호를 모르면 비워 둬.',
-  '- 강의시간은 "요일+교시"를 공백으로 구분 (예: 수1 수2 금1). 연속이면 수1-2 도 가능.',
+  '',
+  '[열]',
+  `- ${CSV_HEADER} (첫 줄 헤더와 # 설명 줄은 그대로 둬도 돼)`,
+  '- 분반마다 한 줄. 분반 번호를 모르면 비워 둬. 한 과목 안에서 분반 번호가 겹치면 안 돼.',
+  '- 강의시간은 "요일+교시"를 공백으로 구분 (예: 수1 수2 금1). 연속이면 수1-2 도 가능. 강의실은 편람에 있을 때만.',
   '- 팀티칭이면 대표교수 1명만. 편람에 없는 값은 비워 두고, 절대 추측해서 채우지 마.',
-  '- 쉼표가 들어간 값은 큰따옴표로 감싸고, 설명 없이 CSV 내용만 줘.',
+  '- 쉼표가 들어간 값은 큰따옴표로 감싸. 교수가 "시간강사/전문경력인사/신임교수"처럼 이름이 아니면 교수 칸을 비워.',
+  '',
+  '[대상 — 붉은 삭선]',
   '- 편람은 학과별 쪽마다 분반을 적고, 붉은 삭선(취소선)은 폐강이 아니라 "그 학과는 그 분반을 못 듣는다"는 표시야.',
-  '  모든 학과 쪽에서 삭선인 분반만 빼고, 나머지는 한 분반을 한 줄로 적어. 같은 분반이 여러 학과 쪽에 나와도 한 줄만.',
+  '- 모든 학과 쪽에서 삭선인 분반만 빼고, 나머지는 한 분반을 한 줄로 적어. 같은 분반이 여러 학과 쪽에 나와도 한 줄만.',
   '- 대상 열: 삭선이 아닌(=들을 수 있는) 학과를 "76기:컴퓨터사이버과학과;76기:전자통신공학과"처럼 ;로 이어 적어(기수는 편람 표지의 기수).',
-  '  모든 학과에 열려 있거나 학과별 구분이 없으면 비워 둬. 그 기수 전체면 "78기:전체".',
+  '  모든 학과에 열려 있거나 학과별 구분이 없으면 비워 둬. 그 기수 전체면 "78기:전체". 여러 기수 편람이면 기수마다 적어.',
+  '- 같은 과목·같은 교수·같은 시간이 기수만 달리 나오면(예: 체육Ⅲ과 체육Ⅳ의 같은 종목 반) 한 줄로 합치고 대상에 두 기수를 모두 적어.',
+  '',
+  '[표기]',
+  '- 체육Ⅲ/Ⅳ(축구) 같은 종목 과목은 종목 이름만("축구","럭비","배구","테니스")으로 적어.',
+  '- 무도Ⅲ(유도)·무도Ⅲ(태권도)·무도Ⅲ(검도)처럼 종목별 쪽이 따로 있으면 "무도Ⅲ" 한 과목으로 합치고, 분반 번호는 기존 강의의 무도 번호 방식을 따라 겹치지 않게 다시 매겨.',
+  '- 타 학과 교차개설 표기(예: "AIⅡ(네트워크 모형 및 기계학습)")는 괄호 안의 실제 과목명으로 적어.',
+  '- 로마숫자/아라비아 숫자, 띄어쓰기, 제2외국어 표기는 [기존 강의]에 있는 표기를 따라(예: 1학기는 숫자 표기).',
+  '',
+  '[마지막 점검 — 돌려주기 전에 스스로 확인]',
+  '- 같은 과목에서 분반 번호가 겹치지 않는가 / 같은 교수가 같은 시간에 두 반을 가르치지 않는가 / 삭선 분반을 넣지 않았는가.',
+  '- 의심스러운 줄은 CSV 맨 끝에 "# 확인 필요: ..." 주석 줄로 적어(주석 줄은 업로드할 때 무시돼). 그 외 설명은 붙이지 마.',
 ].join('\n');
 
 // 전달 세트에만 붙는 규칙 — 같은 파일 안에 [기존 강의]·[교수 목록]이 있을 때만 말이 된다.
-const MATCH_RULE = '- 과목명·담당교수 표기는 이 파일의 [기존 강의]·[교수 목록]에 이미 있는 이름이면 반드시 그 표기(숫자·띄어쓰기·풀네임)로 맞춰. 없는 이름만 편람 표기 그대로 새로 적어.';
+const MATCH_RULE = [
+  '',
+  '[기존 DB와 맞추기 — 이 파일의 [기존 강의]·[교수 목록]·[이수과정 과목명] 사용]',
+  '- 과목명·담당교수 표기는 이 파일에 이미 있는 이름이면 반드시 그 표기(숫자·띄어쓰기·풀네임)로 맞춰. 없는 이름만 편람 표기 그대로 새로 적어.',
+  '- 같은 과목·교수가 [기존 강의]에 있으면 그 줄의 과목코드·교수코드를 그대로 복사해서 적어. 동명이인(예: 이상현 — 학과가 다름)은 코드로 구분되니 학과·과목 이력으로 알맞은 쪽을 골라.',
+  '- 새 과목·새 교수라서 목록에 없으면 코드 칸은 비워 둬(업로드할 때 새로 만들어져).',
+  '- [이수과정 과목명]에 있는 과목이 편람에 없으면 그 학기에 안 열린 것이니 억지로 만들지 말고 "# 확인 필요" 주석으로만 알려줘.',
+].join('\n');
 
 // AI(Claude 등)에게 한 번에 넘길 세트: 요청문 + 양식 + 기존 강의(최근 2개 학기) + 교수 목록을 파일 하나로.
 // shortcut: 파일 하나(.md)로 묶음(zip 라이브러리 없음), 필요하면 zip 으로 바꾼다.
-export function buildAiBundle(catalog) {
+export function buildAiBundle(catalog, curricula = []) {
   const sems = [...new Set((catalog?.sections ?? []).map((s) => `${s.year}-${s.term}`))]
     .map((k) => k.split('-').map(Number))
     .sort((a, b) => b[0] - a[0] || b[1] - a[1])
     .slice(0, 2);
   const profs = [...(catalog?.professors ?? [])]
-    .sort((a, b) => a.name.localeCompare(b.name, 'ko'))
-    .map((p) => `${p.name}${p.department ? `,${p.department}` : ''}`);
+    .sort((a, b) => a.name.localeCompare(b.name, 'ko') || a.code.localeCompare(b.code))
+    .map((p) => `${p.name},${p.department ?? ''},${p.code}`);
+  // 기수별 이수과정 과목명 — 편람에 이 과목들이 빠짐없이 있는지, 표기가 맞는지 AI 가 대조할 수 있게.
+  const cur = curricula.flatMap((c) => [
+    `# ${c.cohort}기`,
+    ...[...new Set((c.courses ?? []).flatMap((x) => [x.name, ...(x.aka ?? [])]))].sort((a, b) => a.localeCompare(b, 'ko')),
+  ]);
   return [
     '# 강의 일괄등록 AI 전달 세트',
     '이 파일과 수강편람(PDF/이미지)을 함께 AI에게 주세요. AI가 돌려준 CSV를 Admin → CSV 강의 일괄등록에 그대로 올립니다.',
     '',
     '## [요청문]', AI_PROMPT, MATCH_RULE, '',
     '## [양식 CSV]', '```csv', CSV_TEMPLATE, '```', '',
-    ...sems.flatMap(([y, t]) => [`## [기존 강의] ${y}-${t} (과목명,분반,담당교수,학과,강의시간,강의실,대상)`, '```csv', exportCatalogCsv(catalog, y, t), '```', '']),
-    '## [교수 목록] (이름,학과)', '```', ...profs, '```', '',
+    ...sems.flatMap(([y, t]) => [`## [기존 강의] ${y}-${t} (${CSV_HEADER})`, '```csv', exportCatalogCsv(catalog, y, t), '```', '']),
+    '## [교수 목록] (이름,학과,교수코드)', '```', ...profs, '```', '',
+    ...(cur.length ? ['## [이수과정 과목명] (기수별 — 편람에 이 과목들이 열렸는지 대조용)', '```', ...cur, '```', ''] : []),
   ].join('\n');
 }
 
@@ -454,6 +496,37 @@ export function reconcile(rows, periods, catalog, year, term) {
   const profs = catalog?.professors ?? [];
   const sections = catalog?.sections ?? [];
 
+  // 코드가 적힌 행은 이름보다 코드를 믿는다(동명이인·표기 차이에도 정확히 그 과목/교수로 간다).
+  // 없는 코드는 무시하고 이름으로 매칭한다. 같은 이름의 서로 다른 교수 코드가 한 파일에 둘 이상이면
+  // 이름 뒤에 (코드)를 붙여 구분한다 — 이후 단계는 '교수 이름'을 키로 쓰기 때문이다.
+  const profByCode = new Map(profs.map((p) => [p.code, p]));
+  const courseByCode = new Map(courses.map((c) => [c.code, c]));
+  const codesByName = new Map();
+  for (const r of rows) {
+    const p = r.professorCode && profByCode.get(r.professorCode);
+    if (p) (codesByName.get(p.name) ?? codesByName.set(p.name, new Set()).get(p.name)).add(p.code);
+  }
+  const lockedProf = new Map();    // 키(이름 또는 이름(코드)) → 교수코드
+  const notes = [];
+  const badCodes = new Set();
+  rows = rows.map((r) => {
+    let x = r;
+    if (r.courseCode) {
+      const c = courseByCode.get(r.courseCode);
+      if (c) x = { ...x, course: c.name }; else badCodes.add(`과목코드 ${r.courseCode}`);
+    }
+    if (r.professorCode) {
+      const p = profByCode.get(r.professorCode);
+      if (p) {
+        const key = (codesByName.get(p.name)?.size ?? 0) > 1 ? `${p.name}(${p.code})` : p.name;
+        lockedProf.set(key, p.code);
+        x = { ...x, professor: key };
+      } else badCodes.add(`교수코드 ${r.professorCode}`);
+    }
+    return x;
+  });
+  if (badCodes.size) notes.push(`DB에 없는 코드는 무시하고 이름으로 찾았어요: ${[...badCodes].join(', ')}`);
+
   const courseByName = new Map();
   for (const c of courses) if (!courseByName.has(c.name)) courseByName.set(c.name, c);
   // 교수는 이름 글자 그대로가 아니라 정규화 키(공백·대소문자 무시)로 찾는다 —
@@ -469,7 +542,7 @@ export function reconcile(rows, periods, catalog, year, term) {
   //   2) 기존 교수 이름의 '짧은 판'이고 후보가 하나뿐이면 그 DB 이름으로 ("Justin" → "Justin Bunting")
   //   3) DB 에 없고 파일 안에서만 길고 짧은 변형이 섞였으면 긴 쪽으로 통일(한 파일이 교수를 두 벌 만들지 않게)
   // 후보가 둘 이상이면 통일하지 않고 그대로 둔다 → 아래에서 'ambiguous' 로 사람이 고른다.
-  const rawNames = [...new Set(rows.map((r) => r.professor).filter(Boolean))];
+  const rawNames = [...new Set(rows.map((r) => r.professor).filter((n) => n && !lockedProf.has(n)))];
   const canonOf = new Map();
   const nearMatched = new Set();   // 짧은 이름으로 기존 교수를 찾아낸 표준 이름(관리자가 확인해야 함)
   for (const n of rawNames) {
@@ -481,7 +554,7 @@ export function reconcile(rows, periods, catalog, year, term) {
     canonOf.set(n, longer ?? n);
   }
   const rws = rows.map((r) => (
-    r.professor && canonOf.get(r.professor) !== r.professor
+    r.professor && canonOf.has(r.professor) && canonOf.get(r.professor) !== r.professor
       ? { ...r, professor: canonOf.get(r.professor) }
       : r
   ));
@@ -516,6 +589,10 @@ export function reconcile(rows, periods, catalog, year, term) {
   // 교수 해석(매칭/신규/비슷한이름/동명이인)
   const profNames = [...new Set(rws.map((r) => r.professor).filter(Boolean))];
   const professors = profNames.map((name) => {
+    if (lockedProf.has(name)) {
+      const p = profByCode.get(lockedProf.get(name));
+      return { name, aliases: [], code: p.code, action: 'match', locked: true, department: p.department ?? profDept.get(name) ?? null, candidates: [] };
+    }
     const aliases = aliasOf.get(name) ?? [];
     const exact = profsByKey.get(profKey(name)) ?? [];
     // 정확히 같은 이름이 없을 때만 '비슷한 이름'을 후보로 올린다(성 누락·외자 띄어쓰기).
@@ -626,6 +703,7 @@ export function reconcile(rows, periods, catalog, year, term) {
     periods, includePeriods: periods.length > 0,
     professors: professors.sort((a, b) => a.name.localeCompare(b.name, 'ko')),
     courses: courseList,
+    notes,                       // 코드 무시 등 올릴 때 알려 줄 일반 안내(문자열 목록)
     conflicts,                   // 같은 교수·같은 교시 — 파싱 오류 신호. 적용은 막지 않고 보여만 준다.
     stale,   // 삭제는 화면에서 항목별로 골라야만(체크박스) 일어난다 (생도 시간표에 담긴 분반이 CASCADE 로 함께 사라짐)
     semesterLooksOff,             // 연도·학기 오입력 의심 — UI 가 눈에 띄는 경고를 띄운다.

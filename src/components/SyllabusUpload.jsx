@@ -264,6 +264,9 @@ export default function SyllabusUpload({ defaultYear = 2026, defaultTerm = 1, on
               위 연도/학기와 아래 "이 파일에 없는 기존 분반" 목록을 확인한 뒤 적용하세요.
             </p>
           )}
+          {plan.notes?.length > 0 && (
+            <p className="error-msg">코드 확인: {plan.notes.slice(0, 5).join(' / ')}{plan.notes.length > 5 ? ` 외 ${plan.notes.length - 5}건` : ''}</p>
+          )}
           <div className="syl-stats">
             <span className="tag tag-success">과목 {plan.stats.courses}</span>
             <span className="tag tag-primary">신규과목 {plan.stats.newCourses}</span>
