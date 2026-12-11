@@ -25,6 +25,7 @@ export function readDraft(uid) {
       .filter((p) => p && typeof p.code === 'string')
       .map((p) => ({
         code: p.code,
+        ...(typeof p.pool === 'string' ? { pool: p.pool } : {}),   // 택1 묶음 표시
         offKeys: Array.isArray(p.offKeys) ? p.offKeys.filter((k) => typeof k === 'string') : [],
         // 분반 id 는 옛 BIGINT 대체키가 아니라 Firestore 문서ID(자연키) 문자열이다 — Number.isInteger 로
         // 거르면 전부 버려진다(2026-08-31 이관, 대리키 제거).

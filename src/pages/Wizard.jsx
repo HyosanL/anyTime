@@ -9,7 +9,7 @@ import {
   listTimetables, createTimetable, renameTimetable, setPrimaryTimetable, deleteTimetable,
   addSections, findEmptyTimetables, selectTimetable, isOverlapError,
 } from '../lib/timetable';
-import { generateCombos, pickDiverse, groupByTime, deriveNoClass, timeKey, SORTS, DEFAULT_SORT } from '../lib/wizard';
+import { generateCombos, mergePools, pickDiverse, groupByTime, deriveNoClass, timeKey, SORTS, DEFAULT_SORT } from '../lib/wizard';
 import { readDraft, writeDraft, clearDraft } from '../lib/wizardDraft';
 import { coursesFor, electiveStatus, electivesOf, gradeOf, isDone, isElectiveSlot, isOption, majorOnlyNames, matchGrades, matchOpen, nameOf, semesterTodo, statusOf } from '../lib/curriculum';
 import { normName } from '../lib/exam';
@@ -177,6 +177,7 @@ export default function Wizard() {
           .filter((p) => codeSet.has(p.code))
           .map((p) => ({
             code: p.code,
+            ...(p.pool ? { pool: p.pool } : {}),
             offKeys: (p.offKeys ?? []).filter((k) => keysByCode.get(p.code)?.has(k)),
             offSecs: (p.offSecs ?? []).filter((id) => idSet.has(id)),
           }));
@@ -312,7 +313,7 @@ export default function Wizard() {
           .filter((g) => !offKeys.has(g.key))
           .map((g) => ({ ...g, sections: g.sections.filter((s) => !offSecs.has(s.id)) }))
           .filter((g) => g.sections.length > 0);
-        return { course: c, offKeys, offSecs, options };
+        return { course: c, offKeys, offSecs, options, pool: p.pool };
       })
       .filter(Boolean),
     [picked, courses]
@@ -364,15 +365,17 @@ export default function Wizard() {
     });
     resetResults();
   }
-  const chip = (code, codes, n) => (
-    <button key={code} type="button" className="wz-pick" aria-pressed={pickedCodes.has(code)} onClick={() => pickChoice(codes, code, n)}>
+  const chip = (code, codes, n, pool) => (
+    <button key={code} type="button" className="wz-pick" aria-pressed={pickedCodes.has(code)} onClick={() => pickChoice(codes, code, n, pool)}>
       {courses.get(code)?.name}
     </button>
   );
-  // 택1 칸의 칩: 누르면 담고, 다시 누르면 뺀다. n개가 다 찼으면 가장 먼저 고른 것을 바꿔 담는다.
-  function pickChoice(codes, code, n) {
+  // 택1 칸의 칩. 1개만 듣는 칸(n=1)은 여러 개를 눌러 둘 수 있다 — 같은 pool 로 묶여 후보마다 그중 하나만 들어간다.
+  // 여러 개(n>1)를 듣는 칸은 묶음을 만들 수 없어, 다 찼으면 가장 먼저 고른 것을 바꿔 담는다. 담은 칩을 다시 누르면 뺀다.
+  function pickChoice(codes, code, n, pool) {
     setPicked((prev) => {
       if (prev.some((p) => p.code === code)) return prev.filter((p) => p.code !== code);
+      if (n === 1) return [...prev, { code, pool, offKeys: [], offSecs: [] }];
       const inLine = prev.filter((p) => codes.includes(p.code));
       const rest = inLine.length >= n ? prev.filter((p) => p.code !== inLine[0].code) : prev;
       return [...rest, { code, offKeys: [], offSecs: [] }];
@@ -380,10 +383,19 @@ export default function Wizard() {
     resetResults();
   }
 
+  // 생성기에 넘기는 과목. 같은 택1 묶음(pool)의 과목들은 '이 중 하나만 듣는다'이므로 한 과목처럼 합친다 —
+  // 그 과목의 시간 묶음 = 묶음 안 모든 과목의 시간 묶음. 후보 하나는 그중 하나만 고르게 된다.
+  const genCourses = useMemo(() => mergePools(items), [items]);
+  const poolSize = useMemo(() => {
+    const m = {};
+    for (const it of items) if (it.pool) m[it.pool] = (m[it.pool] ?? 0) + 1;
+    return m;
+  }, [items]);
+
   // 겹침을 따지기 전의 '켠 시간 묶음의 곱' — 후보가 얼마나 쏟아질지 미리 가늠하는 값.
   const roughCount = useMemo(
-    () => items.reduce((n, it) => n * Math.max(1, it.options.length), 1),
-    [items]
+    () => genCourses.reduce((n, c) => n * Math.max(1, c.options.length), 1),
+    [genCourses]
   );
 
   // 표시 요일: 평일 + 실제로 쓰이는 토·일
@@ -420,12 +432,12 @@ export default function Wizard() {
   const raw = useMemo(() => {
     if (step < 4 || items.length === 0) return null;
     return generateCombos({
-      courses: items.map((it) => ({ code: it.course.code, name: it.course.name, options: it.options })),
+      courses: genCourses,
       blocked,
       periodNos,
       noClass,
     });
-  }, [step, items, blocked, periodNos, noClass]);
+  }, [step, items, genCourses, blocked, periodNos, noClass]);
 
   // 화면에 올릴 후보 — 성격이 서로 다른 것부터 SHOW_LIMIT 개.
   const view = useMemo(
@@ -572,7 +584,7 @@ export default function Wizard() {
     resetResults();
   }
 
-  const emptyCourses = items.filter((it) => it.options.length === 0);
+  const emptyCourses = genCourses.filter((c) => c.options.length === 0);
   const canStep3 = items.length > 0 && emptyCourses.length === 0;
 
   // ── 후보 고르기 ──────────────────────────────────────────────────────
@@ -845,13 +857,15 @@ export default function Wizard() {
                               <p className="wz-find-name">{nameOf(c)}{c.optional ? ' (선택)' : ''}</p>
                               <p className="wz-find-sub">
                                 {kind === 'match' && (pickedCodes.has(codes[0]) ? '담았어요' : `${courses.get(codes[0])?.name} · 분반 ${courses.get(codes[0])?.sections.length}개`)}
-                                {kind === 'choice' && `${isElectiveSlot(c) ? '이번 학기 개설 과목 중 ' : ''}${n}개 선택 · ${got}/${n} 담음`}
+                                {kind === 'choice' && (n === 1
+                                  ? `${isElectiveSlot(c) ? '이번 학기 개설 과목 중 ' : ''}하나만 들어요 · 여러 개 담아 두면 후보마다 그중 하나만 넣어요 (${got}개 담음)`
+                                  : `${isElectiveSlot(c) ? '이번 학기 개설 과목 중 ' : ''}${n}개 선택 · ${got}/${n} 담음`)}
                                 {kind === 'elective' && '이번 학기 개설된 후보가 없어요. 아래 검색에서 직접 고르세요.'}
                                 {kind === 'none' && '이번 학기 개설이 확인되지 않아요. 아래 검색에서 찾아보세요.'}
                               </p>
                               {kind === 'choice' && !isElectiveSlot(c) && (
                                 <div className="wz-picks">
-                                  {codes.map((code) => chip(code, codes, n))}
+                                  {codes.map((code) => chip(code, codes, n, c.id))}
                                 </div>
                               )}
                               {/* 교양선택은 분야별로 — 아직 안 들은 분야를 먼저, 이미 들은 분야는 무엇을 들었는지 알려 준다 */}
@@ -870,7 +884,7 @@ export default function Wizard() {
                                             ? <span className="is-have">이미 들음 · {a.taken.join(', ')}</span>
                                             : <span className="is-none">아직 안 들음</span>}
                                         </p>
-                                        <div className="wz-picks">{cs.map((code) => chip(code, codes, n))}</div>
+                                        <div className="wz-picks">{cs.map((code) => chip(code, codes, n, c.id))}</div>
                                       </div>
                                     ))}
                                 </>
@@ -932,7 +946,10 @@ export default function Wizard() {
                     <span className="wz-dot" style={{ background: colorOf(it.course.code) }} aria-hidden="true" />
                     <div className="wz-find-body">
                       <p className="wz-find-name">{it.course.name}</p>
-                      <p className="wz-find-sub">{it.course.code} · 분반 {it.course.sections.length}개</p>
+                      <p className="wz-find-sub">
+                        {it.course.code} · 분반 {it.course.sections.length}개
+                        {poolSize[it.pool] > 1 && <span className="wz-chip is-good"> 택1 묶음 · 이 중 하나만 들어요</span>}
+                      </p>
                     </div>
                     <button className="btn-remove btn-sm" onClick={() => dropCourse(it.course.code)}>제거</button>
                   </li>
@@ -972,10 +989,11 @@ export default function Wizard() {
                 const allSecs = it.course.sections.length;                    // 이 과목의 분반 총수
                 const onSecs = it.options.reduce((k, g) => k + g.sections.length, 0);   // 켠 분반 수
                 return (
-                  <li key={it.course.code} className={`wz-course${n === 0 ? ' is-bad' : ''}`}>
+                  <li key={it.course.code} className={`wz-course${n === 0 && !it.pool ? ' is-bad' : ''}`}>
                     <div className="wz-course-head">
                       <span className="wz-dot" style={{ background: colorOf(it.course.code) }} aria-hidden="true" />
                       <span className="wz-course-name">{it.course.name}</span>
+                      {poolSize[it.pool] > 1 && <span className="wz-chip is-good">택1</span>}
                       <span className={`wz-count${onSecs < allSecs ? ' is-narrow' : ''}`}>
                         분반 {onSecs}/{allSecs}
                       </span>

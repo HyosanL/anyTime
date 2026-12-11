@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { coursesFor, gradeOf, statusOf, summarize, matchGrades, nameOf, oldNameOf, electiveStatus, matchOpen, semesterTodo, majorOnlyNames } from './curriculum.js';
+import { generateCombos, mergePools } from './wizard.js';
 import { unzip, parseWorkbook, splitItems, myExams, cellDate, rangeOf, normName, editColumn, linkKey, searchNames } from './exam.js';
 
 // 작은 예시 데이터. 실제 교육과정은 DB(curricula)에 있고 관리 화면에서 고친다.
@@ -164,4 +165,22 @@ test('마법사 연동: 이수과정 과목을 그 학기 개설 과목에 잇�
   const cur = { cohort: 78 };
   const todo = semesterTodo(cur, [{ id: 'a', year: 2, term: 1 }, { id: 'b', year: 2, term: 1 }, { id: 'c', year: 2, term: 2 }], 2027, 1, { a: true });
   assert.deepEqual(todo.map((c) => c.id), ['b']);
+});
+
+test('택1 묶음: 여러 개를 담아도 후보마다 그중 하나만 들어간다', () => {
+  const sec = (courseCode, day, start) => ({ id: `${courseCode}${day}${start}`, courseCode, courseName: courseCode, times: [{ dayOfWeek: day, startPeriod: start, endPeriod: start }] });
+  const grp = (s) => ({ key: `${s.times[0].dayOfWeek}:${s.times[0].startPeriod}`, times: s.times, sections: [s] });
+  const item = (code, day, start, pool) => ({ course: { code, name: code }, options: [grp(sec(code, day, start))], pool });
+  // 필수 R(월1) + 택1 {E1(화1), E2(수1)}
+  const merged = mergePools([item('R', 1, 1), item('E1', 2, 1, 'p'), item('E2', 3, 1, 'p')]);
+  assert.equal(merged.length, 2);
+  const { combos } = generateCombos({ courses: merged, blocked: new Set(), periodNos: [1, 2, 3, 4] });
+  assert.equal(combos.length, 2);
+  for (const c of combos) assert.equal(c.groups.filter((g) => g.sections[0].courseCode.startsWith('E')).length, 1);
+  // 묶음이 아니면 둘 다 들어간다(기존 동작)
+  const plain = generateCombos({ courses: mergePools([item('R', 1, 1), item('E1', 2, 1), item('E2', 3, 1)]), blocked: new Set(), periodNos: [1, 2, 3, 4] });
+  assert.equal(plain.combos.length, 1);
+  // 묶음 안 한 과목이 시간이 겹쳐 못 들어가도 다른 과목으로 후보가 나온다
+  const clash = generateCombos({ courses: mergePools([item('R', 1, 1), item('E1', 1, 1, 'p'), item('E2', 3, 1, 'p')]), blocked: new Set(), periodNos: [1, 2, 3, 4] });
+  assert.equal(clash.combos.length, 1);
 });
