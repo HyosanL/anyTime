@@ -45,12 +45,6 @@ export default function SyllabusUpload({ defaultYear = 2026, defaultTerm = 1, on
     const [lib, catalog] = await Promise.all([import('../lib/syllabus'), getCatalog({ force: true }).catch(() => null)]);
     downloadCsv('AI전달세트.md', lib.buildAiBundle(catalog || {}));
   }
-  async function exportExisting() {
-    const [lib, catalog] = await Promise.all([import('../lib/syllabus'), getCatalog({ force: true }).catch(() => null)]);
-    const text = lib.exportCatalogCsv(catalog || {}, Number(year), Number(term));
-    if (text.split('\n').length < 2) { alert(`${year}-${term} 학기에 등록된 분반이 없습니다. 연도·학기를 바꿔 보세요.`); return; }
-    downloadCsv(`기존강의_${year}-${term}.csv`, text);
-  }
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(null);
   const [plan, setPlan] = useState(null);
@@ -208,17 +202,17 @@ export default function SyllabusUpload({ defaultYear = 2026, defaultTerm = 1, on
     <div className="syl">
       <ol className="syl-steps">
         <li>
-          <b>양식 받기</b> — 빈 CSV 양식을 내려받습니다.
+          <b>AI 전달 세트 받기</b> — 요청문·CSV 양식·기존 강의(최근 2개 학기)·교수 목록이 든 파일 하나를 내려받습니다.
           <div className="adm-btn-row">
               </div>
         </li>
         <li>
-          <b>AI에게 채워 달라고 하기</b> — Claude 같은 AI에 <b>수강편람 PDF와 이 양식</b>을 올리고 아래 요청문을 붙여넣습니다. 돌려받은 CSV를 저장하세요.
+          <b>AI에게 맡기기</b> — Claude 같은 AI에 <b>전달 세트 파일과 수강편람(PDF/이미지)</b>을 함께 올립니다. AI가 기존 과목명·교수명에 맞춰 정리한 CSV를 돌려주면 저장하세요. 파일을 못 올리는 AI라면 요청문만 복사해 붙여넣어도 됩니다.
           <div className="adm-btn-row">
-            <button className="btn-ghost btn-sm" type="button" onClick={() => import('../lib/syllabus').then((l) => navigator.clipboard.writeText(l.AI_PROMPT).then(() => setCopied(true)))}>{copied ? '복사됨' : '요청문 복사'}</button>
+            <button className="btn-ghost btn-sm" type="button" onClick={() => import('../lib/syllabus').then((l) => navigator.clipboard.writeText(l.AI_PROMPT).then(() => setCopied(true)))}>{copied ? '복사됨' : '요청문만 복사'}</button>
           </div>
         </li>
-        <li><b>업로드</b> — 아래에 올리면 기존 DB와 대조합니다. 적용 전에 결과를 꼭 훑어보세요(교수는 이름으로 매칭).</li>
+        <li><b>정리된 CSV 올리기</b> — 아래에 올리면 기존 DB와 대조합니다. 새 과목·비슷한 이름·새 교수 목록을 훑어보고 적용하세요.</li>
       </ol>
 
       <label className="note syl-partial">
@@ -239,9 +233,7 @@ export default function SyllabusUpload({ defaultYear = 2026, defaultTerm = 1, on
           <span className="board-file-label">CSV 파일 선택{file ? ` · ${file.name}` : ''}</span>
           <input type="file" accept=".csv,text/csv,text/plain" onChange={(e) => { setFile(e.target.files?.[0] || null); resetOut(); }} />
         </label>
-        <button className="btn-ghost btn-sm" type="button" onClick={() => import('../lib/syllabus').then((l) => downloadCsv('강의일괄등록_양식.csv', l.CSV_TEMPLATE))}>양식 내려받기</button>
         <button className="btn-add btn-sm" type="button" onClick={downloadAiBundle}>AI 전달 세트 내려받기</button>
-        <button className="btn-ghost btn-sm" type="button" onClick={exportExisting}>기존 강의 내려받기({year}-{term})</button>
       </div>
       <label className="field syl-paste">
         <span className="field-label">또는 CSV 붙여넣기</span>

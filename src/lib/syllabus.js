@@ -314,7 +314,7 @@ export function buildAiBundle(catalog) {
     .map((p) => `${p.name}${p.department ? `,${p.department}` : ''}`);
   return [
     '# 강의 일괄등록 AI 전달 세트',
-    '이 파일과 수강편람(PDF/이미지)을 함께 AI에게 주세요. 돌려받은 CSV를 Admin → CSV 강의 일괄등록에 올립니다.',
+    '이 파일과 수강편람(PDF/이미지)을 함께 AI에게 주세요. AI가 돌려준 CSV를 Admin → CSV 강의 일괄등록에 그대로 올립니다.',
     '',
     '## [요청문]', AI_PROMPT, '',
     '## [양식 CSV]', '```csv', CSV_TEMPLATE, '```', '',
