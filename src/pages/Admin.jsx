@@ -833,7 +833,7 @@ export default function Admin() {
         )}
 
         {on('csv') && (
-          <Card icon="📄" title="CSV 강의 일괄등록" desc="AI에게 전달하고, AI가 정리해 준 CSV를 올리는 기능입니다. ① AI 전달 세트(요청문·양식·기존 강의·교수 목록)를 받아 ② 수강편람과 함께 AI에 맡기고 ③ 돌려받은 CSV를 올리면 기존 DB와 대조 후 적용합니다. 기존 과목명·교수명에 맞춰 정리되므로 같은 과목이 새로 중복 생성되는 일이 줄어듭니다.">
+          <Card icon="📄" title="CSV 강의 일괄등록" desc="AI에게 전달하고, AI가 정리해 준 CSV를 올리는 기능입니다. ① AI 전달 세트(요청문·양식·기존 강의·교수 목록·이수과정 과목명)를 받아 ② 수강편람과 함께 AI에 맡기고 ③ 돌려받은 CSV를 올리면 기존 DB·이수과정과 대조해 '확인할 것'(항상 겹치는 필수 과목, 열린 분반 없음, 교수 충돌 등)만 먼저 보여 주고 적용합니다. 교수코드·과목코드 열이 있으면 이름보다 코드로 먼저 맞춥니다.">
             <SyllabusUpload
               defaultYear={cat?.semesters?.find((s) => s.isCurrent)?.year || 2026}
               defaultTerm={cat?.semesters?.find((s) => s.isCurrent)?.term || 1}
