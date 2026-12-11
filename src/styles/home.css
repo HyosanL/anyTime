@@ -320,7 +320,11 @@
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--r-sm);
+  line-height: 1.5;
+  word-break: keep-all;        /* 한글을 글자 중간에서 끊지 않는다("있/어요") — 단어 단위로 줄바꿈 */
+  overflow-wrap: break-word;
 }
+.tt-draft-note .link-btn { padding: 0.2rem 0; white-space: nowrap; }
 
 /* 새 학기가 시작됐는데 지난 학기 시간표를 보고 있을 때의 유도 배너(정보 톤 — 경고 아님) */
 .tt-sem-banner {
@@ -335,6 +339,8 @@
   font-size: 0.82rem;
   color: var(--text);
   line-height: 1.45;
+  word-break: keep-all;
+  overflow-wrap: break-word;
 }
 .tt-sem-banner-actions {
   display: flex;
