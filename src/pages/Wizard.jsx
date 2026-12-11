@@ -253,18 +253,24 @@ export default function Wizard() {
     [catalog, sem]
   );
 
-  const [showClosed, setShowClosed] = useState(false);      // 내 과에 닫힌 분반까지 보기
   const allSections = useMemo(
     () => (catalog && sem ? buildSections(catalog, sem).sections : []),
     [catalog, sem]
   );
   const myCohort = study?.state?.cohort;
   const myMajor = study?.state?.majorId;
-  const sections = useMemo(
-    () => (showClosed ? allSections : allSections.filter((s) => openTo(s.aud, myCohort, myMajor))),
-    [allSections, showClosed, myCohort, myMajor]
-  );
-  const closedSecs = useMemo(() => allSections.filter((s) => !openTo(s.aud, myCohort, myMajor)).length, [allSections, myCohort, myMajor]);
+  // 편람의 붉은 삭선 = 그 과는 그 분반을 못 듣는다. 못 듣는 분반은 후보 계산에서 빼고, 분반 고르기에 '수강 불가'로 따로 보여 준다.
+  const sections = useMemo(() => allSections.filter((s) => openTo(s.aud, myCohort, myMajor)), [allSections, myCohort, myMajor]);
+  const closedByCourse = useMemo(() => {
+    const m = new Map();
+    for (const s of allSections) {
+      if (openTo(s.aud, myCohort, myMajor)) continue;
+      (m.get(s.courseCode) ?? m.set(s.courseCode, []).get(s.courseCode)).push(s);
+    }
+    for (const l of m.values()) l.sort((a, b) => a.sectionNo - b.sectionNo);
+    return m;
+  }, [allSections, myCohort, myMajor]);
+  const closedSecs = useMemo(() => [...closedByCourse.values()].reduce((n, l) => n + l.length, 0), [closedByCourse]);
 
   const periodNos = useMemo(
     () => [...(catalog?.periods ?? [])].map((p) => p.no).sort((a, b) => a - b),
@@ -851,12 +857,7 @@ export default function Wizard() {
             )}
             {closedSecs > 0 && (
               <p className="wz-find-sub">
-                {showClosed
-                  ? `내 과가 못 듣는 분반 ${closedSecs}개까지 모두 보여요(편람에서 붉은 삭선 = 다른 과 전용이라 신청할 수 없어요). `
-                  : `편람 기준으로 내 과(${myCohort}기 ${study.list.find((c) => c.cohort === myCohort)?.majors.find((m) => m.id === myMajor)?.name ?? ''})가 들을 수 있는 분반만 보여요 · 다른 과 전용 ${closedSecs}개 숨김. `}
-                <button type="button" className="link-btn" onClick={() => setShowClosed((v) => !v)}>
-                  {showClosed ? '내 과 분반만 보기' : '전체 보기'}
-                </button>
+                편람에서 붉은 삭선인 분반은 내 과가 못 듣는 분반이라 담지 못해요({closedSecs}개). 분반을 고르는 화면에 <b>수강 불가</b>로 표시됩니다.
               </p>
             )}
             {fromCur && (
@@ -1099,6 +1100,23 @@ export default function Wizard() {
                           </li>
                         );
                       })}
+                      {(closedByCourse.get(it.course.code) ?? []).map((s) => (
+                        <li key={s.id}>
+                          <div className="wz-sec-row">
+                            <label className="wz-sec is-closed">
+                              <input type="checkbox" checked={false} disabled readOnly />
+                              <span className="wz-sec-body">
+                                <span className="wz-sec-top">
+                                  <span className="wz-sec-no">{s.sectionNo}분반</span>
+                                  <span className="wz-sec-prof">{s.professorName ?? '교수 미정'}</span>
+                                  <span className="wz-closed-tag">내 과 수강 불가</span>
+                                </span>
+                                <span className="wz-sec-time">{formatTimes(s.times)}</span>
+                              </span>
+                            </label>
+                          </div>
+                        </li>
+                      ))}
                     </ul>
 
                     {n === 0 && <p className="wz-warn">분반을 하나 이상 켜거나, 이 과목을 빼세요.</p>}

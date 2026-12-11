@@ -700,3 +700,8 @@
   .wz-sorts { grid-template-columns: 1fr; }
   .wz-bar-back { flex: 0 0 4.5rem; }
 }
+
+/* 내 과가 못 듣는 분반(편람 붉은 삭선) — 담을 수 없다는 걸 한눈에 */
+.wz-sec.is-closed { opacity: .6; cursor: not-allowed; background: transparent; border-style: dashed; }
+.wz-sec.is-closed .wz-sec-no, .wz-sec.is-closed .wz-sec-time { text-decoration: line-through; }
+.wz-closed-tag { color: var(--danger); font-weight: 600; font-size: .78rem; white-space: nowrap; }
