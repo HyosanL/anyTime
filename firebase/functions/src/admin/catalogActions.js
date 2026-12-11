@@ -655,6 +655,12 @@ async function applySyllabusMeta(uid, payload) {
 
 // AI 편람 일괄등록 2단계: 과목(병합/신규) + 분반 + 강의시간.
 // partial=true: 이미 있는 분반은 존재만 보장하고, 빈 칸(교수 미정·강의실 미정)만 채운다.
+// 분반의 대상(기수:학과 id 목록, 예 ["76:cs","78:*"]) — 형식이 맞는 것만 저장한다. 없으면 모두에게 열린 분반.
+function audOf(se) {
+  const a = Array.isArray(se.aud) ? se.aud.filter((x) => typeof x === 'string' && /^\d{2,3}:(\*|[a-z]{2,5})$/.test(x)) : [];
+  return a.length ? [...new Set(a)].slice(0, 40) : null;
+}
+
 async function applySyllabusCourses(uid, payload) {
   const year = Number(payload.year);
   const term = Number(payload.term);
@@ -683,12 +689,13 @@ async function applySyllabusCourses(uid, payload) {
         if (!snap.exists) {
           ops.push({
             ref: sectionRef, type: 'set',
-            data: { courseCode: code, year, term, sectionNo: se.sectionNo, professorCode: se.professorCode ?? null, sectionTimes: newTimes },
+            data: { courseCode: code, year, term, sectionNo: se.sectionNo, professorCode: se.professorCode ?? null, sectionTimes: newTimes, ...(audOf(se) ? { aud: audOf(se) } : {}) },
           });
         } else {
           const data = snap.data();
           const patch = {};
           if (!data.professorCode && se.professorCode) patch.professorCode = se.professorCode;
+          if (!data.aud && audOf(se)) patch.aud = audOf(se);
           const existingTimes = data.sectionTimes ?? [];
           if (existingTimes.length === 0) {
             if (newTimes.length) patch.sectionTimes = newTimes;
@@ -701,7 +708,7 @@ async function applySyllabusCourses(uid, payload) {
       } else {
         ops.push({
           ref: sectionRef, type: 'set',
-          data: { courseCode: code, year, term, sectionNo: se.sectionNo, professorCode: se.professorCode ?? null, sectionTimes: newTimes },
+          data: { courseCode: code, year, term, sectionNo: se.sectionNo, professorCode: se.professorCode ?? null, sectionTimes: newTimes, ...(audOf(se) ? { aud: audOf(se) } : {}) },
         });
       }
       nS++;

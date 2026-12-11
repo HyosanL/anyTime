@@ -25,6 +25,29 @@ const cleanProf = (s) => {
   return n;
 };
 
+// 분반의 대상(aud): 편람에서 붉은 삭선이 아닌 — 즉 들을 수 있는 — (기수, 학과). 저장 형태 ["76:cs","78:*"].
+// CSV 표기는 "76기:컴퓨터사이버과학과;76기:전자통신공학과;78기:전체". 비우면 모두에게 열린 분반.
+const AUD_DEPT = {
+  국제관계학과: 'ir', 국방경영학과: 'biz', 항공우주정책학과: 'pol', 컴퓨터사이버과학과: 'cs', 컴퓨터과학과: 'cs',
+  인공지능학과: 'ai', 항공공학과: 'aero', 우주공학과: 'space', 기계공학과: 'mech', 전자통신공학과: 'ee', 시스템공학과: 'sys',
+};
+const AUD_NAME = { ir: '국제관계학과', biz: '국방경영학과', pol: '항공우주정책학과', cs: '컴퓨터사이버과학과', ai: '인공지능학과', aero: '항공공학과', space: '우주공학과', mech: '기계공학과', ee: '전자통신공학과', sys: '시스템공학과' };
+export function parseAud(str) {
+  const out = new Set();
+  for (const tok of String(str || '').split(/[;；\n]+/)) {
+    const m = tok.trim().match(/^(\d{2,3})\s*기?\s*[:：]\s*(.+)$/);
+    if (!m) continue;        // "3반"·"76기" 같은 옛 값은 대상 정보가 아니다 — 무시
+    const d = m[2].replace(/\s+/g, '');
+    if (d === '전체' || d === '*') out.add(`${m[1]}:*`);
+    else if (AUD_DEPT[d]) out.add(`${m[1]}:${AUD_DEPT[d]}`);
+  }
+  return out.size ? [...out].sort() : null;
+}
+export function audToCsv(aud) {
+  return (aud ?? []).map((a) => { const [c, m] = a.split(':'); return `${c}기:${m === '*' ? '전체' : (AUD_NAME[m] ?? m)}`; }).join(';');
+}
+const unionAud = (a, b) => (a || b ? [...new Set([...(a ?? []), ...(b ?? [])])].sort() : null);
+
 function normRow(r) {
   const course = cleanName(r.course);
   const sectionNo = Number(r.sectionNo) || 1;
@@ -41,6 +64,7 @@ function normRow(r) {
     department: r.department ? String(r.department).trim() : null,
     times,
     room: r.room ? String(r.room).trim() : null,
+    aud: Array.isArray(r.aud) && r.aud.length ? r.aud : null,
   };
 }
 
@@ -90,6 +114,7 @@ function fillMissing(dst, src) {
   if (!dst.professor && src.professor) dst.professor = src.professor;
   if (!dst.department && src.department) dst.department = src.department;
   if (!dst.room && src.room) dst.room = src.room;
+  dst.aud = unionAud(dst.aud, src.aud);   // 같은 분반이 학과별 쪽마다 나오면 대상을 합친다
 }
 
 function mergeContentDuplicates(rows) {
@@ -168,6 +193,7 @@ const CSV_ALIASES = {
   department: ['학과', '소속', 'department', 'dept'],
   times: ['강의시간', '시간', 'times', 'time'],
   room: ['강의실', '장소', 'room'],
+  aud: ['대상', 'audience'],
 };
 
 // RFC4180 유사: 따옴표/이스케이프("") 처리해 [행][열] 문자열 표를 만든다.
@@ -192,7 +218,7 @@ function parseCsvTable(text) {
 }
 
 function mapCsvHeader(header) {
-  const idx = { course: -1, sectionNo: -1, professor: -1, department: -1, times: -1, room: -1 };
+  const idx = { course: -1, sectionNo: -1, professor: -1, department: -1, times: -1, room: -1, aud: -1 };
   header.forEach((h, i) => {
     const key = String(h || '').replace(/\s+/g, '').toLowerCase();
     if (!key) return;
@@ -239,6 +265,7 @@ export function parseCsvRows(text) {
       department: get(r, 'department') || null,
       times: parseTimeString(get(r, 'times')),
       room: get(r, 'room') || null,
+      aud: parseAud(get(r, 'aud')),
     });
   }
 
@@ -256,6 +283,7 @@ export function parseCsvRows(text) {
       department: p.department,
       times: p.times,
       room: p.room,
+      aud: p.aud,
     }))
     .filter(Boolean);
   // CSV 도 같은 그물을 통과시킨다 — 사람이 분반 번호를 겹쳐 적어도 분반이 사라지지 않는다.
@@ -264,11 +292,11 @@ export function parseCsvRows(text) {
 
 export const CSV_TEMPLATE = [
   '과목명,분반,담당교수,학과,강의시간,강의실,대상',
-  '# 분반을 비우면 과목별로 1,2,3… 자동 부여됩니다. 시간은 "요일+교시"(예: 수1 수2 금1), 연속교시는 수1-2 도 가능. 팀티칭은 대표교수 1명만.',
-  '기초물리학및실험,,김득수,,수1 수2 금1,403,3반',
-  '기초물리학및실험,,김득수,,수5 수6 금3,403,4반',
-  '대학수학,,이용균,,화6 목3 목4,401,1반',
-  '대학수학,,이용균,,화5 목1 목2,402,2반',
+  '# 분반을 비우면 과목별로 1,2,3… 자동 부여됩니다. 시간은 "요일+교시"(예: 수1 수2 금1), 연속교시는 수1-2 도 가능. 팀티칭은 대표교수 1명만. 대상은 들을 수 있는 기수·학과(예: 76기:컴퓨터사이버과학과;76기:전자통신공학과), 모든 학과가 들을 수 있으면 비웁니다.',
+  '기초물리학및실험,,김득수,,수1 수2 금1,403,76기:컴퓨터사이버과학과;76기:전자통신공학과',
+  '기초물리학및실험,,김득수,,수5 수6 금3,403,',
+  '대학수학,,이용균,,화6 목3 목4,401,',
+  '대학수학,,이용균,,화5 목1 목2,402,',
 ].join('\n');
 
 // 기존 DB 의 한 학기 분반 → 업로드 양식과 같은 CSV. 새 편람 CSV 를 이것과 나란히 비교해
@@ -284,7 +312,7 @@ export function exportCatalogCsv(catalog, year, term) {
       const c = courseName.get(s.courseCode);
       const ts = s.sectionTimes ?? [];
       const times = ts.map((t) => `${DAY_NAME[t.dayOfWeek] ?? ''}${t.startPeriod}${t.endPeriod > t.startPeriod ? `-${t.endPeriod}` : ''}`).join(' ');
-      return [c?.name ?? s.courseCode, s.sectionNo, profName.get(s.professorCode) ?? '', c?.department ?? '', times, ts.find((t) => t.room)?.room ?? '', ''];
+      return [c?.name ?? s.courseCode, s.sectionNo, profName.get(s.professorCode) ?? '', c?.department ?? '', times, ts.find((t) => t.room)?.room ?? '', audToCsv(s.aud)];
     })
     .sort((a, b) => String(a[0]).localeCompare(String(b[0]), 'ko') || a[1] - b[1]);
   return ['과목명,분반,담당교수,학과,강의시간,강의실,대상', ...rows.map((r) => r.map((v) => q(String(v))).join(','))].join('\n');
@@ -298,7 +326,10 @@ export const AI_PROMPT = [
   '- 강의시간은 "요일+교시"를 공백으로 구분 (예: 수1 수2 금1). 연속이면 수1-2 도 가능.',
   '- 팀티칭이면 대표교수 1명만. 편람에 없는 값은 비워 두고, 절대 추측해서 채우지 마.',
   '- 쉼표가 들어간 값은 큰따옴표로 감싸고, 설명 없이 CSV 내용만 줘.',
-  '- 편람에서 붉은 삭선(취소선)이 그어진 분반은 폐강이니 넣지 마.',
+  '- 편람은 학과별 쪽마다 분반을 적고, 붉은 삭선(취소선)은 폐강이 아니라 "그 학과는 그 분반을 못 듣는다"는 표시야.',
+  '  모든 학과 쪽에서 삭선인 분반만 빼고, 나머지는 한 분반을 한 줄로 적어. 같은 분반이 여러 학과 쪽에 나와도 한 줄만.',
+  '- 대상 열: 삭선이 아닌(=들을 수 있는) 학과를 "76기:컴퓨터사이버과학과;76기:전자통신공학과"처럼 ;로 이어 적어(기수는 편람 표지의 기수).',
+  '  모든 학과에 열려 있거나 학과별 구분이 없으면 비워 둬. 그 기수 전체면 "78기:전체".',
 ].join('\n');
 
 // 전달 세트에만 붙는 규칙 — 같은 파일 안에 [기존 강의]·[교수 목록]이 있을 때만 말이 된다.
@@ -487,9 +518,10 @@ export function reconcile(rows, periods, catalog, year, term) {
   const courseGroups = new Map();
   for (const r of rws) {
     const g = courseGroups.get(r.course) ?? courseGroups.set(r.course, { name: r.course, sections: new Map() }).get(r.course);
-    const sec = g.sections.get(r.sectionNo) ?? g.sections.set(r.sectionNo, { sectionNo: r.sectionNo, professor: r.professor, slots: [], room: r.room }).get(r.sectionNo);
+    const sec = g.sections.get(r.sectionNo) ?? g.sections.set(r.sectionNo, { sectionNo: r.sectionNo, professor: r.professor, slots: [], room: r.room, aud: null }).get(r.sectionNo);
     if (!sec.professor && r.professor) sec.professor = r.professor;
     if (!sec.room && r.room) sec.room = r.room;
+    sec.aud = unionAud(sec.aud, r.aud);
     sec.slots.push(...r.times);
   }
 
@@ -560,7 +592,7 @@ export function reconcile(rows, periods, catalog, year, term) {
     const m = matchCourse(g.name);
     const planned = [...g.sections.values()]
       .sort((a, b) => a.sectionNo - b.sectionNo)
-      .map((s) => ({ sectionNo: s.sectionNo, professorName: s.professor, times: groupTimes(s.slots), room: s.room }));
+      .map((s) => ({ sectionNo: s.sectionNo, professorName: s.professor, times: groupTimes(s.slots), room: s.room, aud: s.aud }));
     const pool = m.code ? (existing.get(m.code) ?? []) : [];
     const { sections: assigned, claimed } = assignSectionNos(planned, pool, (n) => codeOfProf.get(n) ?? null, profNameByCode);
     if (m.code) claimedByCourse.set(m.code, claimed);
@@ -771,6 +803,7 @@ export async function applyPlan(plan, { onProgress, partial = false, deleteStale
         professorCode: s.professorName ? (profCodes[s.professorName] ?? null) : null,
         times: s.times,
         room: s.room,
+        aud: s.aud ?? null,
       })),
     }));
     // eslint-disable-next-line no-await-in-loop
