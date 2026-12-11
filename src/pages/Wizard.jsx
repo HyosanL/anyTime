@@ -932,8 +932,8 @@ export default function Wizard() {
                               )}
                             </div>
                             {kind === 'match' && (
-                              <button className="btn-add btn-sm" disabled={pickedCodes.has(codes[0])} onClick={() => addMany(codes)}>
-                                {pickedCodes.has(codes[0]) ? '✓ 담음' : '＋ 담기'}
+                              <button className={`btn-sm ${pickedCodes.has(codes[0]) ? 'btn-remove' : 'btn-add'}`} onClick={() => (pickedCodes.has(codes[0]) ? dropCourse(codes[0]) : addMany(codes))}>
+                                {pickedCodes.has(codes[0]) ? '✓ 담음 (눌러서 빼기)' : '＋ 담기'}
                               </button>
                             )}
                           </li>
