@@ -826,7 +826,7 @@ export default function Admin() {
         )}
 
         {on('csv') && (
-          <Card icon="📄" title="CSV 강의 일괄등록" desc="과목·분반 표를 CSV로 올리거나 붙여넣으면 기존 DB와 대조 후 적용합니다. 결정적(고정)이라 매번 같은 결과가 나옵니다. 양식을 내려받아 채우거나, 수강편람에서 옮겨 적은 CSV를 그대로 올리세요.">
+          <Card icon="📄" title="CSV 강의 일괄등록" desc="과목·분반 표를 CSV로 올리거나 붙여넣으면 기존 DB와 대조 후 적용합니다. 결정적(고정)이라 매번 같은 결과가 나옵니다. 양식을 내려받아 채우거나, 수강편람에서 옮겨 적은 CSV를 그대로 올리세요. 권장 순서: ① 연도·학기를 바꿔 가며 「기존 강의 내려받기」로 이전 학기 강의를 CSV로 받는다 → ② 새 CSV의 과목명·교수명 표기를 기존 것과 맞춘다(로마숫자/아라비아숫자, 띄어쓰기, 교수 풀네임 등 — 안 맞으면 같은 과목이 새 과목으로 중복 생성됨) → ③ 올려서 분석 결과의 '새 과목/비슷한 이름/여러 후보'를 확인한 뒤 적용.">
             <SyllabusUpload
               defaultYear={cat?.semesters?.find((s) => s.isCurrent)?.year || 2026}
               defaultTerm={cat?.semesters?.find((s) => s.isCurrent)?.term || 1}

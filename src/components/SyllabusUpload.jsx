@@ -41,6 +41,12 @@ export default function SyllabusUpload({ defaultYear = 2026, defaultTerm = 1, on
   const [paste, setPaste] = useState('');
   const [year, setYear] = useState(defaultYear);
   const [term, setTerm] = useState(defaultTerm);
+  async function exportExisting() {
+    const [lib, catalog] = await Promise.all([import('../lib/syllabus'), getCatalog({ force: true }).catch(() => null)]);
+    const text = lib.exportCatalogCsv(catalog || {}, Number(year), Number(term));
+    if (text.split('\n').length < 2) { alert(`${year}-${term} 학기에 등록된 분반이 없습니다. 연도·학기를 바꿔 보세요.`); return; }
+    downloadCsv(`기존강의_${year}-${term}.csv`, text);
+  }
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(null);
   const [plan, setPlan] = useState(null);
@@ -230,6 +236,7 @@ export default function SyllabusUpload({ defaultYear = 2026, defaultTerm = 1, on
           <input type="file" accept=".csv,text/csv,text/plain" onChange={(e) => { setFile(e.target.files?.[0] || null); resetOut(); }} />
         </label>
         <button className="btn-ghost btn-sm" type="button" onClick={() => import('../lib/syllabus').then((l) => downloadCsv('강의일괄등록_양식.csv', l.CSV_TEMPLATE))}>양식 내려받기</button>
+        <button className="btn-ghost btn-sm" type="button" onClick={exportExisting}>기존 강의 내려받기({year}-{term})</button>
       </div>
       <label className="field syl-paste">
         <span className="field-label">또는 CSV 붙여넣기</span>

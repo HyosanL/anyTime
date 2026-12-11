@@ -271,6 +271,25 @@ export const CSV_TEMPLATE = [
   '대학수학,,이용균,,화5 목1 목2,402,2반',
 ].join('\n');
 
+// 기존 DB 의 한 학기 분반 → 업로드 양식과 같은 CSV. 새 편람 CSV 를 이것과 나란히 비교해
+// 과목명·교수명 표기를 맞춘 뒤 올리면(매칭 실패로 과목이 새로 생기는 일을 막는다) 된다.
+const DAY_NAME = ['', '월', '화', '수', '목', '금', '토', '일'];
+export function exportCatalogCsv(catalog, year, term) {
+  const courseName = new Map((catalog?.courses ?? []).map((c) => [c.code, c]));
+  const profName = new Map((catalog?.professors ?? []).map((p) => [p.code, p.name]));
+  const q = (v) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+  const rows = (catalog?.sections ?? [])
+    .filter((s) => Number(s.year) === year && Number(s.term) === term)
+    .map((s) => {
+      const c = courseName.get(s.courseCode);
+      const ts = s.sectionTimes ?? [];
+      const times = ts.map((t) => `${DAY_NAME[t.dayOfWeek] ?? ''}${t.startPeriod}${t.endPeriod > t.startPeriod ? `-${t.endPeriod}` : ''}`).join(' ');
+      return [c?.name ?? s.courseCode, s.sectionNo, profName.get(s.professorCode) ?? '', c?.department ?? '', times, ts.find((t) => t.room)?.room ?? '', ''];
+    })
+    .sort((a, b) => String(a[0]).localeCompare(String(b[0]), 'ko') || a[1] - b[1]);
+  return ['과목명,분반,담당교수,학과,강의시간,강의실,대상', ...rows.map((r) => r.map((v) => q(String(v))).join(','))].join('\n');
+}
+
 // AI(Claude 등)에게 수강편람을 보여 주며 붙여넣는 요청문 — 양식 파일과 함께 올린다.
 export const AI_PROMPT = [
   '첨부한 수강편람(PDF/이미지)을 보고, 첨부한 CSV 양식을 채워서 CSV 파일 하나로 돌려줘.',
