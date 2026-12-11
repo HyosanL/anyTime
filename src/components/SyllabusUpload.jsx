@@ -191,50 +191,44 @@ export default function SyllabusUpload({ defaultYear = 2026, defaultTerm = 1, on
 
   return (
     <div className="syl">
-      <ol className="syl-steps">
-        <li>
-          <b>AI 전달 세트 받기</b> — 요청문·CSV 양식·기존 강의(최근 2개 학기)·교수 목록이 든 파일 하나를 내려받습니다.
-          <div className="adm-btn-row">
-              </div>
-        </li>
-        <li>
-          <b>AI에게 맡기기</b> — Claude 같은 AI에 <b>전달 세트 파일과 수강편람(PDF/이미지)</b>을 함께 올립니다. AI가 기존 과목명·교수명에 맞춰 정리한 CSV를 돌려주면 저장하세요. 파일을 못 올리는 AI라면 요청문만 복사해 붙여넣어도 됩니다.
-          <div className="adm-btn-row">
-            <button className="btn-ghost btn-sm" type="button" onClick={() => import('../lib/syllabus').then((l) => navigator.clipboard.writeText(l.AI_PROMPT).then(() => setCopied(true)))}>{copied ? '복사됨' : '요청문만 복사'}</button>
-          </div>
-        </li>
-        <li><b>정리된 CSV 올리기</b> — 아래에 올리면 기존 DB·이수과정과 대조해 <b>확인할 것</b>만 먼저 보여 줍니다. 그것만 보고 적용하세요.</li>
-      </ol>
+      <section className="syl-step">
+        <h4 className="syl-step-h"><span className="syl-n">1</span>AI에게 맡길 파일 받기</h4>
+        <p className="note">수강편람(PDF·이미지)과 <b>함께 AI에 올리는</b> 파일입니다. 요청문·양식·기존 강의·교수코드·이수과정 과목명이 들어 있어, AI가 기존 이름과 코드에 맞춰 CSV를 만들어 줍니다.</p>
+        <div className="adm-btn-row">
+          <button className="btn-add" type="button" onClick={downloadAiBundle}>AI 전달 세트 내려받기</button>
+          <button className="btn-ghost" type="button" onClick={() => import('../lib/syllabus').then((l) => navigator.clipboard.writeText(l.AI_PROMPT).then(() => setCopied(true)))}>{copied ? '복사됨' : '요청문만 복사'}</button>
+        </div>
+        <p className="note">파일을 못 올리는 AI면 요청문만 복사해 붙여넣으세요.</p>
+      </section>
 
-      <label className="note syl-partial">
-        <input type="checkbox" checked={partial} onChange={(e) => { setPartial(e.target.checked); setOnlyMissing(e.target.checked); }} />
-        {' '}<b>빈 칸만 채우기 모드</b> — 이미 교수·강의실·강의시간이 있는 분반은 이 CSV로 덮어쓰지 않고,
-        비어 있는 값만 채웁니다. 일부 분반만 미입력이라 전체 갱신이 부담스러울 때 켜세요.
-      </label>
-
-      <div className="adm-form-grid">
-        <label className="field"><span className="field-label">연도</span>
-          <input type="number" value={year} onChange={(e) => setYear(e.target.value)} /></label>
-        <label className="field"><span className="field-label">학기</span>
-          <select value={term} onChange={(e) => setTerm(e.target.value)}><option value={1}>1</option><option value={2}>2</option></select></label>
-      </div>
-
-      <div className="adm-btn-row syl-csv-tools">
+      <section className="syl-step">
+        <h4 className="syl-step-h"><span className="syl-n">2</span>AI가 만든 CSV 올리기</h4>
+        <div className="adm-form-grid">
+          <label className="field"><span className="field-label">연도</span>
+            <input type="number" value={year} onChange={(e) => setYear(e.target.value)} /></label>
+          <label className="field"><span className="field-label">학기</span>
+            <select value={term} onChange={(e) => setTerm(e.target.value)}><option value={1}>1</option><option value={2}>2</option></select></label>
+        </div>
         <label className="board-file-field syl-file">
-          <span className="board-file-label">CSV 파일 선택{file ? ` · ${file.name}` : ''}</span>
+          <span className="board-file-label">{file ? `📄 ${file.name}` : 'CSV 파일 선택'}</span>
           <input type="file" accept=".csv,text/csv,text/plain" onChange={(e) => { setFile(e.target.files?.[0] || null); resetOut(); }} />
         </label>
-        <button className="btn-add btn-sm" type="button" onClick={downloadAiBundle}>AI 전달 세트 내려받기</button>
-      </div>
-      <label className="field syl-paste">
-        <span className="field-label">또는 CSV 붙여넣기</span>
-        <textarea rows={5} placeholder={'과목명,분반,담당교수,학과,강의시간,강의실\n기초물리학및실험,,김득수,,수1 수2 금1,403'}
-          value={paste} onChange={(e) => { setPaste(e.target.value); resetOut(); }} />
-      </label>
-
-      <button className="btn-add btn-block" disabled={busy || !canAnalyze} onClick={analyze}>
-        {busy && !plan ? '분석 중…' : 'CSV 분석'}
-      </button>
+        <details className="syl-fold">
+          <summary>파일 대신 붙여넣기 · 옵션</summary>
+          <label className="field syl-paste">
+            <span className="field-label">CSV 붙여넣기</span>
+            <textarea rows={5} placeholder={'과목명,분반,담당교수,학과,강의시간,강의실,대상,교수코드,과목코드\n기초물리학및실험,,김득수,,수1 수2 금1,403'}
+              value={paste} onChange={(e) => { setPaste(e.target.value); resetOut(); }} />
+          </label>
+          <label className="note syl-partial">
+            <input type="checkbox" checked={partial} onChange={(e) => { setPartial(e.target.checked); setOnlyMissing(e.target.checked); }} />
+            {' '}<b>빈 칸만 채우기</b> — 이미 교수·강의실·강의시간이 있는 분반은 덮어쓰지 않고 빈 값만 채웁니다.
+          </label>
+        </details>
+        <button className="btn-add btn-block" disabled={busy || !canAnalyze} onClick={analyze}>
+          {busy && !plan ? '분석 중…' : '분석하기'}
+        </button>
+      </section>
 
       {progress && (
         <p className="note syl-progress">{progress.label}{progress.total ? ` (${progress.done}/${progress.total})` : ''}</p>
@@ -244,8 +238,8 @@ export default function SyllabusUpload({ defaultYear = 2026, defaultTerm = 1, on
       {result && <p className="admin-msg is-ok">{result}</p>}
 
       {plan && (
-        <div className="syl-plan">
-          <div className="divider adm-divider" />
+        <section className="syl-step syl-plan">
+          <h4 className="syl-step-h"><span className="syl-n">3</span>확인하고 적용</h4>
           <p className="syl-sum">
             과목 <b>{plan.stats.courses}</b>(신규 {plan.stats.newCourses}) · 교수 <b>{plan.stats.professors}</b>(신규 {plan.stats.newProfessors})
             {plan.stats.reusedSections > 0 && <> · 기존 분반 {plan.stats.reusedSections}</>}
@@ -452,8 +446,12 @@ export default function SyllabusUpload({ defaultYear = 2026, defaultTerm = 1, on
             </details>
           )}
 
-          <button className="btn-add btn-block" disabled={busy} onClick={apply}>{busy ? '적용 중…' : '검토 완료 — DB에 적용'}</button>
-        </div>
+          <div className="syl-apply">
+            <button className="btn-add btn-block" disabled={busy} onClick={apply}>
+              {busy ? '적용 중…' : issues.some((x) => x.level === 'error') ? '문제를 확인했고, 그래도 적용' : 'DB에 적용'}
+            </button>
+          </div>
+        </section>
       )}
     </div>
   );

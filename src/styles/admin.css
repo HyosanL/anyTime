@@ -801,3 +801,11 @@ p.mod-time { margin: 0.1rem 0 0; }
 .check-row input { margin-top: .2rem; flex: none; }
 
 .adm-list-plain { margin: 0 0 0.6rem; padding-left: 1.2rem; font-size: 0.85rem; line-height: 1.6; color: var(--text-2); }
+
+.syl-step { border: 1px solid var(--border); border-radius: 12px; padding: 0.8rem 0.85rem; margin-bottom: 0.7rem; display: flex; flex-direction: column; gap: 0.55rem; background: var(--surface, transparent); }
+.syl-step-h { margin: 0; display: flex; align-items: center; gap: 0.5rem; font-size: 0.98rem; }
+.syl-n { flex: none; width: 1.5rem; height: 1.5rem; border-radius: 50%; background: var(--primary); color: #fff; font-size: 0.8rem; display: inline-flex; align-items: center; justify-content: center; }
+.syl-step .note { margin: 0; }
+.syl-fold > summary { cursor: pointer; font-size: 0.85rem; color: var(--primary); padding: 0.2rem 0; }
+.syl-fold[open] > summary { margin-bottom: 0.4rem; }
+.syl-apply { position: sticky; bottom: 0; padding: 0.6rem 0 0.2rem; background: linear-gradient(to top, var(--bg, #fff) 70%, transparent); z-index: 2; }
