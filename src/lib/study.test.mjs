@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { coursesFor, gradeOf, statusOf, summarize, matchGrades, nameOf, oldNameOf, electiveStatus, matchOpen, semesterTodo, majorOnlyNames } from './curriculum.js';
 import { generateCombos, mergePools, openTo } from './wizard.js';
+import { toggleAud, parseAud, audToCsv } from './aud.js';
 import { unzip, parseWorkbook, splitItems, myExams, cellDate, rangeOf, normName, editColumn, linkKey, searchNames } from './exam.js';
 
 // 작은 예시 데이터. 실제 교육과정은 DB(curricula)에 있고 관리 화면에서 고친다.
@@ -196,4 +197,14 @@ test('openTo: 학과별 폐강 분반 거르기', () => {
   assert.equal(openTo(['76:ee', '78:*'], 78, 'cs'), true);          // 기수 전체 열림
   assert.equal(openTo(['76:ee'], 77, 'cs'), true);                 // 그 기수 자료 없음 = 거르지 않음
   assert.equal(openTo(['76:ee'], 76, undefined), true);            // 과 미등록 = 거르지 않음
+});
+
+test('toggleAud: 기수·학과 입장에서 분반 열기/막기', () => {
+  const closed = toggleAud(null, 76, 'cs', false);
+  assert.equal(closed.length, 9);                                   // 정보 없던 분반 → 컴과만 뺀 9개 학과
+  assert.equal(toggleAud(closed, 76, 'cs', true), null);            // 다시 열면 원래대로
+  assert.deepEqual(toggleAud(['76:cs'], 76, 'cs', false), ['76:-']); // 아무 과도 못 듣는 분반
+  assert.deepEqual(toggleAud(['78:ee', '76:cs'], 76, 'ai', true), ['76:ai', '76:cs', '78:ee']);
+  assert.equal(audToCsv(['76:-']), '76기:없음');
+  assert.deepEqual(parseAud('76기:없음'), ['76:-']);
 });

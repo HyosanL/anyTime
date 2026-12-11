@@ -9,6 +9,7 @@ import { dupProfessorGroups, isPlaceholderProf } from '../lib/profname';
 import { callAdmin as call, CATALOG_ACTIONS } from '../lib/admin';
 import { normalizeCode, CODE_INPUT_PROPS } from '../lib/auth';
 import SyllabusUpload from '../components/SyllabusUpload';
+import AudByDept from '../components/AudByDept';
 import { SectionCard } from '../components/SectionCard';
 import BackButton from '../components/BackButton';
 import '../styles/admin.css';
@@ -394,7 +395,7 @@ const SECTIONS = [
   { group: '학기 준비 (위에서 아래 순서)', items: [
     { key: 'semesters', icon: '🗓️', title: '학기 · 교시 · 공통 공강', sub: '현재 학기, 교시 시각, 생도대·군사훈련 시간', parts: ['blocks', 'semesters'] },
     { key: 'csv', icon: '📄', title: '수강편람 올리기', sub: '양식 받기 → AI가 채우기 → 업로드', parts: ['csv'] },
-    { key: 'courses', icon: '📚', title: '과목 · 분반', sub: '과목 검색·수정, 빈 정보 분반 채우기', parts: ['courses', 'incomplete'] },
+    { key: 'courses', icon: '📚', title: '과목 · 분반', sub: '과목 검색·수정, 빈 정보 분반 채우기', parts: ['courses', 'incomplete', 'aud'] },
     { key: 'professors', icon: '👤', title: '교수', sub: '검색·수정·병합, 공식 홈페이지 명단 동기화', parts: ['professors', 'professors-sync'] },
     { key: 'curriculum', icon: '🎓', title: '이수과정', sub: '기수별 교육과정 편집·게시', to: '/admin/curriculum' },
     { key: 'exam', icon: '📝', title: '시험시간표', sub: '셀 파일 올리기·수정·게시', to: '/admin/exam' },
@@ -822,6 +823,12 @@ export default function Admin() {
         {on('incomplete') && (
           <Card icon="📋" title="빈 정보 분반" desc="교수·강의실·강의시간이 비어 있는 분반을 학기 전체에서 모아 보여줍니다. 과목을 하나씩 찾아 들어가지 않고 여기서 바로 채우세요.">
             <IncompleteSections cat={cat} run={run} />
+          </Card>
+        )}
+
+        {on('aud') && (
+          <Card icon="🎯" title="기수·학과별 열린 분반" desc="편람에서 붉은 삭선인 분반은 폐강이 아니라 그 학과가 못 듣는 분반입니다. 기수와 학과를 고르고, 그 학과가 들을 수 있는 분반에 체크하세요(생도 시간표 마법사에서 이 학과 생도에게는 체크된 분반만 보입니다). 체크 한 번에 바로 저장됩니다.">
+            <AudByDept cat={cat} run={run} />
           </Card>
         )}
 

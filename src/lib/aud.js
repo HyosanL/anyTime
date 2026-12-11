@@ -13,12 +13,32 @@ export function parseAud(str) {
     if (!m) continue;        // "3반"·"76기" 같은 옛 값은 대상 정보가 아니다 — 무시
     const d = m[2].replace(/\s+/g, '');
     if (d === '전체' || d === '*') out.add(`${m[1]}:*`);
+    else if (d === '없음') out.add(`${m[1]}:-`);
     else if (AUD_DEPT[d]) out.add(`${m[1]}:${AUD_DEPT[d]}`);
   }
   return out.size ? [...out].sort() : null;
 }
 export function audToCsv(aud) {
-  return (aud ?? []).map((a) => { const [c, m] = a.split(':'); return `${c}기:${m === '*' ? '전체' : (AUD_NAME[m] ?? m)}`; }).join(';');
+  return (aud ?? []).map((a) => { const [c, m] = a.split(':'); return `${c}기:${m === '*' ? '전체' : m === '-' ? '없음' : (AUD_NAME[m] ?? m)}`; }).join(';');
 }
 export const unionAud = (a, b) => (a || b ? [...new Set([...(a ?? []), ...(b ?? [])])].sort() : null);
 
+
+export const AUD_MAJORS = Object.keys(AUD_NAME);
+export { AUD_NAME };
+
+// 한 (기수, 학과)가 이 분반을 들을 수 있게(on) / 없게 바꾼 새 aud. 'c:-' 는 "그 기수는 아무 학과도 못 듣는다".
+export function toggleAud(aud, cohort, major, on) {
+  const pre = `${cohort}:`;
+  const mine = (aud ?? []).filter((a) => a.startsWith(pre));
+  const others = (aud ?? []).filter((a) => !a.startsWith(pre));
+  const wasAll = mine.length === 0 || mine.includes(`${pre}*`);
+  const set = new Set(wasAll ? AUD_MAJORS.map((m) => pre + m) : mine.filter((a) => a !== `${pre}-`));
+  if (on) set.add(pre + major); else set.delete(pre + major);
+  let next;
+  if (set.size === 0) next = [`${pre}-`];
+  else if (AUD_MAJORS.every((m) => set.has(pre + m))) next = [`${pre}*`];
+  else next = [...set];
+  const out = [...others, ...next].sort();
+  return out.length === 1 && out[0] === `${pre}*` ? null : out;   // 이 기수만 전체 열림이면 정보가 없는 것과 같다
+}
