@@ -692,7 +692,7 @@ export default function Wizard() {
           if (created && id) await deleteTimetable(id).catch(() => {});
           throw e;
         }
-        done.push({ id, name, reused: !!p.reuse, sig: p.sig });
+        done.push({ id, name, reused: !!p.reuse, sig: p.sig, groups: combo.groups });
       }
       await afterSave(done);
     } catch (e) {
@@ -792,6 +792,18 @@ export default function Wizard() {
                   <span className="wz-saved-name">{s.name}</span>
                   <span className="muted">{sem?.year}-{sem?.term}</span>
                 </label>
+                {s.groups && (
+                  <MiniGrid
+                    groups={s.groups}
+                    picked={pickedSection}
+                    periodNos={periodNos}
+                    days={days}
+                    colorOf={colorOf}
+                    fg={pal.fg}
+                    noClass={noClass}
+                    blockLabel={blockLabel}
+                  />
+                )}
               </li>
             ))}
           </ul>
