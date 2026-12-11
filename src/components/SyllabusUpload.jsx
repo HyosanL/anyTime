@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react';
 import { getCatalog } from '../lib/cache';
 import { isFillableSection } from '../lib/syllabusPlan';
+import { checkPlan } from '../lib/syllabusCheck';
+import { listCurricula } from '../lib/studyStore';
 
 const DAY = { 1: '월', 2: '화', 3: '수', 4: '목', 5: '금', 6: '토', 7: '일' };
 // 교수 매칭 결과 배지. similar = 파일의 짧은 이름("Justin")으로 기존 교수("Justin Bunting")를
@@ -42,14 +44,15 @@ export default function SyllabusUpload({ defaultYear = 2026, defaultTerm = 1, on
   const [year, setYear] = useState(defaultYear);
   const [term, setTerm] = useState(defaultTerm);
   async function downloadAiBundle() {
-    const [lib, catalog] = await Promise.all([import('../lib/syllabus'), getCatalog({ force: true }).catch(() => null)]);
+    const [lib, catalog, cur] = await Promise.all([import('../lib/syllabus'), getCatalog({ force: true }).catch(() => null), listCurricula(true).catch(() => [])]);
     // 기존 강의를 못 읽었는데 세트를 만들면 AI 가 '맞출 이름이 없다'고 보고 새 이름을 지어낸다 — 만들지 않는다.
     if (!catalog?.sections?.length) { alert('기존 강의를 불러오지 못했습니다. 연결을 확인하고 다시 눌러 주세요.'); return; }
-    downloadCsv('AI전달세트.md', lib.buildAiBundle(catalog));
+    downloadCsv('AI전달세트.md', lib.buildAiBundle(catalog, cur));
   }
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(null);
   const [plan, setPlan] = useState(null);
+  const [curricula, setCurricula] = useState([]);   // 이수과정 대조용 — 못 읽으면 그 점검만 빠진다
   const [err, setErr] = useState('');
   const [result, setResult] = useState('');
   // 빈 칸만 채우기 모드: 이미 값이 있는 교수·강의실·강의시간은 이 CSV로 덮어쓰지 않고,
@@ -92,6 +95,7 @@ export default function SyllabusUpload({ defaultYear = 2026, defaultTerm = 1, on
         setErr('읽어들인 과목이 없습니다. 헤더(과목명/분반/담당교수/강의시간…)와 형식을 확인하세요.');
         return;
       }
+      setCurricula(await listCurricula(true).catch(() => []));
       setPlan(lib.reconcile(rows, periods, catalog || {}, Number(year), Number(term)));
     } catch (e) {
       setErr('분석 실패: ' + (e?.message || e));
@@ -172,23 +176,8 @@ export default function SyllabusUpload({ defaultYear = 2026, defaultTerm = 1, on
 
   const canAnalyze = !!paste.trim() || !!file;
 
-  // 제외(체크 해제)한 과목은 적용되지 않으니 충돌 경고에서도 빼준다.
-  // 남은 분반이 하나뿐이면 더 이상 충돌이 아니다.
-  const conflicts = useMemo(() => {
-    const excluded = new Set((plan?.courses ?? []).filter((c) => c.include === false).map((c) => c.name));
-    if (!excluded.size) return plan?.conflicts ?? [];
-    return (plan?.conflicts ?? [])
-      .map((c) => ({ ...c, sections: c.sections.filter((s) => !excluded.has(s.courseName)) }))
-      .filter((c) => c.sections.length > 1);
-  }, [plan]);
-
-  // 담당교수를 못 읽은 분반(적용할 과목에 한해). 원본에 원래 없으면 정상이지만,
-  // CSV 열이 밀렸으면 조용히 '교수 미정'으로 들어가 버린다 — 적용 전에 눈에 띄게 한다.
-  const noProf = useMemo(() => (plan?.courses ?? [])
-    .filter((c) => c.include !== false)
-    .flatMap((c) => c.sections.filter((s) => !s.professorName)
-      .map((s) => ({ courseName: c.name, sectionNo: s.sectionNo, times: s.times }))),
-  [plan]);
+  // 적용 전 점검 — 제외한 과목은 빼고 계산한다(체크를 바꾸면 바로 다시 센다).
+  const issues = useMemo(() => checkPlan(plan, curricula), [plan, curricula]);
 
   // "미입력만 보기": 검토 목록을 DB에 이미 없던 값(교수/강의실)을 채울 수 있는 분반만으로 줄인다.
   // 화면 필터일 뿐이며, 실제로 무엇을 덮어쓰는지는 partial(빈 칸만 채우기 모드)이 결정한다.
@@ -214,7 +203,7 @@ export default function SyllabusUpload({ defaultYear = 2026, defaultTerm = 1, on
             <button className="btn-ghost btn-sm" type="button" onClick={() => import('../lib/syllabus').then((l) => navigator.clipboard.writeText(l.AI_PROMPT).then(() => setCopied(true)))}>{copied ? '복사됨' : '요청문만 복사'}</button>
           </div>
         </li>
-        <li><b>정리된 CSV 올리기</b> — 아래에 올리면 기존 DB와 대조합니다. 새 과목·비슷한 이름·새 교수 목록을 훑어보고 적용하세요.</li>
+        <li><b>정리된 CSV 올리기</b> — 아래에 올리면 기존 DB·이수과정과 대조해 <b>확인할 것</b>만 먼저 보여 줍니다. 그것만 보고 적용하세요.</li>
       </ol>
 
       <label className="note syl-partial">
@@ -257,68 +246,31 @@ export default function SyllabusUpload({ defaultYear = 2026, defaultTerm = 1, on
       {plan && (
         <div className="syl-plan">
           <div className="divider adm-divider" />
-          {plan.semesterLooksOff && (
-            <p className="error-msg">
-              {plan.year}년 {plan.term}학기에 이미 등록된 분반 중 상당수({plan.stats.staleSections}개)가
-              이 파일에서 발견되지 않았습니다. <b>연도·학기를 잘못 입력</b>했거나, 파일이 <b>일부만 분석</b>됐을 수 있습니다 —
-              위 연도/학기와 아래 "이 파일에 없는 기존 분반" 목록을 확인한 뒤 적용하세요.
-            </p>
-          )}
-          {plan.notes?.length > 0 && (
-            <p className="error-msg">코드 확인: {plan.notes.slice(0, 5).join(' / ')}{plan.notes.length > 5 ? ` 외 ${plan.notes.length - 5}건` : ''}</p>
-          )}
-          <div className="syl-stats">
-            <span className="tag tag-success">과목 {plan.stats.courses}</span>
-            <span className="tag tag-primary">신규과목 {plan.stats.newCourses}</span>
-            {plan.stats.similarCourses > 0 && <span className="tag tag-warn">과목 비슷한 이름 {plan.stats.similarCourses}</span>}
-            {plan.stats.ambiguousCourses > 0 && <span className="tag tag-warn">과목 후보 여럿 {plan.stats.ambiguousCourses}</span>}
-            <span className="tag">교수 {plan.stats.professors}</span>
-            <span className="tag tag-primary">신규교수 {plan.stats.newProfessors}</span>
-            {plan.stats.reusedSections > 0 && <span className="tag tag-success">기존분반 재사용 {plan.stats.reusedSections}</span>}
-            {plan.stats.fillableSections > 0 && <span className="tag tag-primary">빈 칸 채울 수 있음 {plan.stats.fillableSections}</span>}
-            {plan.stats.ambiguous > 0 && <span className="tag tag-warn">동명이인 검토 {plan.stats.ambiguous}</span>}
-            {plan.stats.similar > 0 && <span className="tag tag-warn">비슷한 이름 {plan.stats.similar}</span>}
-            {plan.stats.noProfessor > 0 && <span className="tag tag-warn">교수 미정 {plan.stats.noProfessor}</span>}
-            {conflicts.length > 0 && <span className="tag tag-warn">시간 충돌 {conflicts.length}</span>}
-            {plan.stats.commonBlocks > 0 && <span className="tag">공통 공강 {plan.stats.commonBlocks}</span>}
-          </div>
+          <p className="syl-sum">
+            과목 <b>{plan.stats.courses}</b>(신규 {plan.stats.newCourses}) · 교수 <b>{plan.stats.professors}</b>(신규 {plan.stats.newProfessors})
+            {plan.stats.reusedSections > 0 && <> · 기존 분반 {plan.stats.reusedSections}</>}
+            {plan.stats.fillableSections > 0 && <> · 빈 칸 채움 {plan.stats.fillableSections}</>}
+            {plan.stats.commonBlocks > 0 && <> · 공통 공강 {plan.stats.commonBlocks}</>}
+          </p>
 
-          {conflicts.length > 0 && (
-            <details className="syl-collapse is-warn" open>
-              <summary className="section-label adm-sub-label">같은 교수 · 같은 교시 ({conflicts.length})</summary>
-              <p className="note">
-                한 교수가 같은 교시에 두 분반을 <b>동시에</b> 담당하는 것으로 읽혔습니다.
-                같은 시간대에 나란히 열린 분반(예: 영어회화 4·5·6분반이 모두 목1교시)의 교수 이름을
-                CSV에서 잘못 적었을 가능성이 큽니다. 해당 행을 고쳐 다시 올리세요.
-                {' '}(합반 수업이라면 그대로 적용해도 됩니다.)
+          {issues.length === 0 ? (
+            <p className="syl-ok">✓ 점검 결과 문제 없음{curricula.length ? '' : ' (이수과정을 못 읽어 이수과정 대조는 빠졌습니다)'}</p>
+          ) : (
+            <div className="syl-issues">
+              <p className="syl-issues-head">
+                확인할 것 {issues.length}개
+                {issues.some((x) => x.level === 'error') && <span className="tag tag-warn">문제 {issues.filter((x) => x.level === 'error').length}</span>}
               </p>
-              <div className="syl-list">
-                {conflicts.map((c) => (
-                  <div className="syl-conflict" key={`${c.professorName}-${c.day}-${c.period}`}>
-                    <b>{c.professorName}</b> · {DAY[c.day]}{c.period}교시
-                    <span className="muted"> — {c.sections.map((s) => `${s.courseName} ${s.sectionNo}분반`).join(', ')}</span>
-                  </div>
+              <ul>
+                {issues.map((x, i) => (
+                  <li key={i} className={x.level === 'error' ? 'is-error' : ''}>
+                    <b>{x.title}</b>
+                    {x.who && <span className="syl-issue-who">{x.who}</span>}
+                    <span className="muted">{x.detail}</span>
+                  </li>
                 ))}
-              </div>
-            </details>
-          )}
-
-          {noProf.length > 0 && (
-            <details className="syl-collapse is-warn" open>
-              <summary className="section-label adm-sub-label">교수 미정 분반 ({noProf.length})</summary>
-              <p className="note">
-                담당교수를 읽지 못한 분반입니다. 원본의 교수 칸이 <b>원래 비어 있으면</b> 그대로 적용해도 됩니다(교수 미정으로 저장).
-                CSV에 교수를 적어 두었는데도 여기 뜬다면 그 행의 열이 밀린 것입니다.
-              </p>
-              <div className="syl-list">
-                {noProf.map((s) => (
-                  <div className="syl-conflict" key={`${s.courseName}-${s.sectionNo}`}>
-                    <b>{s.courseName}</b> {s.sectionNo}분반
-                    <span className="muted"> — {fmtTimes(s.times)}</span>
-                  </div>
-                ))}
-              </div>
-            </details>
+              </ul>
+            </div>
           )}
 
           {plan.periods.length > 0 && (
@@ -330,7 +282,7 @@ export default function SyllabusUpload({ defaultYear = 2026, defaultTerm = 1, on
 
           {/* 전 생도 공통 비수업 시간 — 이 파일에서 어떤 분반도 열리지 않는 요일·교시. */}
           {plan.commonBlocks?.length > 0 && (
-            <details className="syl-collapse" open>
+            <details className="syl-collapse">
               <summary className="section-label adm-sub-label">
                 공통 공강 시간 ({plan.commonBlocks.length}) — 이름 붙이기
               </summary>
@@ -371,7 +323,7 @@ export default function SyllabusUpload({ defaultYear = 2026, defaultTerm = 1, on
           )}
 
           {/* 교수 매칭은 대부분 그대로 맞는다 — 확인이 필요할 때(동명이인·비슷한 이름·신규)만 펼쳐 둔다. */}
-          <details className="syl-collapse" open={plan.stats.ambiguous > 0 || plan.stats.similar > 0 || plan.stats.newProfessors > 0}>
+          <details className="syl-collapse" open={plan.stats.ambiguous > 0 || plan.stats.similar > 0}>
             <summary className="section-label adm-sub-label">교수 ({plan.professors.length}) — 매칭 확인</summary>
             <div className="syl-list">
             {plan.professors.map((p, i) => (
@@ -406,7 +358,7 @@ export default function SyllabusUpload({ defaultYear = 2026, defaultTerm = 1, on
             </div>
           </details>
 
-          <details className="syl-collapse" open>
+          <details className="syl-collapse" open={plan.stats.similarCourses > 0 || plan.stats.ambiguousCourses > 0}>
             <summary className="section-label adm-sub-label">
               과목 · 분반 ({visibleCourses.length}{onlyMissing ? `/${plan.courses.length}` : ''})
             </summary>

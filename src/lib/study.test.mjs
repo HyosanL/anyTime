@@ -208,3 +208,13 @@ test('toggleAud: 기수·학과 입장에서 분반 열기/막기', () => {
   assert.equal(audToCsv(['76:-']), '76기:없음');
   assert.deepEqual(parseAud('76기:없음'), ['76:-']);
 });
+
+test('checkPlan: 열린 분반이 하나씩뿐인 필수 과목이 같은 시간이면 오류로 잡는다', async () => {
+  const { checkPlan } = await import('./syllabusCheck.js');
+  const mk = (name, no, day, start) => ({ name, sections: [{ sectionNo: no, times: [{ day, start, end: start + 1 }], professorName: '교수' }] });
+  const cur = { cohort: 76, majors: [{ id: 'cs', name: '컴과' }], courses: ['A', 'B'].map((n) => ({ id: `31-${n}`, name: n, year: 3, term: 1, credit: 2, area: 'mil', majors: ['cs'] })) };
+  const plan = { year: 2026, term: 1, courses: [mk('A', 1, 1, 5), mk('B', 4, 1, 5)], conflicts: [], notes: [], stats: {} };
+  assert.ok(checkPlan(plan, [cur]).some((x) => x.level === 'error' && /A × B/.test(x.title)));
+  plan.courses[1] = mk('B', 4, 2, 5);   // 시간을 옮기면 문제 없음
+  assert.equal(checkPlan(plan, [cur]).filter((x) => x.level === 'error').length, 0);
+});

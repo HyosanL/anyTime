@@ -628,6 +628,14 @@ p.mod-time { margin: 0.1rem 0 0; }
 .syl-progress { color: var(--primary); font-weight: 600; }
 .syl-plan { display: flex; flex-direction: column; gap: 0.55rem; }
 .syl-stats { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.syl-sum { margin: 0; font-size: 0.85rem; color: var(--text-2); }
+.syl-ok { margin: 0; padding: 0.55rem 0.7rem; border-radius: 10px; background: var(--success-weak, #e8f6ee); color: var(--success, #12805c); font-weight: 600; font-size: 0.88rem; }
+.syl-issues { border: 1px solid var(--warn-border); background: var(--warn-weak); border-radius: 10px; padding: 0.6rem 0.7rem; }
+.syl-issues-head { margin: 0 0 0.4rem; font-weight: 700; display: flex; align-items: center; gap: 0.4rem; }
+.syl-issues ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.55rem; max-height: 360px; overflow-y: auto; }
+.syl-issues li { display: flex; flex-direction: column; gap: 0.1rem; font-size: 0.82rem; padding-left: 0.55rem; border-left: 3px solid var(--warn-border); }
+.syl-issues li.is-error { border-left-color: var(--danger, #d64545); }
+.syl-issue-who { color: var(--text-2); font-size: 0.78rem; }
 .syl-period { padding: 0.3rem 0; }
 .syl-partial { display: block; margin: 0.3rem 0; }
 .syl-only-missing {
