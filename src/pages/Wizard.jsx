@@ -852,8 +852,8 @@ export default function Wizard() {
             {closedSecs > 0 && (
               <p className="wz-find-sub">
                 {showClosed
-                  ? `내 과에 폐강된 분반 ${closedSecs}개까지 모두 보여요(편람에서 붉은 삭선인 분반이라 신청할 수 없어요). `
-                  : `편람 기준으로 내 과(${myCohort}기 ${study.list.find((c) => c.cohort === myCohort)?.majors.find((m) => m.id === myMajor)?.name ?? ''})에 열린 분반만 보여요 · 폐강 ${closedSecs}개 숨김. `}
+                  ? `내 과가 못 듣는 분반 ${closedSecs}개까지 모두 보여요(편람에서 붉은 삭선 = 다른 과 전용이라 신청할 수 없어요). `
+                  : `편람 기준으로 내 과(${myCohort}기 ${study.list.find((c) => c.cohort === myCohort)?.majors.find((m) => m.id === myMajor)?.name ?? ''})가 들을 수 있는 분반만 보여요 · 다른 과 전용 ${closedSecs}개 숨김. `}
                 <button type="button" className="link-btn" onClick={() => setShowClosed((v) => !v)}>
                   {showClosed ? '내 과 분반만 보기' : '전체 보기'}
                 </button>
