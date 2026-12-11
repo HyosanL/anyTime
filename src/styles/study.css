@@ -62,6 +62,11 @@
 
 .study-pick { width: 100%; margin-top: 0.3rem; }
 .study-list .study-elective { font-size: 0.86rem; }
+.study-el details { margin-top: 0.6rem; }
+.study-el summary { cursor: pointer; font-size: 0.9rem; }
+.study-el-list { display: flex; flex-wrap: wrap; gap: 0.35rem; list-style: none; padding: 0; margin: 0.45rem 0 0; font-size: 0.82rem; }
+.study-el-list li { padding: 0.2rem 0.55rem; border-radius: 999px; border: 1px solid var(--border, rgba(128,128,128,.3)); color: var(--text-2, inherit); }
+.study-el-list li.is-took { background: var(--accent-weak, rgba(90,140,255,.18)); border-color: transparent; color: var(--text); font-weight: 700; }
 
 /* PC: 관리 화면은 앱 폭을 넓히고, 목록·저장은 왼쪽에 붙여 두고 편집을 오른쪽에. */
 @media (min-width: 900px) {

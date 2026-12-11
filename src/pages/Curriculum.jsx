@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import BackButton from '../components/BackButton';
 import { useAuthContext } from '../contexts/AuthContext';
 import { getCatalog, currentSemester } from '../lib/cache';
-import { DISCLAIMER, TRACKS, coursesFor, electiveStatus, gradeOf, groupBySemester, isDone, isElectiveSlot, matchGrades, nameOf, oldNameOf, optionsOf, statusOf, summarize } from '../lib/curriculum';
+import { DISCLAIMER, TRACKS, coursesFor, electiveStatus, gradeOf, groupBySemester, isDone, isElectiveSlot, isOption, matchGrades, nameOf, oldNameOf, optionsOf, statusOf, summarize } from '../lib/curriculum';
 import { listGrades } from '../lib/grades';
 import { listCurricula, loadState, saveState } from '../lib/studyStore';
 import '../styles/study.css';
@@ -91,6 +91,28 @@ export default function Curriculum() {
               {cur.areas.map((a) => <li key={a.id}>{a.name} <b>{sum.by[a.id] ?? 0}</b>/{a.need}</li>)}
             </ul>
           </section>
+
+          {/* 교양선택: 분야별로 어떤 과목이 있고, 무엇을 들었는지 한눈에 */}
+          {elective && elective.areas.length > 0 && (
+            <section className="card card-pad study-el">
+              <div className="study-head">
+                <strong>교양선택 현황</strong>
+                <span><b>{elective.credits}</b>/{elective.need}학점</span>
+              </div>
+              {elective.areas.map((a) => (
+                <details key={a.name} open>
+                  <summary>{a.name} · <b>{a.taken.length * 3}</b>학점 ({a.taken.length}과목{a.taken.length ? '' : ' · 아직 없음'})</summary>
+                  <ul className="study-el-list">
+                    {a.courses.map((n) => {
+                      const took = a.taken.some((t) => isOption(t, n));
+                      return <li key={n} className={took ? 'is-took' : ''}>{took ? '✓ ' : ''}{n}</li>;
+                    })}
+                  </ul>
+                </details>
+              ))}
+              <p className="note">학점 계산에 등급을 입력한 과목(F 제외)과, 아래 학기에서 직접 고른 교양선택이 반영됩니다. 과목당 3학점.</p>
+            </section>
+          )}
 
           {/* 다음 학기를 맨 위에, 나머지는 접어 둔다. */}
           {[...groups].sort((a, b) => (b.year * 10 + b.term === nextKey) - (a.year * 10 + a.term === nextKey)).map((g) => {
