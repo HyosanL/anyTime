@@ -259,18 +259,17 @@ export default function Wizard() {
   );
   const myCohort = study?.state?.cohort;
   const myMajor = study?.state?.majorId;
-  // 편람의 붉은 삭선 = 그 과는 그 분반을 못 듣는다. 못 듣는 분반은 후보 계산에서 빼고, 분반 고르기에 '수강 불가'로 따로 보여 준다.
-  const sections = useMemo(() => allSections.filter((s) => openTo(s.aud, myCohort, myMajor)), [allSections, myCohort, myMajor]);
-  const closedByCourse = useMemo(() => {
-    const m = new Map();
-    for (const s of allSections) {
-      if (openTo(s.aud, myCohort, myMajor)) continue;
-      (m.get(s.courseCode) ?? m.set(s.courseCode, []).get(s.courseCode)).push(s);
-    }
-    for (const l of m.values()) l.sort((a, b) => a.sectionNo - b.sectionNo);
-    return m;
-  }, [allSections, myCohort, myMajor]);
-  const closedSecs = useMemo(() => [...closedByCourse.values()].reduce((n, l) => n + l.length, 0), [closedByCourse]);
+  // 편람의 붉은 삭선 = 그 과는 그 분반을 못 듣는다. 지우지 않고 closed 로 표시해 '수강 불가'를 보여 주고,
+  // 후보에는 기본으로 넣지 않는다(사용자가 경고를 확인하고 켠 것만 들어간다).
+  const sections = useMemo(
+    () => allSections.map((s) => ({ ...s, closed: !openTo(s.aud, myCohort, myMajor) })),
+    [allSections, myCohort, myMajor]
+  );
+  const closedSecs = useMemo(() => sections.filter((s) => s.closed).length, [sections]);
+  const myDeptLabel = useMemo(() => {
+    const m = study?.list?.find((c) => c.cohort === myCohort)?.majors.find((x) => x.id === myMajor);
+    return m ? `${myCohort}기 ${m.name}` : '내 과';
+  }, [study, myCohort, myMajor]);
 
   const periodNos = useMemo(
     () => [...(catalog?.periods ?? [])].map((p) => p.no).sort((a, b) => a - b),
@@ -325,11 +324,12 @@ export default function Wizard() {
         if (!c) return null;
         const offKeys = new Set(p.offKeys);
         const offSecs = new Set(p.offSecs);
+        const allow = new Set(p.allow ?? []);
         const options = c.groups
           .filter((g) => !offKeys.has(g.key))
-          .map((g) => ({ ...g, sections: g.sections.filter((s) => !offSecs.has(s.id)) }))
+          .map((g) => ({ ...g, sections: g.sections.filter((s) => !offSecs.has(s.id) && (!s.closed || allow.has(s.id))) }))
           .filter((g) => g.sections.length > 0);
-        return { course: c, offKeys, offSecs, options, pool: p.pool };
+        return { course: c, offKeys, offSecs, allow, options, pool: p.pool };
       })
       .filter(Boolean),
     [picked, courses]
@@ -343,7 +343,7 @@ export default function Wizard() {
     if (!cur || !major) return null;
     const all = coursesFor(cur, major.id, study.state.firstTrack);
     const done = { ...matchGrades(cur, all, study.grades).done, ...study.state.overrides };
-    const open = [...courses.values()].map((c) => ({ code: c.code, name: c.name }));
+    const open = [...courses.values()].filter((c) => c.sections.some((s) => !s.closed)).map((c) => ({ code: c.code, name: c.name }));
     // 교양선택 후보에서 뺄 것: 이미 통과한 과목(F 제외), 전공 전용 과목
     const passed = new Set(study.grades.filter((g) => g.grade && g.grade !== 'F').map((g) => normName(g.courseName)));
     const majorOnly = majorOnlyNames(study.list);
@@ -566,6 +566,17 @@ export default function Wizard() {
       if (p.code !== code) return p;
       const off = p.offSecs.includes(id);
       return { ...p, offSecs: off ? p.offSecs.filter((x) => x !== id) : [...p.offSecs, id] };
+    }));
+    resetResults();
+  }
+  // 내 과가 못 듣는 분반을 켜는 건 경고를 확인한 뒤에만.
+  function toggleAllow(code, ids, on) {
+    if (on && !window.confirm(`편람에서 내 과(${myDeptLabel})가 듣지 못하는 분반으로 표시돼 있어요. 신청할 수 없을 수 있는데, 그래도 후보에 넣을까요?`)) return;
+    setPicked((prev) => prev.map((p) => {
+      if (p.code !== code) return p;
+      const cur = new Set(p.allow ?? []);
+      for (const id of ids) { if (on) cur.add(id); else cur.delete(id); }
+      return { ...p, allow: [...cur] };
     }));
     resetResults();
   }
@@ -857,7 +868,7 @@ export default function Wizard() {
             )}
             {closedSecs > 0 && (
               <p className="wz-find-sub">
-                편람에서 붉은 삭선인 분반은 내 과가 못 듣는 분반이라 담지 못해요({closedSecs}개). 분반을 고르는 화면에 <b>수강 불가</b>로 표시됩니다.
+                편람에서 붉은 삭선인 분반은 내 과({myDeptLabel})가 못 듣는 분반이에요. 분반을 고르는 화면에 <b>수강 불가</b>로 표시되고, 기본으로 꺼져 있어요(켜면 경고가 떠요).
               </p>
             )}
             {fromCur && (
@@ -1013,7 +1024,7 @@ export default function Wizard() {
               {items.map((it) => {
                 const all = it.course.groups;
                 const n = it.options.length;                                  // 켠 시간 묶음 수
-                const allSecs = it.course.sections.length;                    // 이 과목의 분반 총수
+                const allSecs = it.course.sections.filter((x) => !x.closed).length;   // 이 과목의 들을 수 있는 분반 총수
                 const onSecs = it.options.reduce((k, g) => k + g.sections.length, 0);   // 켠 분반 수
                 return (
                   <li key={it.course.code} className={`wz-course${n === 0 && (!it.pool || poolOptions[it.pool] === 0) ? ' is-bad' : ''}`}>
@@ -1032,7 +1043,8 @@ export default function Wizard() {
 
                     <ul className="wz-secs">
                       {all.map((g) => {
-                        const on = !it.offKeys.has(g.key);
+                        const allClosed = g.sections.every((x) => x.closed);
+                        const on = !it.offKeys.has(g.key) && g.sections.some((x) => !x.closed || it.allow.has(x.id));
                         const many = g.sections.length > 1;
                         // 분반 번호가 먼저다 — 사람은 '몇 분반'으로 강의를 고른다.
                         // 같은 시간에 교수만 다르면 그 분반들을 함께 적는다(1·2·3분반).
@@ -1040,8 +1052,14 @@ export default function Wizard() {
                         return (
                           <li key={g.key}>
                             <div className="wz-sec-row">
-                              <label className={`wz-sec${on ? ' is-on' : ''}`}>
-                                <input type="checkbox" checked={on} onChange={() => toggleGroup(it.course.code, g.key)} />
+                              <label className={`wz-sec${on ? ' is-on' : ''}${allClosed ? ' is-closed' : ''}`}>
+                                <input
+                                  type="checkbox"
+                                  checked={on}
+                                  onChange={() => (allClosed
+                                    ? toggleAllow(it.course.code, g.sections.map((x) => x.id), !on)
+                                    : toggleGroup(it.course.code, g.key))}
+                                />
                                 <span className="wz-sec-body">
                                   <span className="wz-sec-top">
                                     <span className="wz-sec-no">{nos}분반</span>
@@ -1050,6 +1068,7 @@ export default function Wizard() {
                                         ? `교수 ${g.sections.length}명`
                                         : (g.sections[0].professorName ?? '교수 미정')}
                                     </span>
+                                    {allClosed && <span className="wz-closed-tag">내 과 수강 불가</span>}
                                   </span>
                                   <span className="wz-sec-time">{formatTimes(g.times)}</span>
                                 </span>
@@ -1073,16 +1092,19 @@ export default function Wizard() {
                             {on && many && (
                               <ul className="wz-profs">
                                 {g.sections.map((s) => {
-                                  const pon = !it.offSecs.has(s.id);
+                                  const pon = s.closed ? it.allow.has(s.id) : !it.offSecs.has(s.id);
                                   return (
                                     <li key={s.id}>
-                                      <label className={`wz-prof${pon ? ' is-on' : ''}`}>
+                                      <label className={`wz-prof${pon ? ' is-on' : ''}${s.closed ? ' is-closed' : ''}`}>
                                         <input
                                           type="checkbox"
                                           checked={pon}
-                                          onChange={() => toggleSection(it.course.code, s.id)}
+                                          onChange={() => (s.closed
+                                            ? toggleAllow(it.course.code, [s.id], !pon)
+                                            : toggleSection(it.course.code, s.id))}
                                         />
                                         <span>{s.sectionNo}분반 {s.professorName ?? '교수 미정'}</span>
+                                        {s.closed && <span className="wz-closed-tag">내 과 수강 불가</span>}
                                       </label>
                                       <button
                                         type="button"
@@ -1100,25 +1122,11 @@ export default function Wizard() {
                           </li>
                         );
                       })}
-                      {(closedByCourse.get(it.course.code) ?? []).map((s) => (
-                        <li key={s.id}>
-                          <div className="wz-sec-row">
-                            <label className="wz-sec is-closed">
-                              <input type="checkbox" checked={false} disabled readOnly />
-                              <span className="wz-sec-body">
-                                <span className="wz-sec-top">
-                                  <span className="wz-sec-no">{s.sectionNo}분반</span>
-                                  <span className="wz-sec-prof">{s.professorName ?? '교수 미정'}</span>
-                                  <span className="wz-closed-tag">내 과 수강 불가</span>
-                                </span>
-                                <span className="wz-sec-time">{formatTimes(s.times)}</span>
-                              </span>
-                            </label>
-                          </div>
-                        </li>
-                      ))}
                     </ul>
 
+                    {it.course.sections.some((x) => x.closed && it.allow.has(x.id)) && (
+                      <p className="wz-warn">⚠ 내 과가 못 듣는 분반이 켜져 있어요. 실제로는 신청이 안 될 수 있습니다.</p>
+                    )}
                     {n === 0 && <p className="wz-warn">분반을 하나 이상 켜거나, 이 과목을 빼세요.</p>}
                     {onSecs > 0 && onSecs < allSecs && (
                       <p className="wz-note">
