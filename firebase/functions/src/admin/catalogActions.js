@@ -316,6 +316,7 @@ async function setSection(uid, payload) {
   // 테이블이라 이 upsert 와 무관했다; 임베드 배열에서도 동일하게 보존해야 한다.
   batch.set(db.collection('sections').doc(sectionKey(courseCode, year, term, sectionNo)), {
     courseCode, year, term, sectionNo, professorCode: payload.professorCode ?? null,
+    ...('aud' in payload ? { aud: audOf(payload) ?? FieldValue.delete() } : {}),   // 보내지 않으면 기존 대상을 그대로 둔다
   }, { merge: true });
   batch.update(CONFIG_APP_REF(), { catalogVersion: FieldValue.increment(1) });
   await batch.commit();

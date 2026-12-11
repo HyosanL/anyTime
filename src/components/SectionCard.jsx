@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { parseAud, audToCsv } from '../lib/aud';
 
 // 분반 한 개(교수 지정 + 강의시간 추가/삭제)를 그 자리에서 고치는 카드. 두 화면이 함께 쓴다:
 //  - AdminCourse.jsx(/admin/courses/:code) — 과목 하나의 분반 목록.
@@ -122,7 +123,9 @@ export function SectionCard({ s, times, professors, periods, run, open, onToggle
   const [nt, setNt] = useState({ day: 1, start: 1, end: 1, room: '' });
   const base = { courseCode: s.courseCode, year: s.year, term: s.term, sectionNo: s.sectionNo };
   const prof = professors.find((p) => p.code === s.professorCode);
-  const dirty = profCode !== (s.professorCode || '');
+  const [audText, setAudText] = useState(audToCsv(s.aud));
+  const audDirty = audText.trim() !== audToCsv(s.aud);
+  const dirty = profCode !== (s.professorCode || '') || audDirty;
   const when = times
     .map((t) => (t.startPeriod === t.endPeriod
       ? `${DAY_KO[t.dayOfWeek]}${t.startPeriod}`
@@ -153,9 +156,15 @@ export function SectionCard({ s, times, professors, periods, run, open, onToggle
             <span className="field-label">담당 교수</span>
             <ProfessorPicker professors={professors} value={profCode} onChange={setProfCode} />
           </div>
+          <label className="field">
+            <span className="field-label">들을 수 있는 학과 (비우면 모두)</span>
+            <input value={audText} placeholder="예: 76기:컴퓨터사이버과학과;76기:전자통신공학과;78기:전체"
+              onChange={(e) => setAudText(e.target.value)} />
+            {audText.trim() && !parseAud(audText) && <span className="note">형식이 맞지 않아 저장하면 '모두'로 처리됩니다.</span>}
+          </label>
           <button className="btn-add btn-block btn-sm" disabled={!dirty}
-            onClick={() => run('set_section', { ...base, professorCode: profCode || null }, `${s.sectionNo}분반 저장`)}>
-            {dirty ? '담당 교수 저장' : '저장됨'}
+            onClick={() => run('set_section', { ...base, professorCode: profCode || null, ...(audDirty ? { aud: parseAud(audText) } : {}) }, `${s.sectionNo}분반 저장`)}>
+            {dirty ? '저장' : '저장됨'}
           </button>
 
           <div className="section-label adm-sub-label">강의시간</div>
