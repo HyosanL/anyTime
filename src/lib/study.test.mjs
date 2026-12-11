@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
-import { coursesFor, gradeOf, statusOf, summarize, matchGrades, nameOf, oldNameOf, electiveStatus, matchOpen, semesterTodo } from './curriculum.js';
+import { coursesFor, gradeOf, statusOf, summarize, matchGrades, nameOf, oldNameOf, electiveStatus, matchOpen, semesterTodo, majorOnlyNames } from './curriculum.js';
 import { unzip, parseWorkbook, splitItems, myExams, cellDate, rangeOf, normName, editColumn, linkKey, searchNames } from './exam.js';
 
 // 작은 예시 데이터. 실제 교육과정은 DB(curricula)에 있고 관리 화면에서 고친다.
@@ -154,6 +154,12 @@ test('마법사 연동: 이수과정 과목을 그 학기 개설 과목에 잇�
   const slot = matchOpen({ name: '교양선택' }, open2, ['문학개론', '제2외국어Ⅰ'], new Set(['E2']));
   assert.deepEqual(slot, { kind: 'choice', codes: ['E1'] });
   assert.equal(matchOpen({ name: '없는과목' }, open).kind, 'none');
+  // 숫자가 다르면 같은 과목이 아니다(공업수학Ⅱ ↔ 공업수학1, 체력단련Ⅲ ↔ 체력단련)
+  const open3 = [{ code: 'A', name: '공업수학1' }, { code: 'B', name: '항공우주체력단련' }];
+  assert.equal(matchOpen({ name: '공업수학Ⅱ' }, open3).kind, 'none');
+  assert.equal(matchOpen({ name: '항공우주체력단련Ⅲ' }, open3).kind, 'none');
+  // 전공 전용 과목 이름은 모은다
+  assert.ok(majorOnlyNames([{ courses: [{ name: '정치학 개론', area: 'major' }, { name: '영어회화Ⅰ', area: 'gen' }] }]).has(normName('정치학개론')));
   // 이미 이수한 과목은 빠진다
   const cur = { cohort: 78 };
   const todo = semesterTodo(cur, [{ id: 'a', year: 2, term: 1 }, { id: 'b', year: 2, term: 1 }, { id: 'c', year: 2, term: 2 }], 2027, 1, { a: true });

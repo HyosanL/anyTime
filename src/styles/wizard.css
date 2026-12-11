@@ -68,6 +68,25 @@
 }
 .wz-resume button { flex: 0 0 auto; }
 
+/* 이수과정에서 불러온 택1 칸 — 누르면 담기고 다시 누르면 빠지는 토글 칩 */
+.wz-cur { margin-bottom: 1rem; }
+.wz-cur > .btn-add { margin-bottom: 0.6rem; }
+.wz-picks { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.5rem; }
+.wz-pick {
+  min-height: 36px;
+  padding: 0.3rem 0.7rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-full);
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.wz-pick[aria-pressed="true"] { border-color: var(--primary); background: var(--primary-weak); color: var(--primary); }
+.wz-pick[aria-pressed="true"]::before { content: '✓ '; }
+
 /* 진행 표시 ① ② ③ ④ */
 .wz-steps {
   display: flex;

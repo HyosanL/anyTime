@@ -107,7 +107,18 @@ export function matchGrades(cur, courses, grades) {
 // ── 마법사 연동: 이번 학기에 들어야 할 이수과정 과목을 그 학기 개설 과목에 이어 준다 ──
 // DB 의 체육은 교육안내서의 '체육(실기)'가 아니라 종목 이름(럭비…)으로 열린다.
 const SPORTS = ['럭비', '배구', '축구', '테니스'];
-const variantKey = (s) => normName(s).replace(/\([^()]*\)$/, '').replace(/[1-4]$/, '');
+// '창의공학 설계·실습Ⅰ' ↔ '창의공학설계실습(캔위성)'처럼 개설 이름에만 (부제)가 붙은 경우.
+// 숫자가 다른 과목('공업수학Ⅱ' ↔ '공업수학1', '항공우주체력단련Ⅲ' ↔ '항공우주체력단련')은 같은 과목이 아니다.
+function isVariant(openName, courseName) {
+  if (!/\([^()]*\)$/.test(openName)) return false;
+  const bare = normName(openName).replace(/\([^()]*\)$/, '');
+  const want = normName(courseName);
+  return bare === want || (!/[1-4]$/.test(bare) && bare === want.replace(/[1-4]$/, ''));
+}
+
+// 전공 과목으로 쓰이는 이름(어느 기수든). 교양선택 후보 목록에도 들어 있지만(정치학개론 등) 그 과 학생에게만 열리는 수업이라 교양선택 후보에서 뺀다.
+export const majorOnlyNames = (list) =>
+  new Set(list.flatMap((cur) => cur.courses.filter((c) => c.area === 'major').flatMap((c) => [c.name, ...(c.aka ?? [])].map(normName))));
 
 // 학년·학기에 해당하고 아직 이수하지 않은 과목. done = { 과목id: 이수여부 }(성적·직접 체크)
 export function semesterTodo(cur, courses, year, term, done = {}) {
@@ -117,10 +128,10 @@ export function semesterTodo(cur, courses, year, term, done = {}) {
 
 // open = [{ code, name }](그 학기에 분반이 열린 과목).
 //   match: 정확히 하나로 이어짐 · choice: 후보 여럿(택1, 교양선택 포함) · elective: 후보가 열려 있지 않은 교양선택 칸(직접 검색) · none: 이번 학기 미개설/이름 불일치
-export function matchOpen(c, open, electives = [], taken = new Set()) {
+export function matchOpen(c, open, electives = [], skip = new Set()) {
   if (isElectiveSlot(c)) {
-    // 교양선택 칸: 이수과정의 후보(electives) 중 이 학기에 열렸고 아직 안 들은 과목 중 택1
-    const codes = [...new Set(electives.flatMap((op) => open.filter((o) => !taken.has(o.code) && isOption(o.name, op)).map((o) => o.code)))];
+    // 교양선택 칸: 이수과정의 후보(electives) 중 이 학기에 열렸고 skip(이미 들은 과목·전공 전용 과목)이 아닌 것 중 택1
+    const codes = [...new Set(electives.flatMap((op) => open.filter((o) => !skip.has(o.code) && isOption(o.name, op)).map((o) => o.code)))];
     return codes.length ? { kind: 'choice', codes } : { kind: 'elective', codes: [] };
   }
   const names = [...new Set([nameOf(c), c.name, ...(c.aka ?? [])])];
@@ -138,7 +149,7 @@ export function matchOpen(c, open, electives = [], taken = new Set()) {
     if (hit.length) return { kind: 'match', codes: code(hit).slice(0, 1) };
   }
   for (const n of names) {
-    const codes = code(open.filter((o) => variantKey(o.name) === variantKey(n)));
+    const codes = code(open.filter((o) => isVariant(o.name, n)));
     if (codes.length === 1) return { kind: 'match', codes };
     if (codes.length > 1) return { kind: 'choice', codes };
   }

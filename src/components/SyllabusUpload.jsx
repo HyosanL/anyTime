@@ -43,7 +43,9 @@ export default function SyllabusUpload({ defaultYear = 2026, defaultTerm = 1, on
   const [term, setTerm] = useState(defaultTerm);
   async function downloadAiBundle() {
     const [lib, catalog] = await Promise.all([import('../lib/syllabus'), getCatalog({ force: true }).catch(() => null)]);
-    downloadCsv('AI전달세트.md', lib.buildAiBundle(catalog || {}));
+    // 기존 강의를 못 읽었는데 세트를 만들면 AI 가 '맞출 이름이 없다'고 보고 새 이름을 지어낸다 — 만들지 않는다.
+    if (!catalog?.sections?.length) { alert('기존 강의를 불러오지 못했습니다. 연결을 확인하고 다시 눌러 주세요.'); return; }
+    downloadCsv('AI전달세트.md', lib.buildAiBundle(catalog));
   }
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(null);

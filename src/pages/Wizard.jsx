@@ -11,7 +11,7 @@ import {
 } from '../lib/timetable';
 import { generateCombos, pickDiverse, groupByTime, deriveNoClass, timeKey, SORTS, DEFAULT_SORT } from '../lib/wizard';
 import { readDraft, writeDraft, clearDraft } from '../lib/wizardDraft';
-import { coursesFor, electivesOf, gradeOf, matchGrades, matchOpen, nameOf, semesterTodo } from '../lib/curriculum';
+import { coursesFor, electivesOf, gradeOf, isElectiveSlot, majorOnlyNames, matchGrades, matchOpen, nameOf, semesterTodo } from '../lib/curriculum';
 import { normName } from '../lib/exam';
 import { listGrades } from '../lib/grades';
 import { listCurricula, loadState } from '../lib/studyStore';
@@ -225,7 +225,7 @@ export default function Wizard() {
     let active = true;
     Promise.all([listCurricula(false), loadState(uid), listGrades().catch(() => [])])
       .then(([list, state, grades]) => { if (active) setStudy({ list, state, grades }); })
-      .catch(() => { if (active) setStudy({ list: [], state: null, grades: [] }); });
+      .catch(() => { if (active) setStudy({ list: [], state: undefined, grades: [] }); });  // 못 읽은 것과 '등록 안 함'(null)을 구분한다
     return () => { active = false; };
   }, [uid]);
 
@@ -327,12 +327,29 @@ export default function Wizard() {
     const all = coursesFor(cur, major.id, study.state.firstTrack);
     const done = { ...matchGrades(cur, all, study.grades).done, ...study.state.overrides };
     const open = [...courses.values()].map((c) => ({ code: c.code, name: c.name }));
-    // 이미 통과한 과목(F 제외)은 교양선택 후보에서 뺀다
+    // 교양선택 후보에서 뺄 것: 이미 통과한 과목(F 제외), 전공 전용 과목
     const passed = new Set(study.grades.filter((g) => g.grade && g.grade !== 'F').map((g) => normName(g.courseName)));
-    const taken = new Set(open.filter((o) => passed.has(normName(o.name))).map((o) => o.code));
-    const electives = electivesOf(cur);
-    const rows = semesterTodo(cur, all, sem.year, sem.term, done).map((c) => ({ c, ...matchOpen(c, open, electives, taken) }));
-    return { cur, major, grade: gradeOf(cur.cohort, sem.year), rows };
+    const majorOnly = majorOnlyNames(study.list);
+    const skip = new Set(open.filter((o) => passed.has(normName(o.name)) || majorOnly.has(normName(o.name))).map((o) => o.code));
+    let rows = semesterTodo(cur, all, sem.year, sem.term, done).map((c) => ({ c, ...matchOpen(c, open, electivesOf(cur), skip) }));
+    // 다른 칸에서 이미 정해진 과목은 교양선택 후보에서 뺀다(같은 과목이 두 군데 뜨지 않게)
+    const used = new Set(rows.filter((r) => r.kind === 'match').flatMap((r) => r.codes));
+    rows = rows.map((r) => {
+      if (r.kind !== 'choice' || !isElectiveSlot(r.c)) return r;
+      const codes = r.codes.filter((x) => !used.has(x));
+      return codes.length ? { ...r, codes } : { ...r, kind: 'elective', codes: [] };
+    });
+    // 1학년은 이수과정이 학기별로 나뉘어 있지 않다 — 이번 학기에 열리지 않은 것은 다음 학기 과목이므로 감춘다.
+    const grade = gradeOf(cur.cohort, sem.year);
+    if (grade === 1) rows = rows.filter((r) => r.kind !== 'none');
+    // 같은 후보를 가진 택1 칸(1학년 교양선택 2칸 등)은 한 줄로 묶고 n과목을 고르게 한다.
+    const lines = [];
+    for (const r of rows) {
+      const key = r.kind === 'choice' ? `${r.c.name}|${r.codes.join()}` : r.c.id;
+      const hit = lines.find((x) => x.key === key);
+      if (hit) hit.n += 1; else lines.push({ ...r, key, n: 1 });
+    }
+    return { cur, major, grade, lines };
   }, [study, sem, courses]);
 
   const pickedCodes = useMemo(() => new Set(picked.map((p) => p.code)), [picked]);
@@ -340,6 +357,16 @@ export default function Wizard() {
     setPicked((prev) => {
       const have = new Set(prev.map((p) => p.code));
       return [...prev, ...codes.filter((c) => !have.has(c)).map((code) => ({ code, offKeys: [], offSecs: [] }))];
+    });
+    resetResults();
+  }
+  // 택1 칸의 칩: 누르면 담고, 다시 누르면 뺀다. n개가 다 찼으면 가장 먼저 고른 것을 바꿔 담는다.
+  function pickChoice(codes, code, n) {
+    setPicked((prev) => {
+      if (prev.some((p) => p.code === code)) return prev.filter((p) => p.code !== code);
+      const inLine = prev.filter((p) => codes.includes(p.code));
+      const rest = inLine.length >= n ? prev.filter((p) => p.code !== inLine[0].code) : prev;
+      return [...rest, { code, offKeys: [], offSecs: [] }];
     });
     resetResults();
   }
@@ -779,54 +806,58 @@ export default function Wizard() {
             )}
             <p className="wz-lead">들어야 하는 과목을 모두 담으세요. 분반은 다음 단계에서 고릅니다.</p>
 
-            {study && !fromCur && (
-              <p className="wz-hint">
-                💡 <Link to="/curriculum">이수과정</Link>에서 과·학년을 등록하면 이번 학기에 들어야 할 과목을 여기서 바로 불러올 수 있어요.
-              </p>
+            {study?.state === null && (
+              <div className="wz-resume">
+                <p className="wz-resume-t">이수과정에 과·학년을 등록하면, 이번 학기에 들을 과목을 여기서 바로 불러올 수 있어요.</p>
+                <Link className="btn-ghost btn-sm" to="/curriculum">이수과정 등록하기</Link>
+              </div>
             )}
             {fromCur && (
               <div className="wz-cur">
-                <h3 className="section-label">이수과정에서 불러오기 · {fromCur.cur.cohort}기 {fromCur.major.name} {fromCur.grade}학년</h3>
-                {fromCur.rows.length === 0 ? (
+                <h3 className="section-label">이수과정 과목 · {fromCur.cur.cohort}기 {fromCur.major.name} {fromCur.grade}학년</h3>
+                {fromCur.lines.length === 0 ? (
                   <p className="wz-find-sub">이 학기에 남은 이수과정 과목이 없습니다.</p>
                 ) : (
                   <>
                     {(() => {
-                      const ready = fromCur.rows.filter((r) => r.kind === 'match' && !pickedCodes.has(r.codes[0])).map((r) => r.codes[0]);
+                      const ready = fromCur.lines.filter((r) => r.kind === 'match' && !r.c.optional && !pickedCodes.has(r.codes[0])).map((r) => r.codes[0]);
                       return (
                         <button className="btn-add btn-sm" disabled={ready.length === 0} onClick={() => addMany(ready)}>
-                          {ready.length ? `개설된 필수 과목 ${ready.length}개 모두 담기` : '담을 과목을 모두 담았어요'}
+                          {ready.length ? `필수 과목 ${ready.length}개 모두 담기` : '필수 과목을 모두 담았어요'}
                         </button>
                       );
                     })()}
                     <ul className="wz-find">
-                      {fromCur.rows.map(({ c, kind, codes }) => (
-                        <li key={c.id} className="wz-find-row">
-                          <div className="wz-find-body">
-                            <p className="wz-find-name">{nameOf(c)}</p>
-                            <p className="wz-find-sub">
-                              {kind === 'match' && (pickedCodes.has(codes[0]) ? '담음' : `${courses.get(codes[0])?.name} · 분반 ${courses.get(codes[0])?.sections.length}개`)}
-                              {kind === 'choice' && (c.name.startsWith('교양선택') ? '이번 학기 개설된 교양선택 중에서 하나(3학점)를 골라 담으세요' : '아래에서 하나를 골라 담으세요')}
-                              {kind === 'elective' && '교양선택 — 이번 학기 개설된 후보가 없어요. 아래 검색에서 직접 고르세요'}
-                              {kind === 'none' && '이번 학기 개설이 확인되지 않았어요 — 검색해 보세요'}
-                            </p>
-                            {kind === 'choice' && (
-                              <div className="wz-chips">
-                                {codes.map((code) => (
-                                  <button key={code} className="btn-add btn-sm" disabled={pickedCodes.has(code)} onClick={() => addMany([code])}>
-                                    {pickedCodes.has(code) ? '✓ ' : '＋ '}{courses.get(code)?.name}
-                                  </button>
-                                ))}
-                              </div>
+                      {fromCur.lines.map(({ c, kind, codes, n, key }) => {
+                        const got = codes.filter((x) => pickedCodes.has(x)).length;
+                        return (
+                          <li key={key} className="wz-find-row">
+                            <div className="wz-find-body">
+                              <p className="wz-find-name">{nameOf(c)}{c.optional ? ' (선택)' : ''}</p>
+                              <p className="wz-find-sub">
+                                {kind === 'match' && (pickedCodes.has(codes[0]) ? '담았어요' : `${courses.get(codes[0])?.name} · 분반 ${courses.get(codes[0])?.sections.length}개`)}
+                                {kind === 'choice' && `${isElectiveSlot(c) ? '이번 학기 개설 과목 중 ' : ''}${n}개 선택 · ${got}/${n} 담음`}
+                                {kind === 'elective' && '이번 학기 개설된 후보가 없어요. 아래 검색에서 직접 고르세요.'}
+                                {kind === 'none' && '이번 학기 개설이 확인되지 않아요. 아래 검색에서 찾아보세요.'}
+                              </p>
+                              {kind === 'choice' && (
+                                <div className="wz-picks">
+                                  {codes.map((code) => (
+                                    <button key={code} type="button" className="wz-pick" aria-pressed={pickedCodes.has(code)} onClick={() => pickChoice(codes, code, n)}>
+                                      {courses.get(code)?.name}
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                            {kind === 'match' && (
+                              <button className="btn-add btn-sm" disabled={pickedCodes.has(codes[0])} onClick={() => addMany(codes)}>
+                                {pickedCodes.has(codes[0]) ? '✓ 담음' : '＋ 담기'}
+                              </button>
                             )}
-                          </div>
-                          {kind === 'match' && (
-                            <button className="btn-add btn-sm" disabled={pickedCodes.has(codes[0])} onClick={() => addMany(codes)}>
-                              {pickedCodes.has(codes[0]) ? '✓ 담음' : '＋ 담기'}
-                            </button>
-                          )}
-                        </li>
-                      ))}
+                          </li>
+                        );
+                      })}
                     </ul>
                   </>
                 )}
