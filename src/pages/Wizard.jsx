@@ -11,7 +11,8 @@ import {
 } from '../lib/timetable';
 import { generateCombos, pickDiverse, groupByTime, deriveNoClass, timeKey, SORTS, DEFAULT_SORT } from '../lib/wizard';
 import { readDraft, writeDraft, clearDraft } from '../lib/wizardDraft';
-import { coursesFor, gradeOf, matchGrades, matchOpen, nameOf, semesterTodo } from '../lib/curriculum';
+import { coursesFor, electivesOf, gradeOf, matchGrades, matchOpen, nameOf, semesterTodo } from '../lib/curriculum';
+import { normName } from '../lib/exam';
 import { listGrades } from '../lib/grades';
 import { listCurricula, loadState } from '../lib/studyStore';
 import { paletteByKey, usePalette } from '../lib/palettes';
@@ -326,7 +327,11 @@ export default function Wizard() {
     const all = coursesFor(cur, major.id, study.state.firstTrack);
     const done = { ...matchGrades(cur, all, study.grades).done, ...study.state.overrides };
     const open = [...courses.values()].map((c) => ({ code: c.code, name: c.name }));
-    const rows = semesterTodo(cur, all, sem.year, sem.term, done).map((c) => ({ c, ...matchOpen(c, open) }));
+    // 이미 통과한 과목(F 제외)은 교양선택 후보에서 뺀다
+    const passed = new Set(study.grades.filter((g) => g.grade && g.grade !== 'F').map((g) => normName(g.courseName)));
+    const taken = new Set(open.filter((o) => passed.has(normName(o.name))).map((o) => o.code));
+    const electives = electivesOf(cur);
+    const rows = semesterTodo(cur, all, sem.year, sem.term, done).map((c) => ({ c, ...matchOpen(c, open, electives, taken) }));
     return { cur, major, grade: gradeOf(cur.cohort, sem.year), rows };
   }, [study, sem, courses]);
 
@@ -801,8 +806,8 @@ export default function Wizard() {
                             <p className="wz-find-name">{nameOf(c)}</p>
                             <p className="wz-find-sub">
                               {kind === 'match' && (pickedCodes.has(codes[0]) ? '담음' : `${courses.get(codes[0])?.name} · 분반 ${courses.get(codes[0])?.sections.length}개`)}
-                              {kind === 'choice' && '아래에서 하나를 골라 담으세요'}
-                              {kind === 'elective' && '교양선택 — 아래 검색에서 직접 고르세요'}
+                              {kind === 'choice' && (c.name.startsWith('교양선택') ? '이번 학기 개설된 교양선택 중에서 하나(3학점)를 골라 담으세요' : '아래에서 하나를 골라 담으세요')}
+                              {kind === 'elective' && '교양선택 — 이번 학기 개설된 후보가 없어요. 아래 검색에서 직접 고르세요'}
                               {kind === 'none' && '이번 학기 개설이 확인되지 않았어요 — 검색해 보세요'}
                             </p>
                             {kind === 'choice' && (

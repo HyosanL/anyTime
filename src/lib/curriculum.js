@@ -116,9 +116,13 @@ export function semesterTodo(cur, courses, year, term, done = {}) {
 }
 
 // open = [{ code, name }](그 학기에 분반이 열린 과목).
-//   match: 정확히 하나로 이어짐 · choice: 후보 여럿(택1) · elective: 교양선택 칸(직접 검색) · none: 이번 학기 미개설/이름 불일치
-export function matchOpen(c, open) {
-  if (isElectiveSlot(c)) return { kind: 'elective', codes: [] };
+//   match: 정확히 하나로 이어짐 · choice: 후보 여럿(택1, 교양선택 포함) · elective: 후보가 열려 있지 않은 교양선택 칸(직접 검색) · none: 이번 학기 미개설/이름 불일치
+export function matchOpen(c, open, electives = [], taken = new Set()) {
+  if (isElectiveSlot(c)) {
+    // 교양선택 칸: 이수과정의 후보(electives) 중 이 학기에 열렸고 아직 안 들은 과목 중 택1
+    const codes = [...new Set(electives.flatMap((op) => open.filter((o) => !taken.has(o.code) && isOption(o.name, op)).map((o) => o.code)))];
+    return codes.length ? { kind: 'choice', codes } : { kind: 'elective', codes: [] };
+  }
   const names = [...new Set([nameOf(c), c.name, ...(c.aka ?? [])])];
   const code = (list) => [...new Set(list.map((o) => o.code))];
   if (c.options?.length) {
