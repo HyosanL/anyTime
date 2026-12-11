@@ -140,7 +140,7 @@ export function matchOpen(c, open, electives = [], skip = new Set()) {
     const codes = code(open.filter((o) => c.options.some((op) => isOption(o.name, op))));
     return codes.length ? { kind: 'choice', codes } : { kind: 'none', codes: [] };
   }
-  if (c.name.startsWith('체육')) {
+  if (c.name.startsWith('체육') && c.name.includes('실기')) {   // 체육(이론)은 종목 수업이 아니다
     const codes = code(open.filter((o) => SPORTS.includes(o.name)));
     return codes.length ? { kind: 'choice', codes } : { kind: 'none', codes: [] };
   }
@@ -152,6 +152,12 @@ export function matchOpen(c, open, electives = [], skip = new Set()) {
     const codes = code(open.filter((o) => isVariant(o.name, n)));
     if (codes.length === 1) return { kind: 'match', codes };
     if (codes.length > 1) return { kind: 'choice', codes };
+  }
+  // 편람 이름이 안내서 이름 뒤에 '이론 및 실습'처럼 덧붙은 경우(시스템최적화 → 시스템최적화이론및실습). 하나일 때만 잇는다.
+  for (const n of names) {
+    const key = normName(n);
+    const codes = key.length >= 4 ? code(open.filter((o) => normName(o.name).startsWith(key))) : [];
+    if (codes.length === 1) return { kind: 'match', codes };
   }
   return { kind: 'none', codes: [] };
 }

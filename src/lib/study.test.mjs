@@ -150,6 +150,10 @@ test('마법사 연동: 이수과정 과목을 그 학기 개설 과목에 잇�
   assert.equal(matchOpen({ name: '창의공학 설계·실습Ⅰ' }, open).kind, 'choice');
   assert.deepEqual(matchOpen({ name: '체육(실기)' }, open).codes.sort(), [code('럭비'), code('축구')].sort());
   assert.equal(matchOpen({ name: '교양선택' }, open).kind, 'elective');
+  // 이름 뒤에 덧붙은 편람 이름은 하나일 때만 잇고, 체육(이론)엔 종목을 붙이지 않는다
+  assert.equal(matchOpen({ name: '시스템최적화' }, [{ code: 'S', name: '시스템최적화이론및실습' }]).codes[0], 'S');
+  assert.equal(matchOpen({ name: '시스템최적화' }, [{ code: 'S', name: '시스템최적화이론및실습' }, { code: 'T', name: '시스템최적화응용' }]).kind, 'none');
+  assert.equal(matchOpen({ name: '체육(이론)' }, open).kind, 'none');
   // 교양선택 칸: 후보 목록 중 열린 것만, 이미 들은 건 제외
   const open2 = [...open, { code: 'E1', name: '문학개론' }, { code: 'E2', name: '제2외국어1(독)' }, { code: 'E3', name: '딴과목' }];
   const slot = matchOpen({ name: '교양선택' }, open2, ['문학개론', '제2외국어Ⅰ'], new Set(['E2']));

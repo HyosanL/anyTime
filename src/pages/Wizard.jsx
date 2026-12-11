@@ -391,6 +391,12 @@ export default function Wizard() {
     for (const it of items) if (it.pool) m[it.pool] = (m[it.pool] ?? 0) + 1;
     return m;
   }, [items]);
+  // 묶음 전체에서 켜 둔 시간 묶음 수 — 0이면 그 묶음의 과목은 모두 빨갛게(다음 단계가 막힌 이유를 보이게)
+  const poolOptions = useMemo(() => {
+    const m = {};
+    for (const it of items) if (it.pool) m[it.pool] = (m[it.pool] ?? 0) + it.options.length;
+    return m;
+  }, [items]);
 
   // 겹침을 따지기 전의 '켠 시간 묶음의 곱' — 후보가 얼마나 쏟아질지 미리 가늠하는 값.
   const roughCount = useMemo(
@@ -989,7 +995,7 @@ export default function Wizard() {
                 const allSecs = it.course.sections.length;                    // 이 과목의 분반 총수
                 const onSecs = it.options.reduce((k, g) => k + g.sections.length, 0);   // 켠 분반 수
                 return (
-                  <li key={it.course.code} className={`wz-course${n === 0 && !it.pool ? ' is-bad' : ''}`}>
+                  <li key={it.course.code} className={`wz-course${n === 0 && (!it.pool || poolOptions[it.pool] === 0) ? ' is-bad' : ''}`}>
                     <div className="wz-course-head">
                       <span className="wz-dot" style={{ background: colorOf(it.course.code) }} aria-hidden="true" />
                       <span className="wz-course-name">{it.course.name}</span>
