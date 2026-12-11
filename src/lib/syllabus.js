@@ -298,7 +298,30 @@ export const AI_PROMPT = [
   '- 강의시간은 "요일+교시"를 공백으로 구분 (예: 수1 수2 금1). 연속이면 수1-2 도 가능.',
   '- 팀티칭이면 대표교수 1명만. 편람에 없는 값은 비워 두고, 절대 추측해서 채우지 마.',
   '- 쉼표가 들어간 값은 큰따옴표로 감싸고, 설명 없이 CSV 내용만 줘.',
+  '- 과목명·담당교수 표기는 아래 [기존 강의]·[교수 목록]에 이미 있는 이름이면 반드시 그 표기(숫자·띄어쓰기·풀네임)로 맞춰. 없는 이름만 편람 표기 그대로 새로 적어.',
+  '- 편람에서 붉은 삭선(취소선)이 그어진 분반은 폐강이니 넣지 마.',
 ].join('\n');
+
+// AI(Claude 등)에게 한 번에 넘길 세트: 요청문 + 양식 + 기존 강의(최근 2개 학기) + 교수 목록을 파일 하나로.
+// shortcut: 파일 하나(.md)로 묶음(zip 라이브러리 없음), 필요하면 zip 으로 바꾼다.
+export function buildAiBundle(catalog) {
+  const sems = [...new Set((catalog?.sections ?? []).map((s) => `${s.year}-${s.term}`))]
+    .map((k) => k.split('-').map(Number))
+    .sort((a, b) => b[0] - a[0] || b[1] - a[1])
+    .slice(0, 2);
+  const profs = [...(catalog?.professors ?? [])]
+    .sort((a, b) => a.name.localeCompare(b.name, 'ko'))
+    .map((p) => `${p.name}${p.department ? `,${p.department}` : ''}`);
+  return [
+    '# 강의 일괄등록 AI 전달 세트',
+    '이 파일과 수강편람(PDF/이미지)을 함께 AI에게 주세요. 돌려받은 CSV를 Admin → CSV 강의 일괄등록에 올립니다.',
+    '',
+    '## [요청문]', AI_PROMPT, '',
+    '## [양식 CSV]', '```csv', CSV_TEMPLATE, '```', '',
+    ...sems.flatMap(([y, t]) => [`## [기존 강의] ${y}-${t} (과목명,분반,담당교수,학과,강의시간,강의실,대상)`, '```csv', exportCatalogCsv(catalog, y, t), '```', '']),
+    '## [교수 목록] (이름,학과)', '```', ...profs, '```', '',
+  ].join('\n');
+}
 
 // ---------- 기존 분반 대조 ----------
 // 분반의 신원은 (과목, 연도, 학기, 분반번호)인데, 분반번호는 소스마다 다르게 매겨진다 —
