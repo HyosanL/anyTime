@@ -349,3 +349,12 @@ export function generateCombos({ courses, blocked, periodNos, noClass = new Set(
     pairs: combos.length === 0 ? conflictPairs(prepared) : [],
   };
 }
+
+// 편람은 학과별로 열린 분반을 따로 적는다(붉은 삭선 = 그 과에는 폐강). 분반의 aud(["76:cs","78:*"…])가 그 정보.
+// aud 가 없거나 내 기수 자료가 없으면 거르지 않는다 — 모르는 분반을 숨기는 쪽이 더 위험하다.
+export function openTo(aud, cohort, major) {
+  if (!aud?.length || !cohort || !major) return true;
+  const pre = `${cohort}:`;
+  if (!aud.some((a) => a.startsWith(pre))) return true;
+  return aud.includes(pre + major) || aud.includes(`${pre}*`);
+}

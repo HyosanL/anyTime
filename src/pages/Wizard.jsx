@@ -9,7 +9,7 @@ import {
   listTimetables, createTimetable, renameTimetable, setPrimaryTimetable, deleteTimetable,
   addSections, findEmptyTimetables, selectTimetable, isOverlapError,
 } from '../lib/timetable';
-import { generateCombos, mergePools, pickDiverse, groupByTime, deriveNoClass, timeKey, SORTS, DEFAULT_SORT } from '../lib/wizard';
+import { generateCombos, mergePools, openTo, pickDiverse, groupByTime, deriveNoClass, timeKey, SORTS, DEFAULT_SORT } from '../lib/wizard';
 import { readDraft, writeDraft, clearDraft } from '../lib/wizardDraft';
 import { coursesFor, electiveStatus, electivesOf, gradeOf, isDone, isElectiveSlot, isOption, majorOnlyNames, matchGrades, matchOpen, nameOf, semesterTodo, statusOf } from '../lib/curriculum';
 import { normName } from '../lib/exam';
@@ -253,10 +253,18 @@ export default function Wizard() {
     [catalog, sem]
   );
 
-  const sections = useMemo(
+  const [showClosed, setShowClosed] = useState(false);      // 내 과에 닫힌 분반까지 보기
+  const allSections = useMemo(
     () => (catalog && sem ? buildSections(catalog, sem).sections : []),
     [catalog, sem]
   );
+  const myCohort = study?.state?.cohort;
+  const myMajor = study?.state?.majorId;
+  const sections = useMemo(
+    () => (showClosed ? allSections : allSections.filter((s) => openTo(s.aud, myCohort, myMajor))),
+    [allSections, showClosed, myCohort, myMajor]
+  );
+  const closedSecs = useMemo(() => allSections.filter((s) => !openTo(s.aud, myCohort, myMajor)).length, [allSections, myCohort, myMajor]);
 
   const periodNos = useMemo(
     () => [...(catalog?.periods ?? [])].map((p) => p.no).sort((a, b) => a - b),
@@ -840,6 +848,16 @@ export default function Wizard() {
                 <p className="wz-resume-t">이수과정에 과·학년을 등록하면, 이번 학기에 들을 과목을 여기서 바로 불러올 수 있어요.</p>
                 <Link className="btn-ghost btn-sm" to="/curriculum">이수과정 등록하기</Link>
               </div>
+            )}
+            {closedSecs > 0 && (
+              <p className="wz-find-sub">
+                {showClosed
+                  ? `내 과에 폐강된 분반 ${closedSecs}개까지 모두 보여요(편람에서 붉은 삭선인 분반이라 신청할 수 없어요). `
+                  : `편람 기준으로 내 과(${myCohort}기 ${study.list.find((c) => c.cohort === myCohort)?.majors.find((m) => m.id === myMajor)?.name ?? ''})에 열린 분반만 보여요 · 폐강 ${closedSecs}개 숨김. `}
+                <button type="button" className="link-btn" onClick={() => setShowClosed((v) => !v)}>
+                  {showClosed ? '내 과 분반만 보기' : '전체 보기'}
+                </button>
+              </p>
             )}
             {fromCur && (
               <div className="wz-cur">

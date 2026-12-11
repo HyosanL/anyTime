@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { coursesFor, gradeOf, statusOf, summarize, matchGrades, nameOf, oldNameOf, electiveStatus, matchOpen, semesterTodo, majorOnlyNames } from './curriculum.js';
-import { generateCombos, mergePools } from './wizard.js';
+import { generateCombos, mergePools, openTo } from './wizard.js';
 import { unzip, parseWorkbook, splitItems, myExams, cellDate, rangeOf, normName, editColumn, linkKey, searchNames } from './exam.js';
 
 // 작은 예시 데이터. 실제 교육과정은 DB(curricula)에 있고 관리 화면에서 고친다.
@@ -187,4 +187,13 @@ test('택1 묶음: 여러 개를 담아도 후보마다 그중 하나만 들어�
   // 묶음 안 한 과목이 시간이 겹쳐 못 들어가도 다른 과목으로 후보가 나온다
   const clash = generateCombos({ courses: mergePools([item('R', 1, 1), item('E1', 1, 1, 'p'), item('E2', 3, 1, 'p')]), blocked: new Set(), periodNos: [1, 2, 3, 4] });
   assert.equal(clash.combos.length, 1);
+});
+
+test('openTo: 학과별 폐강 분반 거르기', () => {
+  assert.equal(openTo(undefined, 76, 'cs'), true);                 // 정보 없음 = 보임
+  assert.equal(openTo(['76:cs'], 76, 'cs'), true);
+  assert.equal(openTo(['76:ee'], 76, 'cs'), false);                // 다른 과에만 열림
+  assert.equal(openTo(['76:ee', '78:*'], 78, 'cs'), true);          // 기수 전체 열림
+  assert.equal(openTo(['76:ee'], 77, 'cs'), true);                 // 그 기수 자료 없음 = 거르지 않음
+  assert.equal(openTo(['76:ee'], 76, undefined), true);            // 과 미등록 = 거르지 않음
 });
