@@ -571,6 +571,15 @@ export default function Wizard() {
     }));
     resetResults();
   }
+  // 꺼 둔 시간 묶음에서 분반 하나를 누르면: 묶음을 켜되 그 분반만 남긴다('모두 해제 → 하나만 선택'이 한 번에 된다).
+  function onlySection(code, g, id) {
+    setPicked((prev) => prev.map((p) => {
+      if (p.code !== code) return p;
+      const others = g.sections.filter((x) => !x.closed && x.id !== id).map((x) => x.id);
+      return { ...p, offKeys: p.offKeys.filter((k) => k !== g.key), offSecs: [...new Set([...p.offSecs.filter((x) => x !== id), ...others])] };
+    }));
+    resetResults();
+  }
   // 내 과가 못 듣는 분반을 켜는 건 경고를 확인한 뒤에만.
   function toggleAllow(code, ids, on) {
     if (on && !window.confirm(`편람에서 내 과(${myDeptLabel})가 듣지 못하는 분반으로 표시돼 있어요. 신청할 수 없을 수 있는데, 그래도 후보에 넣을까요?`)) return;
@@ -1092,10 +1101,10 @@ export default function Wizard() {
 
                             {/* 같은 시간에 교수가 여럿이면, 못 듣는 교수를 여기서 끈다.
                                 (기본은 전부 켜짐 — 후보에는 교수와 무관하게 이 시간이 한 번만 나온다) */}
-                            {on && many && (
+                            {many && (!allClosed || on) && (
                               <ul className="wz-profs">
                                 {g.sections.map((s) => {
-                                  const pon = s.closed ? it.allow.has(s.id) : !it.offSecs.has(s.id);
+                                  const pon = s.closed ? it.allow.has(s.id) : on && !it.offSecs.has(s.id);
                                   return (
                                     <li key={s.id}>
                                       <label className={`wz-prof${pon ? ' is-on' : ''}${s.closed ? ' is-closed' : ''}`}>
@@ -1104,7 +1113,7 @@ export default function Wizard() {
                                           checked={pon}
                                           onChange={() => (s.closed
                                             ? toggleAllow(it.course.code, [s.id], !pon)
-                                            : toggleSection(it.course.code, s.id))}
+                                            : on ? toggleSection(it.course.code, s.id) : onlySection(it.course.code, g, s.id))}
                                         />
                                         <span>{s.sectionNo}분반 {s.professorName ?? '교수 미정'}</span>
                                         {s.closed && <span className="wz-closed-tag">내 과 수강 불가</span>}
