@@ -197,7 +197,9 @@ export default function Wizard() {
         }
       }
       if (draft) clearDraft();                  // 되살릴 수 없는 초안은 붙들고 있어 봐야 소용없다
-      const cur = currentSemester(cat);
+      // 처음엔 '지금 학기'가 아니라 가장 새 학기(분반이 올라온 것)를 연다 — 마법사는 앞으로 들을 수업을 짜는 도구다.
+      const hasSections = (sm) => (cat.sections ?? []).some((x) => x.year === sm.year && x.term === sm.term);
+      const cur = semesterList(cat).find(hasSections) ?? currentSemester(cat);
       if (cur) setSemKey(`${cur.year}-${cur.term}`);
     };
 
