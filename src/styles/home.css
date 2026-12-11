@@ -325,6 +325,10 @@
   overflow-wrap: break-word;
 }
 .tt-draft-note .link-btn { padding: 0.2rem 0; white-space: nowrap; }
+/* 문장과 버튼을 따로 배치 — 한 줄에 섞이면 문장이 버튼 때문에 일찍 끊긴다. 공간이 모자라면 버튼이 아랫줄로 */
+.tt-draft-note.is-action { display: flex; flex-wrap: wrap; align-items: center; gap: 0.15rem 0.7rem; }
+.tt-draft-note.is-action > span { flex: 1 1 auto; min-width: 0; }
+.tt-draft-note.is-action .link-btn { flex: none; font-size: 0.9rem; }
 
 /* 새 학기가 시작됐는데 지난 학기 시간표를 보고 있을 때의 유도 배너(정보 톤 — 경고 아님) */
 .tt-sem-banner {

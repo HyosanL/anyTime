@@ -591,14 +591,13 @@ export default function Home() {
             </p>
           )}
           {planningSem && !isStale && (
-            <p className="tt-draft-note">
-              {planningSem.year}-{planningSem.term}학기 수강 계획을 미리 시작할 수 있어요.
-              {' '}
+            <div className="tt-draft-note is-action">
+              <span>{planningSem.year}-{planningSem.term}학기 수강 계획을 미리 시작할 수 있어요.</span>
               <button type="button" className="link-btn"
                 onClick={() => handleCreate({ year: planningSem.year, term: planningSem.term, name: '수강 계획' })}>
                 {planningSem.year}-{planningSem.term} 시간표 만들기
               </button>
-            </p>
+            </div>
           )}
         </section>
 
