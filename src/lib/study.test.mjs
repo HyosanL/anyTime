@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
-import { coursesFor, gradeOf, statusOf, summarize, matchGrades, nameOf, oldNameOf, electiveStatus } from './curriculum.js';
+import { coursesFor, gradeOf, statusOf, summarize, matchGrades, nameOf, oldNameOf, electiveStatus, matchOpen, semesterTodo } from './curriculum.js';
 import { unzip, parseWorkbook, splitItems, myExams, cellDate, rangeOf, normName, editColumn, linkKey, searchNames } from './exam.js';
 
 // 작은 예시 데이터. 실제 교육과정은 DB(curricula)에 있고 관리 화면에서 고친다.
@@ -135,4 +135,23 @@ test('직접 고른 교양선택도 영역에 들고, 성적의 과목명은 칸
   assert.equal(got.credits, 6);
   const m = matchGrades(c, [{ id: 'e', name: '교양선택', year: 2, term: 1 }], [{ courseName: '경제학개론', grade: 'A0', year: 2026, term: 1 }]);
   assert.equal(m.names.e, '경제학개론');
+});
+
+test('마법사 연동: 이수과정 과목을 그 학기 개설 과목에 잇는다', () => {
+  const open = ['영어회화1', '항공우주법', '헌법과민주시민', '군실무영어', '창의공학설계실습(캔위성)', '창의공학설계실습(mUA)', '럭비', '축구', '공업수학1']
+    .map((name, i) => ({ code: `C${i}`, name }));
+  const code = (n) => open.find((o) => o.name === n).code;
+  assert.deepEqual(matchOpen({ name: '영어회화Ⅰ' }, open), { kind: 'match', codes: [code('영어회화1')] });
+  assert.deepEqual(matchOpen({ name: '공업수학Ⅰ' }, open), { kind: 'match', codes: [code('공업수학1')] });
+  // 바뀐 이름(aka)이 열려 있으면 그쪽으로, 없으면 안내서 이름으로
+  assert.equal(matchOpen({ name: '항공우주법', aka: ['헌법과민주시민'] }, open).codes[0], code('헌법과민주시민'));
+  assert.equal(matchOpen({ name: '군실무영어', aka: ['군사실무영어'] }, open).codes[0], code('군실무영어'));
+  assert.equal(matchOpen({ name: '창의공학 설계·실습Ⅰ' }, open).kind, 'choice');
+  assert.deepEqual(matchOpen({ name: '체육(실기)' }, open).codes.sort(), [code('럭비'), code('축구')].sort());
+  assert.equal(matchOpen({ name: '교양선택' }, open).kind, 'elective');
+  assert.equal(matchOpen({ name: '없는과목' }, open).kind, 'none');
+  // 이미 이수한 과목은 빠진다
+  const cur = { cohort: 78 };
+  const todo = semesterTodo(cur, [{ id: 'a', year: 2, term: 1 }, { id: 'b', year: 2, term: 1 }, { id: 'c', year: 2, term: 2 }], 2027, 1, { a: true });
+  assert.deepEqual(todo.map((c) => c.id), ['b']);
 });

@@ -103,3 +103,40 @@ export function matchGrades(cur, courses, grades) {
   }
   return { done, names, unmatched };
 }
+
+// ── 마법사 연동: 이번 학기에 들어야 할 이수과정 과목을 그 학기 개설 과목에 이어 준다 ──
+// DB 의 체육은 교육안내서의 '체육(실기)'가 아니라 종목 이름(럭비…)으로 열린다.
+const SPORTS = ['럭비', '배구', '축구', '테니스'];
+const variantKey = (s) => normName(s).replace(/\([^()]*\)$/, '').replace(/[1-4]$/, '');
+
+// 학년·학기에 해당하고 아직 이수하지 않은 과목. done = { 과목id: 이수여부 }(성적·직접 체크)
+export function semesterTodo(cur, courses, year, term, done = {}) {
+  const grade = gradeOf(cur.cohort, year);
+  return courses.filter((c) => c.year === grade && (grade === 1 || c.term === term) && done[c.id] !== true);
+}
+
+// open = [{ code, name }](그 학기에 분반이 열린 과목).
+//   match: 정확히 하나로 이어짐 · choice: 후보 여럿(택1) · elective: 교양선택 칸(직접 검색) · none: 이번 학기 미개설/이름 불일치
+export function matchOpen(c, open) {
+  if (isElectiveSlot(c)) return { kind: 'elective', codes: [] };
+  const names = [...new Set([nameOf(c), c.name, ...(c.aka ?? [])])];
+  const code = (list) => [...new Set(list.map((o) => o.code))];
+  if (c.options?.length) {
+    const codes = code(open.filter((o) => c.options.some((op) => isOption(o.name, op))));
+    return codes.length ? { kind: 'choice', codes } : { kind: 'none', codes: [] };
+  }
+  if (c.name.startsWith('체육')) {
+    const codes = code(open.filter((o) => SPORTS.includes(o.name)));
+    return codes.length ? { kind: 'choice', codes } : { kind: 'none', codes: [] };
+  }
+  for (const n of names) {
+    const hit = open.filter((o) => normName(o.name) === normName(n));
+    if (hit.length) return { kind: 'match', codes: code(hit).slice(0, 1) };
+  }
+  for (const n of names) {
+    const codes = code(open.filter((o) => variantKey(o.name) === variantKey(n)));
+    if (codes.length === 1) return { kind: 'match', codes };
+    if (codes.length > 1) return { kind: 'choice', codes };
+  }
+  return { kind: 'none', codes: [] };
+}

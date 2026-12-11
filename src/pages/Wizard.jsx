@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAuthContext } from '../contexts/AuthContext';
 import BackButton from '../components/BackButton';
 import CorrectionModal from '../components/CorrectionModal';
@@ -11,6 +11,9 @@ import {
 } from '../lib/timetable';
 import { generateCombos, pickDiverse, groupByTime, deriveNoClass, timeKey, SORTS, DEFAULT_SORT } from '../lib/wizard';
 import { readDraft, writeDraft, clearDraft } from '../lib/wizardDraft';
+import { coursesFor, gradeOf, matchGrades, matchOpen, nameOf, semesterTodo } from '../lib/curriculum';
+import { listGrades } from '../lib/grades';
+import { listCurricula, loadState } from '../lib/studyStore';
 import { paletteByKey, usePalette } from '../lib/palettes';
 import '../styles/wizard.css';
 import '../styles/course.css';
@@ -141,6 +144,7 @@ export default function Wizard() {
   const [primaryId, setPrimaryId] = useState(null);   // null = 기존 확정을 그대로 둔다
   const [keepPrimary, setKeepPrimary] = useState(null);  // 후보가 아닌, 강의가 담긴 기존 확정
 
+  const [study, setStudy] = useState(null);          // 이수과정 { list, state, grades } — 없으면 안내만 보여 준다
   const [resumed, setResumed] = useState(false);      // 초안을 되살렸다 — 그 사실을 한 번 알린다
   const hydrated = useRef(false);                     // 복원 전에는 임시저장하지 않는다(빈 값 덮어쓰기 방지)
 
@@ -211,6 +215,16 @@ export default function Wizard() {
         if (active) setLoading(false);
       }
     })();
+    return () => { active = false; };
+  }, [uid]);
+
+  // 이수과정(과·학년 등록)에서 이번 학기 과목을 불러오기 위한 자료. 실패해도 마법사는 그대로 쓴다.
+  useEffect(() => {
+    if (!uid) return;
+    let active = true;
+    Promise.all([listCurricula(false), loadState(uid), listGrades().catch(() => [])])
+      .then(([list, state, grades]) => { if (active) setStudy({ list, state, grades }); })
+      .catch(() => { if (active) setStudy({ list: [], state: null, grades: [] }); });
     return () => { active = false; };
   }, [uid]);
 
@@ -302,6 +316,28 @@ export default function Wizard() {
       .filter(Boolean),
     [picked, courses]
   );
+
+  // 이수과정에서 불러온 '이번 학기에 들어야 할 과목'과 그 학기 개설 과목의 연결.
+  const fromCur = useMemo(() => {
+    if (!study?.state || !sem) return null;
+    const cur = study.list.find((c) => c.cohort === study.state.cohort);
+    const major = cur?.majors.find((m) => m.id === study.state.majorId);
+    if (!cur || !major) return null;
+    const all = coursesFor(cur, major.id, study.state.firstTrack);
+    const done = { ...matchGrades(cur, all, study.grades).done, ...study.state.overrides };
+    const open = [...courses.values()].map((c) => ({ code: c.code, name: c.name }));
+    const rows = semesterTodo(cur, all, sem.year, sem.term, done).map((c) => ({ c, ...matchOpen(c, open) }));
+    return { cur, major, grade: gradeOf(cur.cohort, sem.year), rows };
+  }, [study, sem, courses]);
+
+  const pickedCodes = useMemo(() => new Set(picked.map((p) => p.code)), [picked]);
+  function addMany(codes) {
+    setPicked((prev) => {
+      const have = new Set(prev.map((p) => p.code));
+      return [...prev, ...codes.filter((c) => !have.has(c)).map((code) => ({ code, offKeys: [], offSecs: [] }))];
+    });
+    resetResults();
+  }
 
   // 겹침을 따지기 전의 '켠 시간 묶음의 곱' — 후보가 얼마나 쏟아질지 미리 가늠하는 값.
   const roughCount = useMemo(
@@ -737,6 +773,60 @@ export default function Wizard() {
               <p className="wz-warn">⚠️ {sem.year}-{sem.term}학기는 아직 확정 전입니다 — 편람 조정 중이라 시간·강의실·교수가 바뀔 수 있어요.</p>
             )}
             <p className="wz-lead">들어야 하는 과목을 모두 담으세요. 분반은 다음 단계에서 고릅니다.</p>
+
+            {study && !fromCur && (
+              <p className="wz-hint">
+                💡 <Link to="/curriculum">이수과정</Link>에서 과·학년을 등록하면 이번 학기에 들어야 할 과목을 여기서 바로 불러올 수 있어요.
+              </p>
+            )}
+            {fromCur && (
+              <div className="wz-cur">
+                <h3 className="section-label">이수과정에서 불러오기 · {fromCur.cur.cohort}기 {fromCur.major.name} {fromCur.grade}학년</h3>
+                {fromCur.rows.length === 0 ? (
+                  <p className="wz-find-sub">이 학기에 남은 이수과정 과목이 없습니다.</p>
+                ) : (
+                  <>
+                    {(() => {
+                      const ready = fromCur.rows.filter((r) => r.kind === 'match' && !pickedCodes.has(r.codes[0])).map((r) => r.codes[0]);
+                      return (
+                        <button className="btn-add btn-sm" disabled={ready.length === 0} onClick={() => addMany(ready)}>
+                          {ready.length ? `개설된 필수 과목 ${ready.length}개 모두 담기` : '담을 과목을 모두 담았어요'}
+                        </button>
+                      );
+                    })()}
+                    <ul className="wz-find">
+                      {fromCur.rows.map(({ c, kind, codes }) => (
+                        <li key={c.id} className="wz-find-row">
+                          <div className="wz-find-body">
+                            <p className="wz-find-name">{nameOf(c)}</p>
+                            <p className="wz-find-sub">
+                              {kind === 'match' && (pickedCodes.has(codes[0]) ? '담음' : `${courses.get(codes[0])?.name} · 분반 ${courses.get(codes[0])?.sections.length}개`)}
+                              {kind === 'choice' && '아래에서 하나를 골라 담으세요'}
+                              {kind === 'elective' && '교양선택 — 아래 검색에서 직접 고르세요'}
+                              {kind === 'none' && '이번 학기 개설이 확인되지 않았어요 — 검색해 보세요'}
+                            </p>
+                            {kind === 'choice' && (
+                              <div className="wz-chips">
+                                {codes.map((code) => (
+                                  <button key={code} className="btn-add btn-sm" disabled={pickedCodes.has(code)} onClick={() => addMany([code])}>
+                                    {pickedCodes.has(code) ? '✓ ' : '＋ '}{courses.get(code)?.name}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                          {kind === 'match' && (
+                            <button className="btn-add btn-sm" disabled={pickedCodes.has(codes[0])} onClick={() => addMany(codes)}>
+                              {pickedCodes.has(codes[0]) ? '✓ 담음' : '＋ 담기'}
+                            </button>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+              </div>
+            )}
 
             <div className="search-bar">
               <input
