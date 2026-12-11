@@ -799,3 +799,5 @@ p.mod-time { margin: 0.1rem 0 0; }
 /* 기수·학과별 열린 분반 — 체크 한 줄이 분반 하나 */
 .check-row { display: flex; align-items: flex-start; gap: .6rem; padding: .45rem 0; cursor: pointer; line-height: 1.4; word-break: keep-all; }
 .check-row input { margin-top: .2rem; flex: none; }
+
+.adm-list-plain { margin: 0 0 0.6rem; padding-left: 1.2rem; font-size: 0.85rem; line-height: 1.6; color: var(--text-2); }

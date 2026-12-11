@@ -403,6 +403,7 @@ const SECTIONS = [
   { group: '운영 설정 (가끔)', items: [
     { key: 'settings', icon: '⚙️', title: '가입 · 인증 · 기준값', sub: '가입코드, 위치 인증, HOT·신고·강의평 기준', parts: ['signup', 'settings', 'thresholds'] },
     { key: 'admins', icon: '🛡️', title: '관리자', sub: '관리자 권한 부여·취소', parts: ['admins'] },
+    { key: 'handover', icon: '🤝', title: '운영 인계', sub: '도메인·계정·결제, 담당자 교체 절차', parts: ['handover'] },
   ] },
 ];
 const ITEMS = SECTIONS.flatMap((g) => g.items);
@@ -1191,6 +1192,30 @@ export default function Admin() {
               <button className="btn-add" onClick={async () => { const r = await run('grant_admin', { username: adminUser.trim() }, `${adminUser} 관리자 부여`); if (r.ok) setAdminUser(''); }}>부여</button>
               <button className="btn-remove" onClick={async () => { const r = await call('revoke_admin', { username: adminUser.trim() }); setMsg(r.ok ? `✅ ${adminUser} 취소` : r.status === 'LAST_ADMIN' ? '⚠️ 마지막 관리자' : `⚠️ 실패`); if (r.ok) { setAdminUser(''); loadAll(); } }}>취소</button>
             </div>
+          </Card>
+        )}
+        {on('handover') && (
+          <Card icon="🤝" title="운영 인계 (담당자 교체)" desc="이 서비스의 도메인·계정·결제는 앨범편집국이 관리하며, 담당자가 바뀔 때의 인계도 앨범편집국이 합니다.">
+            <div className="section-label adm-sub-label">관리 주체</div>
+            <ul className="adm-list-plain">
+              <li>서비스 주소: <b>anytime.rokafa.app</b></li>
+              <li>도메인 <b>rokafa.app</b>: Cloudflare Registrar, <b>2028-09-08</b>까지 (만료 전에 갱신)</li>
+              <li>Cloudflare 계정(도메인·Pages 배포)과 프로젝트 Google 계정(Firebase·Google Cloud): 앨범편집국 관리</li>
+            </ul>
+
+            <div className="section-label adm-sub-label">담당자 교체 시</div>
+            <ol className="adm-list-plain">
+              <li>앨범편집국이 인계 절차를 진행합니다 — 04album 저장소 <b>docs/handover-checklist.md</b>의 「담당자 교체」를 따릅니다.</li>
+              <li>Google·Cloudflare 계정 정보를 새 담당자에게 넘깁니다.</li>
+              <li>Cloudflare·Google Cloud <b>결제수단</b>을 새 담당자 것으로 바꿉니다.</li>
+              <li>이 화면의 「관리자」에서 새 담당자에게 관리자 권한을 주고, 떠나는 담당자의 권한은 취소합니다.</li>
+            </ol>
+
+            <div className="section-label adm-sub-label">알아 둘 것</div>
+            <ul className="adm-list-plain">
+              <li>앱은 GitHub <b>main</b> 브랜치에 올리면 Cloudflare Pages가 자동 배포합니다. 서버 기능(Functions)은 GitHub Actions의 <b>deploy-firebase</b>를 수동 실행해 배포합니다.</li>
+              <li>계정 비밀번호·키는 이 화면이나 저장소에 적지 않습니다. 인계 때 앨범편집국을 통해 직접 전달하세요.</li>
+            </ul>
           </Card>
         )}
       </div>
