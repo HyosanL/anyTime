@@ -18,6 +18,7 @@ export async function callFn(name, payload = {}, fnInstance = functions, opts) {
     const { data } = await httpsCallable(fnInstance, name, opts)(payload);
     return { ok: true, status: data?.status ?? 'OK', data };
   } catch (e) {
-    return { ok: false, status: e.code || 'ERROR', message: e.message, data: null };
+    // SDK 의 code 는 'functions/permission-denied' 형태 — 호출부는 접두어 없이 비교한다.
+    return { ok: false, status: e.code?.replace('functions/', '') || 'ERROR', message: e.message, data: null };
   }
 }
