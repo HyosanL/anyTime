@@ -79,6 +79,12 @@ export async function login(username, password) {
   return signInWithEmailAndPassword(auth, synthEmail(username), password);
 }
 
+// 로그인 실패 뒤에만 부른다. 확인에 실패하면 false — 기본 안내 문구가 나간다.
+export async function wasPurged(username) {
+  const r = await callFn('checkPurged', { username: username.trim() }, authFunctions, { timeout: 8000 });
+  return r.data?.purged === true;
+}
+
 export async function logout() {
   await signOut(auth);
 }

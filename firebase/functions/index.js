@@ -11,6 +11,7 @@ export {
   redeemCode,
   syncAdminClaim,
   purgeExpiredAccounts,
+  checkPurged,
 } from './src/auth.js';
 
 export { adminAction } from './src/admin.js';

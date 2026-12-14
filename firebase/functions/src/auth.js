@@ -176,6 +176,23 @@ export const signup = onCall(callable({ region: REGION, secrets: [turnstileSecre
   return { status: 'OK', username };
 });
 
+// 로그인에 실패한 아이디가 장기 미인증으로 삭제된 것인지 알려준다. 로그인 전 호출이라 공개 함수.
+// 같은 아이디로 다시 가입한 계정이 있으면 false(비밀번호를 틀린 것이다).
+export const checkPurged = onCall(callable({ region: REGION }), async (request) => {
+  const username = String(request.data?.username ?? '').trim().toLowerCase();
+  if (!USERNAME_RE.test(username)) return { purged: false };
+  const ip = request.rawRequest?.ip;
+  if (ip) await assertUnderLimit(`ip_${createHash('sha256').update(ip).digest('hex').slice(0, 16)}`, 'checkPurged');
+  // 비밀번호만 틀린 흔한 경우는 여기서 끝난다(Firestore 읽기 0회).
+  const exists = await auth.getUserByEmail(`${username}@anytime.app`).then(() => true, (e) => {
+    if (e.code === 'auth/user-not-found') return false;
+    throw e;
+  });
+  if (exists) return { purged: false };
+  const hit = await db.collection('accountPurgeLog').where('usernameLower', '==', username).limit(1).get();
+  return { purged: !hit.empty };
+});
+
 // The old Edge Function re-verified the caller's password (via
 // signInWithPassword against GoTrue) before deleting. There is no Admin SDK
 // equivalent for verifying a password against Firebase's own hash — doing so
@@ -303,6 +320,7 @@ export const purgeExpiredAccounts = onSchedule(
       const entry = {
         uid: doc.id,
         username: doc.get('username') ?? null,
+        usernameLower: doc.get('username')?.toLowerCase() ?? null,
         lastGeoVerifiedAt: doc.get('geoVerifiedAt') ?? null,
         reason: 'geo-expired',
         deletedAt: FieldValue.serverTimestamp(),
