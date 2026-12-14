@@ -568,7 +568,7 @@ async function bulkCatalog(uid, payload) {
     ops.push({ ref: db.collection('courses').doc(code), type: 'set', data: { name: co.name, department: co.department ?? null } });
     for (const se of (co.sections ?? [])) {
       const sectionTimes = (se.times ?? []).map((t) => ({
-        dayOfWeek: t.day, startPeriod: t.start, endPeriod: t.end ?? t.start, room: t.room ?? null,
+        dayOfWeek: Number(t.day), startPeriod: Number(t.start), endPeriod: Number(t.end ?? t.start), room: t.room ?? null,
       }));
       ops.push({
         ref: db.collection('sections').doc(sectionKey(code, se.year, se.term, se.sectionNo)),
@@ -599,7 +599,7 @@ async function applyCommonBlocks(uid, payload) {
   const existingSnap = await db.collection('commonBlocks').where('year', '==', year).where('term', '==', term).get();
   const rows = (payload.blocks ?? [])
     .filter((b) => b?.day && b?.start && String(b.label ?? '').trim())
-    .map((b) => ({ year, term, dayOfWeek: b.day, startPeriod: b.start, endPeriod: b.end ?? b.start, label: String(b.label).trim().slice(0, 20) }));
+    .map((b) => ({ year, term, dayOfWeek: Number(b.day), startPeriod: Number(b.start), endPeriod: Number(b.end ?? b.start), label: String(b.label).trim().slice(0, 20) }));
 
   await commitChunked([
     ...existingSnap.docs.map((d) => ({ ref: d.ref, type: 'delete' })),
@@ -683,7 +683,7 @@ async function applySyllabusCourses(uid, payload) {
       const sectionRef = db.collection('sections').doc(sectionKey(code, year, term, se.sectionNo));
       const newTimes = (se.times ?? [])
         .filter((t) => t?.day && t?.start)
-        .map((t) => ({ dayOfWeek: t.day, startPeriod: t.start, endPeriod: t.end ?? t.start, room: t.room ?? se.room ?? null }));
+        .map((t) => ({ dayOfWeek: Number(t.day), startPeriod: Number(t.start), endPeriod: Number(t.end ?? t.start), room: t.room ?? se.room ?? null }));
 
       if (partial) {
         const snap = await sectionRef.get();

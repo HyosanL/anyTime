@@ -275,7 +275,10 @@ export function buildSections(catalog, sem = null) {
     .filter((s) => s.year === current.year && s.term === current.term)
     .map((s) => {
       // sectionTimes 는 section 문서에 이미 임베드돼 있다 — 옛 section_time 조인이 필요 없다.
-      const times = [...(s.sectionTimes ?? [])].sort(
+      // 일괄등록이 숫자를 문자("1")로 저장한 문서가 있으면 시간표에 같은 요일 칸이 두 번 생긴다.
+      const times = (s.sectionTimes ?? []).map((t) => ({
+        ...t, dayOfWeek: Number(t.dayOfWeek), startPeriod: Number(t.startPeriod), endPeriod: Number(t.endPeriod),
+      })).sort(
         (a, b) => a.dayOfWeek - b.dayOfWeek || a.startPeriod - b.startPeriod
       );
       return {
