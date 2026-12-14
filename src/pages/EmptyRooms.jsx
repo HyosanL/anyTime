@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from 'react';
-import BackButton from '../components/BackButton';
 import { getCatalog, subscribeCatalog, dayLabel, currentSemester } from '../lib/cache';
 import '../styles/rooms.css';
 
@@ -149,9 +148,8 @@ export default function EmptyRooms() {
 
   return (
     <div className="page">
-      <header className="page-header">
-        <BackButton />
-        <h2>빈 강의실</h2>
+      <header className="page-header is-large">
+        <h1>빈 강의실</h1>
       </header>
 
       <div className="rooms-body">
@@ -171,10 +169,6 @@ export default function EmptyRooms() {
                   <button className="btn-ghost btn-sm" onClick={() => { setSelected(new Set()); setNowMsg(''); }} disabled={!selected.size}>초기화</button>
                 </div>
               </div>
-              <p className="rooms-hint">
-                칸을 눌러 선택하세요. 여러 칸을 고르면 <b>그 시간에 모두 비는</b> 강의실만 보여줘요.
-                칸의 숫자는 그 시간의 빈 강의실 수, 요일·교시 머리글을 누르면 줄 전체가 선택돼요.
-              </p>
               {nowMsg && <p className="rooms-nowmsg">{nowMsg}</p>}
               <div className="er-wrap">
                 <table className="er">
@@ -220,6 +214,10 @@ export default function EmptyRooms() {
                   </tbody>
                 </table>
               </div>
+              <p className="rooms-hint">
+                칸을 눌러 선택하세요. 여러 칸을 고르면 <b>그 시간에 모두 비는</b> 강의실만 보여줘요.
+                칸의 숫자는 그 시간의 빈 강의실 수, 요일·교시 머리글을 누르면 줄 전체가 선택돼요.
+              </p>
             </section>
 
             <section className="card">

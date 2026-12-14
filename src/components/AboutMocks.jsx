@@ -114,7 +114,8 @@ export function Phone({ theme = 'light', children }) {
 }
 
 /** 목업 안의 앱 헤더. back 이 있으면 뒤로가기 화살표를 그린다. */
-function Head({ title, back, left, right }) {
+function Head({ title, back, left, right, large }) {
+  if (large) return <div className="ab-head is-large"><span className="ab-head-title">{title}</span>{right}</div>;
   return (
     <div className="ab-head">
       {back ? <span className="ab-head-back">‹</span> : left || <span className="ab-head-back" />}
@@ -139,14 +140,12 @@ function Stars({ value }) {
 function ScreenHome({ palette }) {
   return (
     <>
-      <div className="ab-head">
-        <span className="ab-m-row" style={{ gap: '0.25rem' }}>
+      <Head large title="시간표" right={(
+        <span className="ab-chip">
+          cadet26
           <span className="ab-badge ab-badge-silver" style={{ width: 16, height: 16, fontSize: '0.45rem', borderRadius: 4 }}>42</span>
-          <b style={{ fontSize: '0.7rem' }}>cadet26</b>
         </span>
-        <span className="ab-head-title" />
-        <span className="ab-head-act">로그아웃</span>
-      </div>
+      )} />
       <div className="ab-body">
         <div className="ab-card">
           <div className="ab-tt-head">
@@ -155,14 +154,13 @@ function ScreenHome({ palette }) {
               <span className="ab-tt-star">★</span>
               <span className="ab-tt-caret">▾</span>
             </span>
-            <span className="ab-tt-acts">
-              <span className="ab-tt-icon"><Icon name="image" size={10} /></span>
-              <span className="ab-tt-icon"><Icon name="people" size={10} /></span>
-              <span className="ab-tt-icon"><Icon name="palette" size={10} /></span>
-              <span className="ab-tt-icon"><Icon name="plus" size={10} /></span>
-            </span>
           </div>
           <MockGrid palette={palette} />
+          <div className="ab-tools">
+            {[['image', '이미지 저장'], ['people', '친구'], ['palette', '색상'], ['plus', '직접 추가']].map(([i, t]) => (
+              <span key={t}><Icon name={i} size={12} />{t}</span>
+            ))}
+          </div>
         </div>
         <div className="ab-links">
           <div className="ab-link">
@@ -342,17 +340,15 @@ function ScreenWizard({ palette, step, onStep }) {
 function ScreenSearch() {
   return (
     <>
-      <Head title="강의 검색" back />
+      <Head large title="강의 검색" />
       <div className="ab-body">
         <div className="ab-m-input">과목명 · 과목코드 · 교수명 검색</div>
         <div className="ab-m-row" style={{ marginTop: '0.4rem', gap: '0.3rem' }}>
           <span className="ab-m-sub">담을 시간표</span>
           <span className="ab-m-input" style={{ flex: 1, padding: '0.24rem 0.4rem', fontSize: '0.58rem' }}>2026-1 내 시간표 ★확정</span>
         </div>
-        <div className="ab-m-warnbox" style={{ marginTop: '0.4rem' }}>
-          강의 정보가 실제와 다를 수 있습니다. 틀린 곳은 <b>수정 제안</b>으로 알려 주세요.
-        </div>
         <div className="ab-m-label">검색 결과</div>
+        <div className="ab-group">
         {[
           { n: '항공기상학', c: 'AER201-01', p: '김민수', t: '월1~2, 수1~2', on: true },
           { n: '항공기상학', c: 'AER201-02', p: '이서준', t: '화3~4, 목3', on: false },
@@ -377,6 +373,8 @@ function ScreenSearch() {
             </span>
           </div>
         ))}
+        </div>
+        <p className="ab-m-note">강의 정보가 실제와 다를 수 있습니다. 틀린 곳은 <b>수정 제안</b>으로 알려 주세요.</p>
       </div>
     </>
   );
@@ -537,18 +535,18 @@ function ScreenMemo() {
 function ScreenBoards() {
   return (
     <>
-      <Head title="익명게시판" back />
+      <Head large title="익명게시판" />
       <div className="ab-body">
         <div className="ab-m-input">게시판 검색 후 Enter</div>
-        <div className="ab-hot" style={{ marginTop: '0.45rem' }}>
-          <span className="ab-m-col" style={{ flex: 1 }}>
-            <span className="ab-hot-t">HOT 게시판</span>
-            <span className="ab-hot-s">지금 가장 화제인 글 모아보기</span>
-          </span>
-          <span className="ab-li-chev">›</span>
-        </div>
         <div className="ab-m-label">게시판 목록</div>
-        <div className="ab-list">
+        <div className="ab-list ab-group">
+          <div className="ab-hot">
+            <span className="ab-m-col" style={{ flex: 1 }}>
+              <span className="ab-hot-t">HOT 게시판</span>
+              <span className="ab-hot-s">지금 가장 화제인 글 모아보기</span>
+            </span>
+            <span className="ab-li-chev">›</span>
+          </div>
           {['자유', '우주공학과', '운동', '중대별', '질문', '취미'].map((b, i) => (
             <div className="ab-li" key={b}>
               <span className="ab-li-lead">{b[0]}</span>
@@ -680,7 +678,7 @@ function ScreenRooms() {
   const sel = [[0, 2], [0, 3], [2, 2]];
   return (
     <>
-      <Head title="빈 강의실" back />
+      <Head large title="빈 강의실" />
       <div className="ab-body">
         <div className="ab-card">
           <div className="ab-m-row" style={{ marginBottom: '0.3rem' }}>
@@ -780,13 +778,15 @@ function ScreenProfile() {
         </div>
         <div className="ab-m-label">레벨 등급</div>
         <div className="ab-card">
+          <div className="ab-tiers">
           {[['bronze', '브론즈', '0회+'], ['silver', '실버', '20회+'], ['gold', '골드', '100회+'], ['rainbow', '레인보우', '200회+']].map(([k, n, m]) => (
-            <div className="ab-m-row" key={k} style={{ padding: '0.22rem 0', gap: '0.45rem' }}>
+            <div className="ab-m-col" key={k}>
               <span className={`ab-badge ab-badge-${k}`} style={{ width: 18, height: 18, fontSize: '0.45rem', borderRadius: 4 }} />
               <span style={{ fontSize: '0.65rem', fontWeight: 650 }}>{n}</span>
-              <span className="ab-m-sub" style={{ marginLeft: 'auto' }}>{m}</span>
+              <span className="ab-m-sub">{m}</span>
             </div>
           ))}
+          </div>
         </div>
         <div className="ab-m-label">푸시 알림</div>
         <div className="ab-card">

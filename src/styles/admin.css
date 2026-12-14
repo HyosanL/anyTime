@@ -23,12 +23,6 @@
 
 .admin-cards { gap: 1rem; }
 
-/* 카드 아이콘은 기능별로 너무 파랗지 않게 살짝 중성화 */
-.admin-card .card-ic {
-  background: var(--primary-weak);
-  color: var(--primary);
-}
-
 /* ====================== 허브(/admin) ====================== */
 /* 묶음 제목 */
 .adm-hub-group {
@@ -39,7 +33,6 @@
 .adm-hub-list .row-lead {
   background: var(--primary-weak);
   color: var(--primary);
-  font-size: 1.25rem;
 }
 
 /* 카드 내부 섹션 라벨(여백만 조정 — 색/타입은 base) */

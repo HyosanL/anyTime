@@ -201,7 +201,7 @@ export default function Post() {
         <div className="post-react">
           <button className={`react-pill${reacted.like ? ' is-on' : ''}`} onClick={() => doReact('like')}>좋아요 <b>{post.likeCount}</b></button>
           <button className={`react-pill${reacted.dislike ? ' is-on' : ''}`} onClick={() => doReact('dislike')}>싫어요 <b>{post.dislikeCount}</b></button>
-          <button className={`react-pill react-report${reacted.report ? ' is-on' : ''}`} disabled={!!reacted.report} onClick={() => doReact('report')}><b>{post.reportCount}</b></button>
+          <button className={`react-pill react-report${reacted.report ? ' is-on' : ''}`} disabled={!!reacted.report} onClick={() => doReact('report')}>신고 <b>{post.reportCount}</b></button>
           <button className={`react-pill${watching ? ' is-on' : ''}`} onClick={toggleWatch} title="이 글에 댓글이 달리면 푸시 알림">
             {watching ? '알림 켜짐' : '알림 꺼짐'}
           </button>

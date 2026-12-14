@@ -252,7 +252,6 @@ export default function AdminCourse() {
       <div className="cards admin-cards">
         <section className="card admin-card">
           <div className="card-head">
-            <span className="card-ic">📚</span>
             <div>
               <div className="card-title">분반 ({sections.length})</div>
               <div className="card-desc">분반을 펼쳐 담당 교수와 강의시간을 고칩니다. 담당 교수는 이름·학과로 검색해 고릅니다.</div>
@@ -279,7 +278,6 @@ export default function AdminCourse() {
 
         <section className="card admin-card">
           <div className="card-head">
-            <span className="card-ic">✏️</span>
             <div>
               <div className="card-title">과목 정보</div>
               <div className="card-desc">과목명을 고치거나 과목을 삭제합니다. 과목코드는 바꿀 수 없습니다.</div>

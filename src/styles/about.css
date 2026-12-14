@@ -730,3 +730,18 @@
 .ab-tabbar span { flex: 1; text-align: center; padding: 0.4rem 0; font-size: 0.5rem; font-weight: 600; color: var(--text-3); }
 .ab-tabbar span.is-on { color: var(--primary); }
 .ab-point::before { content: ''; flex: none; width: 5px; height: 5px; margin-top: 0.6em; border-radius: 50%; background: var(--primary); }
+
+/* 새 화면 구성: 큰 제목 · 묶음 목록 · 홈 도구줄 · 떠 있는 탭 */
+.ab-head.is-large { justify-content: space-between; align-items: flex-end; padding-top: 0.5rem; }
+.ab-head.is-large .ab-head-title { flex: none; font-size: 1.15rem; font-weight: 800; letter-spacing: -0.025em; }
+.ab-chip { display: flex; align-items: center; gap: 0.25rem; padding: 0.15rem 0.2rem 0.15rem 0.5rem; border-radius: 999px; background: var(--chip-bg); font-size: 0.6rem; font-weight: 700; }
+.ab-tools { display: grid; grid-template-columns: repeat(4, 1fr); margin-top: 0.35rem; padding-top: 0.35rem; border-top: 1px solid var(--border); }
+.ab-tools span { display: flex; flex-direction: column; align-items: center; gap: 0.15rem; font-size: 0.5rem; font-weight: 600; color: var(--primary); }
+.ab-group { margin-top: 0.35rem; border: 1px solid var(--border); border-radius: 0.7rem; background: var(--card); overflow: hidden; }
+.ab-group > * { margin: 0; border: 0; border-radius: 0; box-shadow: none; }
+.ab-group > * + * { border-top: 1px solid var(--border); }
+.ab-group > .ab-hot { background: var(--warn-weak); }
+.ab-group > .ab-li { padding-left: 0.5rem; padding-right: 0.5rem; }
+.ab-tiers { display: grid; grid-template-columns: repeat(4, 1fr); text-align: center; }
+.ab-tiers > * { align-items: center; gap: 0.2rem; }
+.ab-tabbar { margin: auto 0.4rem 0.4rem; border: 1px solid var(--border); border-radius: 999px; box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12); }

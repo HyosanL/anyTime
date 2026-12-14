@@ -9,7 +9,6 @@ import {
 import CorrectionModal from '../components/CorrectionModal';
 import { correctionMeta, sectionCorrectionOptions, sectionSubject } from '../lib/correction';
 import PullToRefresh from '../components/PullToRefresh';
-import BackButton from '../components/BackButton';
 import '../styles/course.css';
 
 // 화면4: 강의 검색 → 시간표 추가. 카탈로그는 IndexedDB 캐시 우선(오프라인 가능).
@@ -203,9 +202,8 @@ export default function CourseSearch() {
 
   return (
     <PullToRefresh className="page" onRefresh={() => loadCatalog(true).then((cat) => loadTimetables(cat))}>
-      <header className="page-header row">
-        <BackButton />
-        <h2>강의 검색</h2>
+      <header className="page-header is-large">
+        <h1>강의 검색</h1>
       </header>
 
       <div className="search-bar">
@@ -251,11 +249,6 @@ export default function CourseSearch() {
         </p>
       )}
 
-      {/* 카탈로그는 학교 공지를 옮겨 담은 것이라 실제와 다를 수 있다 — 고치는 길을 함께 알려 준다 */}
-      <p className="cor-notice">
-        강의 정보(시간·강의실·교수)가 실제와 다를 수 있습니다.
-        틀린 곳이 보이면 강의 카드의 <b>수정 제안</b>으로 알려 주세요.
-      </p>
 
       {error && <p className="error-msg">{error}</p>}
 
@@ -268,7 +261,7 @@ export default function CourseSearch() {
       ) : sections.length === 0 ? (
         <div className="empty">
           {target.year}-{target.term}학기 강의 정보가 아직 등록되지 않았습니다.
-          <span className="muted">홈의 ‘＋ 직접 추가’로 직접 넣을 수 있어요.</span>
+          <span className="muted">홈의 ‘직접 추가’로 직접 넣을 수 있어요.</span>
         </div>
       ) : q ? (
         <>
@@ -303,6 +296,12 @@ export default function CourseSearch() {
           )}
         </>
       )}
+
+      {/* 카탈로그는 학교 공지를 옮겨 담은 것이라 실제와 다를 수 있다 — 고치는 길을 함께 알려 준다 */}
+      <p className="cor-notice">
+        강의 정보(시간·강의실·교수)가 실제와 다를 수 있습니다.
+        틀린 곳이 보이면 강의 카드의 <b>수정 제안</b>으로 알려 주세요.
+      </p>
 
       {corr && (
         <CorrectionModal subject={corr.subject} options={corr.options} onClose={() => setCorr(null)} />

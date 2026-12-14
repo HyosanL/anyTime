@@ -12,6 +12,7 @@ import SyllabusUpload from '../components/SyllabusUpload';
 import AudByDept from '../components/AudByDept';
 import { SectionCard } from '../components/SectionCard';
 import BackButton from '../components/BackButton';
+import Icon from '../components/Icon';
 import '../styles/admin.css';
 import '../styles/course.css';
 import '../styles/board.css';
@@ -50,12 +51,11 @@ const fmtDateTime = (ts) => {
   catch { return '없음'; }
 };
 
-// 기능 카드: 이모지 아이콘 + 제목 + 한 줄 설명 + 본문
-function Card({ icon, title, desc, children }) {
+// 기능 카드: 제목 + 한 줄 설명 + 본문
+function Card({ title, desc, children }) {
   return (
     <section className="card admin-card">
       <div className="card-head">
-        <span className="card-ic">{icon}</span>
         <div>
           <div className="card-title">{title}</div>
           {desc && <div className="card-desc">{desc}</div>}
@@ -98,7 +98,7 @@ function ProfessorSyncCard({ syncedAt, onApplied }) {
 
   const p = preview;
   return (
-    <Card icon="🔄" title="교수 명단 동기화"
+    <Card title="교수 명단 동기화"
       desc="공군사관학교 공식 홈페이지(교수소개)에서 학과별 교수 명단을 가져와 대조합니다. 새 교수는 추가하고 학과가 바뀐 교수는 갱신하며, 기존 교수는 삭제하지 않습니다.">
       <div className="adm-code-box">
         <span className="adm-code-label">마지막 동기화</span>
@@ -388,22 +388,22 @@ function IncompleteSections({ cat, run }) {
 // to 가 있으면 별도 페이지로 이동. 자주 쓰는 순서: 매일 → 학기마다 → 처음 한 번.
 const SECTIONS = [
   { group: '매일', items: [
-    { key: 'moderation', icon: '🧹', title: '검열', sub: '신고·자동필터 강의평·수정제안 검토', to: '/admin/moderation' },
-    { key: 'notices', icon: '📢', title: '공지사항', sub: '홈 화면 팝업 공지', parts: ['notices'] },
-    { key: 'board', icon: '💬', title: '게시판', sub: '게시판 켜기·글 삭제·금지어', parts: ['banned-words', 'board'] },
+    { key: 'moderation', icon: 'shieldcheck', title: '검열', sub: '신고·자동필터 강의평·수정제안 검토', to: '/admin/moderation' },
+    { key: 'notices', icon: 'alert', title: '공지사항', sub: '홈 화면 팝업 공지', parts: ['notices'] },
+    { key: 'board', icon: 'chat', title: '게시판', sub: '게시판 켜기·글 삭제·금지어', parts: ['banned-words', 'board'] },
   ] },
   { group: '학기 준비 (위에서 아래 순서)', items: [
-    { key: 'semesters', icon: '🗓️', title: '학기 · 교시 · 공통 공강', sub: '현재 학기, 교시 시각, 생도대·군사훈련 시간', parts: ['blocks', 'semesters'] },
-    { key: 'csv', icon: '📄', title: '수강편람 올리기', sub: '양식 받기 → AI가 채우기 → 업로드', parts: ['csv'] },
-    { key: 'courses', icon: '📚', title: '과목 · 분반', sub: '과목 검색·수정, 빈 정보 분반 채우기', parts: ['courses', 'incomplete', 'aud'] },
-    { key: 'professors', icon: '👤', title: '교수', sub: '검색·수정·병합, 공식 홈페이지 명단 동기화', parts: ['professors', 'professors-sync'] },
-    { key: 'curriculum', icon: '🎓', title: '이수과정', sub: '기수별 교육과정 편집·게시', to: '/admin/curriculum' },
-    { key: 'exam', icon: '📝', title: '시험시간표', sub: '셀 파일 올리기·수정·게시', to: '/admin/exam' },
+    { key: 'semesters', icon: 'calendar', title: '학기 · 교시 · 공통 공강', sub: '현재 학기, 교시 시각, 생도대·군사훈련 시간', parts: ['blocks', 'semesters'] },
+    { key: 'csv', icon: 'image', title: '수강편람 올리기', sub: '양식 받기 → AI가 채우기 → 업로드', parts: ['csv'] },
+    { key: 'courses', icon: 'book', title: '과목 · 분반', sub: '과목 검색·수정, 빈 정보 분반 채우기', parts: ['courses', 'incomplete', 'aud'] },
+    { key: 'professors', icon: 'prof', title: '교수', sub: '검색·수정·병합, 공식 홈페이지 명단 동기화', parts: ['professors', 'professors-sync'] },
+    { key: 'curriculum', icon: 'check', title: '이수과정', sub: '기수별 교육과정 편집·게시', to: '/admin/curriculum' },
+    { key: 'exam', icon: 'calc', title: '시험시간표', sub: '셀 파일 올리기·수정·게시', to: '/admin/exam' },
   ] },
   { group: '운영 설정 (가끔)', items: [
-    { key: 'settings', icon: '⚙️', title: '가입 · 인증 · 기준값', sub: '가입코드, 위치 인증, HOT·신고·강의평 기준', parts: ['signup', 'settings', 'thresholds'] },
-    { key: 'admins', icon: '🛡️', title: '관리자', sub: '관리자 권한 부여·취소', parts: ['admins'] },
-    { key: 'handover', icon: '🤝', title: '운영 인계', sub: '도메인·계정·결제, 담당자 교체 절차', parts: ['handover'] },
+    { key: 'settings', icon: 'shield', title: '가입 · 인증 · 기준값', sub: '가입코드, 위치 인증, HOT·신고·강의평 기준', parts: ['signup', 'settings', 'thresholds'] },
+    { key: 'admins', icon: 'people', title: '관리자', sub: '관리자 권한 부여·취소', parts: ['admins'] },
+    { key: 'handover', icon: 'flag', title: '운영 인계', sub: '도메인·계정·결제, 담당자 교체 절차', parts: ['handover'] },
   ] },
 ];
 const ITEMS = SECTIONS.flatMap((g) => g.items);
@@ -667,7 +667,7 @@ export default function Admin() {
               {g.items.map((s) => (
                 <li key={s.key}>
                   <Link to={s.to || `/admin/${s.key}`} className="list-row">
-                    <span className="row-lead">{s.icon}</span>
+                    <span className="row-lead"><Icon name={s.icon} /></span>
                     <div className="row-body">
                       <div className="row-title"><span className="row-title-text">{s.title}</span></div>
                       <div className="row-sub">{s.sub}</div>
@@ -711,7 +711,7 @@ export default function Admin() {
 
       <div className="cards admin-cards">
         {on('notices') && (
-          <Card icon="📢" title="공지사항" desc="사용자가 앱에 접속하면 홈 화면에서 게시 중인 공지를 팝업으로 봅니다. 게시 후 48시간이 지나면 자동으로 내려가고, 한 번 본 사용자에게는 다시 표시되지 않습니다(수정·재게시하면 다시 표시).">
+          <Card title="공지사항" desc="사용자가 앱에 접속하면 홈 화면에서 게시 중인 공지를 팝업으로 봅니다. 게시 후 48시간이 지나면 자동으로 내려가고, 한 번 본 사용자에게는 다시 표시되지 않습니다(수정·재게시하면 다시 표시).">
             {notices.length === 0 ? (
               <p className="note adm-empty-row">등록된 공지가 없습니다. 아래에서 작성하세요.</p>
             ) : (
@@ -755,7 +755,7 @@ export default function Admin() {
         )}
 
         {on('banned-words') && (
-          <Card icon="🚫" title="금지어" desc="여기에 등록한 단어는 강의평·강의메모·게시글·댓글·족보를 작성할 때 자동으로 *로 가려집니다(단어 일부만 포함돼도 그 부분이 가려짐). 기본 비속어는 이미 내장되어 있어, 새로 문제 되는 단어만 추가하면 됩니다. 대소문자는 구분하지 않으며, 이미 작성된 글에는 소급 적용되지 않습니다.">
+          <Card title="금지어" desc="여기에 등록한 단어는 강의평·강의메모·게시글·댓글·족보를 작성할 때 자동으로 *로 가려집니다(단어 일부만 포함돼도 그 부분이 가려짐). 기본 비속어는 이미 내장되어 있어, 새로 문제 되는 단어만 추가하면 됩니다. 대소문자는 구분하지 않으며, 이미 작성된 글에는 소급 적용되지 않습니다.">
             <label className="field"><span className="field-label">새 금지어</span>
               <input placeholder="가릴 단어 입력" value={newWord}
                 onChange={(e) => setNewWord(e.target.value)}
@@ -778,7 +778,7 @@ export default function Admin() {
         )}
 
         {on('courses') && (
-          <Card icon="📚" title="과목 · 분반 관리" desc="과목을 검색해 고르면 그 과목만 다루는 화면으로 들어갑니다 — 분반·담당 교수·강의시간은 거기서 고치고, 뒤로가기로 이 목록으로 돌아옵니다. 여기서는 새 과목만 추가합니다(과목코드 자동 부여).">
+          <Card title="과목 · 분반 관리" desc="과목을 검색해 고르면 그 과목만 다루는 화면으로 들어갑니다 — 분반·담당 교수·강의시간은 거기서 고치고, 뒤로가기로 이 목록으로 돌아옵니다. 여기서는 새 과목만 추가합니다(과목코드 자동 부여).">
             <div className="search-bar adm-inline-search">
               <input type="search" placeholder="과목 검색 (이름 또는 코드)" value={q}
                 onChange={(e) => searchCourse(e.target.value)} />
@@ -822,19 +822,19 @@ export default function Admin() {
         )}
 
         {on('incomplete') && (
-          <Card icon="📋" title="빈 정보 분반" desc="교수·강의실·강의시간이 비어 있는 분반을 학기 전체에서 모아 보여줍니다. 과목을 하나씩 찾아 들어가지 않고 여기서 바로 채우세요.">
+          <Card title="빈 정보 분반" desc="교수·강의실·강의시간이 비어 있는 분반을 학기 전체에서 모아 보여줍니다. 과목을 하나씩 찾아 들어가지 않고 여기서 바로 채우세요.">
             <IncompleteSections cat={cat} run={run} />
           </Card>
         )}
 
         {on('aud') && (
-          <Card icon="🎯" title="기수·학과별 열린 분반" desc="편람에서 붉은 삭선인 분반은 폐강이 아니라 그 학과가 못 듣는 분반입니다. 기수와 학과를 고르고, 그 학과가 들을 수 있는 분반에 체크하세요(생도 시간표 마법사에서 이 학과 생도에게는 체크된 분반만 보입니다). 체크 한 번에 바로 저장됩니다.">
+          <Card title="기수·학과별 열린 분반" desc="편람에서 붉은 삭선인 분반은 폐강이 아니라 그 학과가 못 듣는 분반입니다. 기수와 학과를 고르고, 그 학과가 들을 수 있는 분반에 체크하세요(생도 시간표 마법사에서 이 학과 생도에게는 체크된 분반만 보입니다). 체크 한 번에 바로 저장됩니다.">
             <AudByDept cat={cat} run={run} />
           </Card>
         )}
 
         {on('csv') && (
-          <Card icon="📄" title="CSV 강의 일괄등록" desc="① AI 전달 세트를 받아 수강편람과 함께 AI에 맡기고 → ② 돌려받은 CSV를 올리면 → ③ 기존 DB·이수과정과 대조해 확인할 것만 보여 주고 적용합니다. 교수코드·과목코드가 있으면 이름보다 코드로 먼저 맞춥니다.">
+          <Card title="CSV 강의 일괄등록" desc="① AI 전달 세트를 받아 수강편람과 함께 AI에 맡기고 → ② 돌려받은 CSV를 올리면 → ③ 기존 DB·이수과정과 대조해 확인할 것만 보여 주고 적용합니다. 교수코드·과목코드가 있으면 이름보다 코드로 먼저 맞춥니다.">
             <SyllabusUpload
               defaultYear={cat?.semesters?.find((s) => s.isCurrent)?.year || 2026}
               defaultTerm={cat?.semesters?.find((s) => s.isCurrent)?.term || 1}
@@ -844,7 +844,7 @@ export default function Admin() {
         )}
 
         {on('professors') && (
-          <Card icon="👤" title="교수 관리" desc="교수를 검색해 수정/삭제하고, 아래에서 새 교수를 추가합니다. 교수코드는 자동 부여됩니다. 같은 사람이 두 번 등록됐다면 체크해서 한 명으로 통합하세요.">
+          <Card title="교수 관리" desc="교수를 검색해 수정/삭제하고, 아래에서 새 교수를 추가합니다. 교수코드는 자동 부여됩니다. 같은 사람이 두 번 등록됐다면 체크해서 한 명으로 통합하세요.">
             {/* 사람이 아닌 교수: 담당교수 칸의 "신임교수"·"미정" 이 그대로 교수가 된 것.
                 지금은 파싱 단계에서 걸러지므로 새로 생기지 않는다 — 남아 있는 것만 지우면 된다. */}
             {fakeProfs.length > 0 && (
@@ -999,7 +999,7 @@ export default function Admin() {
         )}
 
         {on('blocks') && (
-          <Card icon="⛔" title="공통 공강 시간"
+          <Card title="공통 공강 시간"
             desc="전 생도가 수업이 없는 시간(생도대·군사훈련·공통연구 …). 생도 시간표와 시간표 마법사 격자에 회색으로 깔리고, 마법사가 이 시간을 '낀 시간(공강)'으로 세지 않습니다. 편람(PDF) 일괄등록 시 주간 격자에서 자동으로 읽어 오므로 보통은 손댈 일이 없습니다 — 여기서는 학기별로 확인·수정하거나 새 학기 것을 미리 넣습니다.">
             <div className="adm-form-grid">
               <label className="field"><span className="field-label">학기</span>
@@ -1039,7 +1039,7 @@ export default function Admin() {
 
         {on('semesters') && (
           <>
-            <Card icon="🗓️" title="학기" desc="학기 추가 → 편람 입력 → '수강계획으로 공개'(생도가 미리 짤 수 있음) → 학기 시작일이 지나면 자동으로 현재 학기가 됩니다(수동 지정도 가능). 추가 직후에는 '숨김' 상태라 생도 화면에 안 뜹니다. ⚠️ 학기 삭제는 그 학기의 분반·강의시간과 생도들이 저장한 시간표까지 전부 지웁니다(되돌릴 수 없음).">
+            <Card title="학기" desc="학기 추가 → 편람 입력 → '수강계획으로 공개'(생도가 미리 짤 수 있음) → 학기 시작일이 지나면 자동으로 현재 학기가 됩니다(수동 지정도 가능). 추가 직후에는 '숨김' 상태라 생도 화면에 안 뜹니다. ⚠️ 학기 삭제는 그 학기의 분반·강의시간과 생도들이 저장한 시간표까지 전부 지웁니다(되돌릴 수 없음).">
               <div className="adm-tags">
                 {cat?.semesters?.length ? [...cat.semesters]
                   .sort((a, b) => b.year - a.year || b.term - a.term)
@@ -1074,7 +1074,7 @@ export default function Admin() {
               </div>
             </Card>
 
-            <Card icon="⏰" title="교시" desc="각 교시의 시작·종료 시각을 표에서 바로 수정합니다. 맨 아래 줄에서 새 교시를 추가하세요.">
+            <Card title="교시" desc="각 교시의 시작·종료 시각을 표에서 바로 수정합니다. 맨 아래 줄에서 새 교시를 추가하세요.">
               <div className="adm-period-table">
                 <div className="adm-pt-head"><span>교시</span><span>시작</span><span>끝</span><span /></div>
                 {(cat?.periods ? [...cat.periods].sort((a, b) => a.no - b.no) : []).map((p) => (
@@ -1090,7 +1090,7 @@ export default function Admin() {
 
         {on('signup') && (
           <>
-          <Card icon="🔑" title="가입코드 (기본)" desc="기본 가입 코드입니다. 바꾸면 즉시 교체되고 이전 코드는 무효화됩니다.">
+          <Card title="가입코드 (기본)" desc="기본 가입 코드입니다. 바꾸면 즉시 교체되고 이전 코드는 무효화됩니다.">
             <div className="adm-code-box">
               <span className="adm-code-label">현재 코드</span>
               <span className="adm-code-value">{currentCode || '—'}</span>
@@ -1098,7 +1098,7 @@ export default function Admin() {
             <label className="field"><span className="field-label">새 가입코드</span><input placeholder="새 가입코드 입력 (대문자 영문+숫자 6자 이상)" value={newCode} onChange={(e) => setNewCode(normalizeCode(e.target.value))} {...CODE_INPUT_PROPS} /></label>
             <button className="btn-add btn-block" onClick={async () => { if (newCode.length < 6) { alert('가입코드는 6자 이상이어야 합니다.'); return; } const r = await run('set_signup_code', { code: newCode.trim() }, `가입코드 변경`); if (r.ok) setNewCode(''); }}>변경</button>
           </Card>
-          <Card icon="🔑" title="가입코드 (확장)" desc="이 코드로 가입하거나 프로필의 코드 입력란에 넣으면 게시판이 열립니다. 기본 코드와 다르게 설정하세요.">
+          <Card title="가입코드 (확장)" desc="이 코드로 가입하거나 프로필의 코드 입력란에 넣으면 게시판이 열립니다. 기본 코드와 다르게 설정하세요.">
             <div className="adm-code-box">
               <span className="adm-code-label">현재 코드</span>
               <span className="adm-code-value">{communityCode || '—'}</span>
@@ -1110,7 +1110,7 @@ export default function Admin() {
         )}
 
         {on('settings') && (
-          <Card icon="⚙️" title="계정 위치 인증 및 인증 기간" desc="위치 인증·계정 삭제 대기 기간과 캠퍼스 위치·반경을 설정합니다. 항목별로 따로 저장합니다. 어디서든 가입·재인증이 되게 하려면 반경을 40000000(m)으로 두세요(지구 전체). 이때도 좌표 값은 있어야 하고, 재인증 주기와 미인증 계정 삭제는 그대로 적용됩니다. (강의평 작성 자격 일수는 ‘기준값 설정’에서 관리합니다.)">
+          <Card title="계정 위치 인증 및 인증 기간" desc="위치 인증·계정 삭제 대기 기간과 캠퍼스 위치·반경을 설정합니다. 항목별로 따로 저장합니다. 어디서든 가입·재인증이 되게 하려면 반경을 40000000(m)으로 두세요(지구 전체). 이때도 좌표 값은 있어야 하고, 재인증 주기와 미인증 계정 삭제는 그대로 적용됩니다. (강의평 작성 자격 일수는 ‘기준값 설정’에서 관리합니다.)">
             {[
               ['geoValidDays', '위치 재인증 유효기간', '일'],
               ['accountDeleteDays', '만료 후 계정삭제 대기', '일'],
@@ -1130,7 +1130,7 @@ export default function Admin() {
         )}
 
         {on('thresholds') && (
-          <Card icon="🎚️" title="기준값 설정" desc="자동화 기준을 관리자가 직접 정합니다. 값을 바꾸면 즉시 반영됩니다(이미 쌓인 신고/반응에도 다음 이벤트부터 새 기준 적용). 항목별로 따로 저장하세요.">
+          <Card title="기준값 설정" desc="자동화 기준을 관리자가 직접 정합니다. 값을 바꾸면 즉시 반영됩니다(이미 쌓인 신고/반응에도 다음 이벤트부터 새 기준 적용). 항목별로 따로 저장하세요.">
             {[
               ['hotThreshold', 'HOT 게시판 승격 기준', '개', '30분 안에 좋아요·싫어요·댓글이 이 수 이상 달리면 HOT으로 올라갑니다.', 1],
               ['reportDeleteCount', '신고 누적 자동삭제', '건', '한 글의 누적 신고수가 이 값에 도달하면 자동으로 숨겨집니다(아카이브 후 삭제, 복구 가능). 강의평·강의메모·게시글 공통.', 1],
@@ -1154,7 +1154,7 @@ export default function Admin() {
         )}
 
         {on('board') && (
-          <Card icon="💬" title="익명게시판 관리" desc="게시판 기능을 켜고 끄거나, 전체 글을 삭제하고, 게시판별로 삭제합니다.">
+          <Card title="익명게시판 관리" desc="게시판 기능을 켜고 끄거나, 전체 글을 삭제하고, 게시판별로 삭제합니다.">
             <div className="adm-toggle-row">
               <div className="adm-toggle-body">
                 <span className="adm-toggle-label">게시판 활성화</span>
@@ -1180,7 +1180,7 @@ export default function Admin() {
         )}
 
         {on('admins') && (
-          <Card icon="🛡️" title="관리자 관리" desc="관리자 권한을 부여하거나 취소합니다. 마지막 관리자는 취소할 수 없습니다.">
+          <Card title="관리자 관리" desc="관리자 권한을 부여하거나 취소합니다. 마지막 관리자는 취소할 수 없습니다.">
             <div className="section-label adm-sub-label">현재 관리자</div>
             <div className="adm-tags">
               {admins.length === 0 ? <span className="note">관리자가 없습니다.</span> : admins.map((a) => <span key={a.id} className="tag tag-primary">{a.username}</span>)}
@@ -1195,7 +1195,7 @@ export default function Admin() {
           </Card>
         )}
         {on('handover') && (
-          <Card icon="🤝" title="운영 인계 (담당자 교체)" desc="이 서비스의 도메인·계정·결제는 앨범편집국이 관리하며, 담당자가 바뀔 때의 인계도 앨범편집국이 합니다.">
+          <Card title="운영 인계 (담당자 교체)" desc="이 서비스의 도메인·계정·결제는 앨범편집국이 관리하며, 담당자가 바뀔 때의 인계도 앨범편집국이 합니다.">
             <div className="section-label adm-sub-label">관리 주체</div>
             <ul className="adm-list-plain">
               <li>서비스 주소: <b>anytime.rokafa.app</b></li>

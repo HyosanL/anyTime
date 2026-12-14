@@ -3,7 +3,6 @@ import { Link, useNavigate } from 'react-router-dom';
 import { listBoards, createBoard, listFavoriteIds, addFavorite, removeFavorite } from '../lib/board';
 import { kvGet, kvSet } from '../lib/cache';
 import PullToRefresh from '../components/PullToRefresh';
-import BackButton from '../components/BackButton';
 import '../styles/board.css';
 
 export default function Boards() {
@@ -38,9 +37,8 @@ export default function Boards() {
 
   return (
     <PullToRefresh className="page noscreenshot" onRefresh={() => load(q).catch(() => {})}>
-      <header className="page-header">
-        <BackButton />
-        <h2>익명게시판</h2>
+      <header className="page-header is-large">
+        <h1>익명게시판</h1>
       </header>
 
       <div className="search-bar">
@@ -58,18 +56,18 @@ export default function Boards() {
         </div>
       )}
 
-      {/* HOT 바로가기 — 디렉터리 상단 강조 */}
-      <Link to="/board/hot" className="board-hot-link">
-        
-        <span className="board-hot-body">
-          <span className="board-hot-title">HOT 게시판</span>
-          <span className="board-hot-sub">지금 가장 화제인 글 모아보기</span>
-        </span>
-        <span className="post-chevron">›</span>
-      </Link>
 
       <h3 className="section-label">게시판 목록</h3>
       <ul className="board-dir">
+        <li>
+        <Link to="/board/hot" className="board-hot-link">
+          <span className="board-hot-body">
+            <span className="board-hot-title">HOT 게시판</span>
+            <span className="board-hot-sub">지금 가장 화제인 글 모아보기</span>
+          </span>
+          <span className="post-chevron">›</span>
+        </Link>
+        </li>
         {sorted.map((b) => {
           const isFav = favSet.has(b.id);
           const initial = (b.name || '#').trim().charAt(0) || '#';

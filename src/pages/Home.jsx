@@ -474,16 +474,17 @@ export default function Home() {
     <PullToRefresh className="page home" onRefresh={handleRefresh}>
       <NoticePopup />
       <FeedbackPopup />
-      <header className="page-header">
-        <Link to="/profile" className="home-ident">
-          <strong className="home-ident-name">{cadet?.username}</strong>
-          <Badge tier={tier} level={count} size={22} />
-        </Link>
+      <header className="page-header is-large">
+        <h1>시간표</h1>
         <div className="home-header-actions">
           <Link to="/feedback" className="link-btn home-flag-wrap" title="내 피드백" aria-label="내 피드백">
             <Icon name="flag" size={20} />{fbUnread > 0 && <span className="home-flag-badge">{fbUnread > 9 ? '9+' : fbUnread}</span>}
           </Link>
           {isAdmin && <Link to="/admin/moderation" className="link-btn home-mod-link" title="검열" aria-label="검열"><Icon name="shieldcheck" size={20} /></Link>}
+          <Link to="/profile" className="home-ident" aria-label="프로필">
+            <strong className="home-ident-name">{cadet?.username}</strong>
+            <Badge tier={tier} level={count} size={24} />
+          </Link>
         </div>
       </header>
 
@@ -502,22 +503,8 @@ export default function Home() {
               onSummary={handleSummary}
               onOpenCreate={refreshSemesters}
             />
-            <div className="home-tt-actions">
-              {offline && <span className="cache-tag">오프라인</span>}
-              {(mine.length > 0 || customClasses.length > 0) && (
-                <button className="btn-ghost btn-sm tt-icon-btn" title="시간표를 이미지로 저장" aria-label="시간표를 이미지로 저장"
-                  onClick={() => setImgSheetOpen(true)}><Icon name="image" size={18} /></button>
-              )}
-              <button className="btn-ghost btn-sm tt-icon-btn" title="친구 시간표 공유" aria-label="친구 시간표 공유"
-                onClick={() => navigate('/friends')}><Icon name="people" size={18} /></button>
-              <button className="btn-ghost btn-sm tt-icon-btn" title="시간표 색상 테마" aria-label="시간표 색상 테마"
-                onClick={() => setPalOpen(true)}><Icon name="palette" size={18} /></button>
-              <button className="btn-ghost btn-sm tt-icon-btn" disabled={!selected}
-                title={adding ? '직접 추가 닫기' : '직접 추가한 강의'} aria-label={adding ? '직접 추가 닫기' : '직접 추가한 강의'}
-                onClick={() => setAdding((v) => !v)}><Icon name={adding ? 'close' : 'plus'} size={18} /></button>
-            </div>
+            {offline && <span className="cache-tag">오프라인</span>}
           </div>
-          {adding && selected && <CustomClassForm onAdd={handleAddCustom} />}
           {isStale && (
             <div className="tt-sem-banner" role="status">
               <p className="tt-sem-banner-t">
@@ -577,6 +564,17 @@ export default function Home() {
               />
             )}
           </div>
+          <div className="home-tools">
+            <button type="button" disabled={!mine.length && !customClasses.length} onClick={() => setImgSheetOpen(true)}>
+              <Icon name="image" size={20} />이미지 저장
+            </button>
+            <button type="button" onClick={() => navigate('/friends')}><Icon name="people" size={20} />친구</button>
+            <button type="button" onClick={() => setPalOpen(true)}><Icon name="palette" size={20} />색상</button>
+            <button type="button" disabled={!selected} aria-pressed={adding} onClick={() => setAdding((v) => !v)}>
+              <Icon name={adding ? 'close' : 'plus'} size={20} />직접 추가
+            </button>
+          </div>
+          {adding && selected && <CustomClassForm onAdd={handleAddCustom} />}
           {/* 숨긴 공통 비수업 시간은 되돌릴 길이 있어야 한다 — 안 그러면 실수로 지우고 영영 못 찾는다 */}
           {hiddenCount > 0 && (
             <p className="tt-draft-note">

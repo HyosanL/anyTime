@@ -4,7 +4,6 @@ import { collection, getDocs, query, where } from 'firebase/firestore';
 import { auth, db } from '../firebase';
 import { getCatalog, buildSections, kvGet, kvSet } from '../lib/cache';
 import PullToRefresh from '../components/PullToRefresh';
-import BackButton from '../components/BackButton';
 import '../styles/course.css';
 
 // 확정시간표들(모든 학기)에 담긴 분반 id — '내가 듣는 강의' 표시용.
@@ -149,9 +148,8 @@ export default function ProfessorSearch() {
 
   return (
     <PullToRefresh className="page" onRefresh={() => load(true)}>
-      <header className="page-header row">
-        <BackButton />
-        <h2>교수 검색</h2>
+      <header className="page-header is-large">
+        <h1>교수 검색</h1>
       </header>
 
       <div className="search-bar">

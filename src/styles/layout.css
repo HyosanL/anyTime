@@ -1,0 +1,269 @@
+/* 화면 구성 층 — 큰 제목, 묶음 목록, 구획 제목, 분할 선택기, 묶음 입력 폼, 각주.
+   glass.css 와 같은 이유로 선택자 앞에 :root 를 붙여 지연 로드되는 페이지 CSS 를 이긴다.
+   관리자 화면도 같은 클래스를 쓰므로 함께 따라온다. */
+
+:root { --group-line: var(--border); --seg-on: var(--elevated); }
+:root[data-theme="dark"] { --seg-on: color-mix(in srgb, var(--text) 18%, var(--elevated)); }
+
+/* ---------- 큰 제목(탭 화면) ---------- */
+:root .page-header.is-large {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  padding-top: calc(1.6rem + env(safe-area-inset-top));
+  padding-bottom: 0.55rem;
+}
+:root .page-header.is-large h1 {
+  font-size: 2rem;
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+  white-space: nowrap;
+}
+:root .page-header.is-large .home-header-actions { gap: 0.3rem; }
+:root .page-header.is-large .home-ident { background: var(--chip-bg); padding: 0.3rem 0.4rem 0.3rem 0.75rem; }
+:root .page-header.is-large .home-ident-name { font-size: 0.88rem; font-weight: 700; max-width: 9rem; }
+
+/* ---------- 구획 제목 ---------- */
+:root .section-label {
+  font-size: 1.05rem;
+  font-weight: 750;
+  color: var(--text);
+  letter-spacing: -0.015em;
+  margin: 1.4rem 0 0.5rem;
+  padding: 0 calc(var(--pad) + 0.25rem);
+}
+:root .card > .section-label { margin: 0 0 0.4rem; padding-top: 0.9rem; font-size: 0.95rem; }
+:root .profile-tiers > .section-label { padding: 0; }
+:root .fr-gallery-label .section-label { margin: 0; }
+:root .prof-reviews .rev-summary { padding-left: 0; padding-right: 0; }
+
+/* ---------- 묶음 목록: 둥근 상자 하나에 구분선 ---------- */
+:root :is(.section-list, .post-list, .board-dir, .comment-list, .rev-list, .list.flush) {
+  gap: 0;
+  margin: 0.5rem var(--pad) 1rem;
+  padding: 0;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  overflow: hidden;
+}
+:root :is(.section-list, .post-list, .board-dir, .comment-list, .rev-list, .list.flush):empty { display: none; }
+:root :is(.section-card, .post-item, .board-dir-row, .comment, .rev-card) {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+  margin: 0;
+}
+:root .list.flush .list-row { background: transparent; }
+:root :is(a.section-card, .post-item, .board-dir-row):active { background: var(--card-active); transform: none; }
+:root .section-card:hover { box-shadow: none; }
+:root :is(.section-list, .post-list, .board-dir, .comment-list, .rev-list, .list.flush) > * + * { border-top: 1px solid var(--group-line); }
+:root .section-card.is-on { background: var(--primary-weak); }
+:root .board-dir-row { padding-top: 0.8rem; padding-bottom: 0.8rem; }
+
+/* HOT 은 목록의 첫 행 */
+:root .board-hot-link {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: var(--warn-weak);
+}
+
+/* 빈 상태는 목록 안에서도 여백만 */
+:root :is(.comment-list, .board-dir, .rev-list) > .empty { padding: 1.8rem 1rem; }
+
+/* ---------- 분할 선택기 ---------- */
+:root :is(.calc-tabs, .exam-switch, .theme-toggle, .wz-steps) {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  border: 0;
+  border-radius: var(--r-full);
+}
+:root .calc-tabs { margin: 0.6rem var(--pad); }
+:root .wz-steps { margin: 0.6rem var(--pad) 0.8rem; }
+:root .exam-switch { margin: 0 1rem 0.6rem; }
+:root :is(.calc-tab, .exam-switch button, .theme-toggle button, .wz-step) {
+  flex: 1;
+  justify-content: center;
+  border: 0;
+  border-radius: var(--r-full);
+  background: transparent;
+  color: var(--text-2);
+  font-weight: 650;
+  box-shadow: none;
+}
+:root :is(.calc-tab.is-active, .exam-switch button[aria-pressed="true"], .theme-toggle button.on, .wz-step.is-on) {
+  background: var(--seg-on);
+  color: var(--text);
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.14);
+}
+
+/* ---------- 홈 ---------- */
+:root .home-tools {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  border-top: 1px solid var(--group-line);
+}
+:root .home-tools button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+  min-height: 60px;
+  padding: 0.6rem 0.2rem 0.5rem;
+  border: 0;
+  background: none;
+  color: var(--primary);
+  font: 600 0.72rem/1.2 inherit;
+  cursor: pointer;
+}
+:root .home-tools button:active:not(:disabled) { background: var(--card-active); }
+:root .home-tools button:disabled { color: var(--text-3); opacity: 0.5; cursor: default; }
+:root .home-tools button[aria-pressed="true"] { background: var(--primary-weak); }
+:root .home-tt { overflow: visible; }
+:root .home-tools button:first-child { border-bottom-left-radius: var(--r-lg); }
+:root .home-tools button:last-child { border-bottom-right-radius: var(--r-lg); }
+
+/* 바로가기: 색 있는 아이콘 칸 + 펼침 표시 */
+:root .home-link svg {
+  width: 36px;
+  height: 36px;
+  padding: 8px;
+  border-radius: 10px;
+  background: var(--primary);
+  color: var(--on-primary);
+}
+:root .home-link:nth-child(2) svg { background: var(--accent); color: var(--on-accent); }
+:root .home-link:nth-child(3) svg { background: var(--text-2); color: var(--surface); }
+:root .home-link::after { content: "›"; margin-left: auto; color: var(--text-3); font-size: 1.3rem; }
+
+/* ---------- 프로필: 가로 신원 카드 + 등급 띠 ---------- */
+:root .profile-card {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  column-gap: 1rem;
+  text-align: left;
+}
+:root .profile-card > :first-child { grid-row: span 2; }
+:root .profile-card .profile-name { margin: 0; align-self: end; font-size: 1.35rem; }
+:root .profile-card .profile-tier { margin: 0; align-self: start; }
+:root .profile-card .profile-progress { grid-column: 1 / -1; }
+:root .profile-tiers {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.4rem;
+}
+:root .profile-tiers > :is(.profile-tiers-label, .profile-todo) { grid-column: 1 / -1; }
+:root .profile-tiers .tier-row {
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.3rem 0;
+  border: 0;
+  text-align: center;
+}
+:root .profile-tiers .tier-min { margin: 0; font-size: 0.7rem; }
+:root .profile-tiers .tier-label { flex: none; font-size: 0.78rem; }
+:root .account-sec-title { font-size: 1rem; font-weight: 750; }
+
+/* ---------- 로그인·가입: 묶음 입력 폼 ---------- */
+:root .auth-card { gap: 0; padding: 0; overflow: hidden; }
+:root .auth-card .field {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0.2rem 1rem;
+  border-bottom: 1px solid var(--group-line);
+}
+:root .auth-card .field .field-label { flex: 0 0 4.6rem; font-size: 0.92rem; color: var(--text); }
+:root .auth-card .field input {
+  flex: 1;
+  min-width: 0;
+  min-height: 48px;
+  padding: 0.5rem 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+:root .auth-card .field:focus-within { background: var(--primary-weak); }
+:root .auth-card > :not(.field) { margin-left: 1rem; margin-right: 1rem; }
+:root .auth-card > :last-child { margin-bottom: 1rem; margin-top: 0.8rem; }
+
+/* ---------- 안내 문구는 상자 대신 각주 ---------- */
+:root :is(.cor-notice, .rooms-caveat, .rooms-hint) {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--text-3);
+  font-size: 0.78rem;
+  line-height: 1.55;
+}
+:root .cor-notice { margin: 0.8rem calc(var(--pad) + 0.25rem); }
+:root .wz-body .cor-notice { margin: 0 0 0.8rem; }
+:root .rooms-hint { margin: 0; padding: 0.7rem 1rem 1rem; }
+:root .cs-sem-note { margin: 0.2rem 0 0; padding: 0 calc(var(--pad) + 0.25rem); font-size: 0.8rem; color: var(--text-3); }
+
+/* ---------- 게시글 본문·댓글 입력도 같은 상자 ---------- */
+:root :is(.post-detail, .comment-form) {
+  margin: 0.6rem var(--pad);
+  padding: 1rem;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+}
+
+/* ---------- 관리자 ---------- */
+:root .adm-hub-list {
+  gap: 0;
+  margin: 0 var(--pad);
+  padding: 0;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  overflow: hidden;
+}
+:root .adm-hub-list .list-row { border: 0; border-radius: 0; box-shadow: none; background: transparent; }
+:root .adm-hub-list > * + * { border-top: 1px solid var(--group-line); }
+:root .adm-hub-group { padding: 0 calc(var(--pad) + 0.25rem); margin: 1.4rem 0 0.5rem; }
+@media (min-width: 900px) { :root .adm-hub-list > :nth-child(2) { border-top: 0; } }
+
+/* 카드 안의 목록·소제목: 카드 안쪽 여백에 맞춘다 */
+:root .admin-card .section-label { margin: 0.5rem 0 0.2rem; padding: 0; font-size: 0.95rem; }
+:root .adm-list { gap: 0; border: 1px solid var(--border); border-radius: var(--r-md); }
+:root .adm-list:not(.adm-list-scroll) { overflow: hidden; }
+:root .adm-list:empty { display: none; }
+:root .adm-list .adm-item { border: 0; border-radius: 0; box-shadow: none; }
+:root .adm-list > * + * { border-top: 1px solid var(--group-line); }
+:root .adm-list .adm-item.open { background: var(--primary-weak); }
+
+/* 검열 탭: 분할 선택기 */
+:root .mod-tabs {
+  gap: 2px;
+  margin: 0.2rem var(--pad) 0.5rem;
+  padding: 3px;
+  overflow-x: auto;
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  border-radius: var(--r-full);
+}
+:root .mod-tab {
+  flex: 1 0 auto;
+  gap: 0.2rem;
+  min-height: 38px;
+  padding: 0.4rem 0.45rem;
+  font-size: 0.78rem;
+  white-space: nowrap;
+  border: 0;
+  border-radius: var(--r-full);
+  background: transparent;
+}
+:root .mod-tab.is-active { background: var(--seg-on); color: var(--text); box-shadow: 0 1px 4px rgba(15, 23, 42, 0.14); }
+
+/* 이수과정·시험시간표 카드도 다른 화면과 같은 좌우 여백 */
+@media (max-width: 899px) { :root .study-cols .card { margin: 0.6rem var(--pad); } }
