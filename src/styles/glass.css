@@ -1,0 +1,179 @@
+/* 리퀴드 글래스 층 — 떠 있는 요소의 재질과 움직임.
+   index.css 에서 맨 마지막에 부른다. 페이지 CSS 는 지연 로드라 이 파일보다 늦게 붙으므로
+   선택자 앞의 :root 로 우선순위를 올려 둔다.
+   유리는 떠 있는 층에만 — 카드·시간표 같은 본문은 불투명하게 둔다. */
+
+:root {
+  --glass-bg: rgba(255, 255, 255, 0.68);
+  --glass-thick: rgba(248, 249, 251, 0.88);
+  --glass-edge: rgba(255, 255, 255, 0.7);
+  --glass-line: rgba(15, 23, 42, 0.09);
+  --glass-rim: inset 0 1px 0 var(--glass-edge);
+  --glass-filter: saturate(180%) blur(22px);
+  --scrim: rgba(15, 23, 42, 0.32);
+  --bar-bg: var(--glass-bg);
+  /* 임계감쇠 스프링(튐 없음) 근사 */
+  --spring: cubic-bezier(0.22, 1, 0.36, 1);
+}
+@supports (animation-timing-function: linear(0, 1)) {
+  :root { --spring: linear(0, 0.195, 0.481, 0.698, 0.834, 0.912, 0.954, 0.977, 0.989, 0.995, 1); }
+}
+:root[data-theme="dark"] {
+  --glass-bg: rgba(24, 30, 41, 0.64);
+  --glass-thick: rgba(22, 27, 36, 0.88);
+  --glass-edge: rgba(255, 255, 255, 0.13);
+  --glass-line: rgba(0, 0, 0, 0.5);
+  --scrim: rgba(0, 0, 0, 0.5);
+}
+
+/* ---------- 하단 탭: 떠 있는 캡슐 ---------- */
+:root .tabbar {
+  bottom: calc(8px + env(safe-area-inset-bottom));
+  width: calc(100% - 24px);
+  max-width: calc(var(--app-w) - 24px);
+  padding: 4px;
+  gap: 2px;
+  border: 1px solid var(--glass-line);
+  border-radius: var(--r-full);
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+  box-shadow: var(--glass-rim), var(--shadow-lg);
+}
+:root .tabbar-item {
+  justify-content: center;
+  min-height: 52px;
+  padding: 0.3rem 0;
+  border-radius: var(--r-full);
+  color: var(--text-2);
+  -webkit-tap-highlight-color: transparent;
+}
+:root .tabbar-item.active { color: var(--primary); background: color-mix(in srgb, var(--primary) 13%, transparent); }
+:root .app:has(.tabbar) { padding-bottom: calc(80px + env(safe-area-inset-bottom)); }
+:root .app:has(.tabbar) .update-toast { bottom: calc(80px + env(safe-area-inset-bottom)); }
+
+/* ---------- 상단바: 구분선 대신 스크롤 가장자리 번짐 ---------- */
+:root :is(.appbar, .page-header) {
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+  border-bottom: 0;
+}
+:root :is(.appbar, .page-header)::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  height: 14px;
+  pointer-events: none;
+  background: linear-gradient(var(--glass-bg), transparent);
+}
+:root .wz-bar {
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+  box-shadow: var(--glass-rim);
+}
+
+/* ---------- 팝오버 · 토스트 ---------- */
+:root :is(.tt-switch-panel, .update-toast) {
+  background: var(--glass-thick);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+  border: 1px solid var(--glass-line);
+  border-radius: var(--r-xl);
+  box-shadow: var(--glass-rim), var(--shadow-pop);
+}
+/* 누른 버튼 자리에서 펼쳐진다 */
+:root .tt-switch-panel { transform-origin: top left; animation: glass-pop 0.45s var(--spring); }
+
+/* ---------- 시트 · 대화상자 ----------
+   블러는 뒤의 막에 걸고 시트는 반투명만. 시트에 backdrop-filter 를 걸면
+   안에 중첩된 fixed 오버레이(직접설정 편집기)가 시트 안에 갇힌다. */
+:root :is(.pal-overlay, .fbp-overlay, .fr-reorder-overlay, .cor-overlay, .ntc-overlay, .wz-overlay, .tt-sum-overlay, .ios-guide-overlay) {
+  background: var(--scrim);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  animation: glass-fade 0.25s ease;
+}
+:root :is(.pal-sheet, .fbp-sheet, .fr-reorder, .cor-modal, .ntc-modal, .wz-modal, .tt-sum-modal, .ios-guide) {
+  background: var(--glass-thick);
+  border: 1px solid var(--glass-line);
+  border-radius: var(--r-xl);
+  box-shadow: var(--glass-rim), var(--shadow-lg);
+}
+/* 바닥에서 올라온 시트는 같은 길로 끌려 내려간다 */
+:root :is(.pal-sheet, .fbp-sheet, .fr-reorder) {
+  border-radius: var(--r-xl) var(--r-xl) 0 0;
+  animation: glass-rise 0.45s var(--spring);
+}
+@media (min-width: 520px) { :root .fbp-sheet { border-radius: var(--r-xl); } }
+@media (min-width: 560px) { :root .fr-reorder { border-radius: var(--r-xl); } }
+:root :is(.cor-modal, .ntc-modal, .wz-modal, .tt-sum-modal, .ios-guide) { animation: glass-pop 0.45s var(--spring); }
+
+/* 끌어서 닫는 손잡이(lib/sheetDrag.js) */
+:root :is(.pal-sheet-head, .fbp-head, .fr-reorder-head) { position: relative; touch-action: none; }
+:root :is(.pal-sheet-head, .fr-reorder-head) { padding-top: 0.5rem; }
+:root :is(.pal-sheet-head, .fbp-head, .fr-reorder-head)::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 36px;
+  height: 5px;
+  margin-left: -18px;
+  border-radius: var(--r-full);
+  background: var(--border-strong);
+}
+:root .fbp-head::before { top: 6px; }
+:root .fbp-head { padding-top: 1.05rem; }
+
+@keyframes glass-rise { from { transform: translateY(100%); } }
+@keyframes glass-pop { from { transform: scale(0.92); opacity: 0; } }
+@keyframes glass-fade { from { opacity: 0; } }
+
+/* ---------- 누름 반응: 누르는 즉시 줄고, 놓으면 스프링으로 돌아온다 ---------- */
+:root :is(.btn, .btn-add, .btn-remove, .btn-danger, .btn-danger-soft, .btn-ghost, .icon-btn, .tabbar-item, .react-pill, .home-ident) {
+  transition: transform 0.45s var(--spring), background-color 0.15s ease, color 0.15s ease, opacity 0.15s ease, border-color 0.15s ease;
+}
+:root :is(.btn, .btn-add, .btn-remove, .btn-danger, .btn-danger-soft, .btn-ghost, .icon-btn, .tabbar-item, .react-pill, .home-ident):active:not(:disabled) {
+  transform: scale(0.95);
+  transition-duration: 0s;
+}
+
+/* ---------- 누르는 영역 넓히기(보이는 크기는 그대로) ---------- */
+:root :is(.icon-btn, .tt-icon-btn, .back-btn, .theme-toggle button, .pal-sheet-x, .cor-x, .ntc-x, .fbp-close, .fbp-back) { position: relative; }
+:root :is(.icon-btn, .tt-icon-btn, .back-btn, .theme-toggle button)::after {
+  content: "";
+  position: absolute;
+  inset: -7px -3px;
+}
+:root :is(.pal-sheet-x, .cor-x, .ntc-x, .fbp-close, .fbp-back)::after {
+  content: "";
+  position: absolute;
+  inset: -12px;
+}
+
+/* ---------- 접근성 ---------- */
+@media (prefers-reduced-motion: reduce) {
+  :root :is(.pal-sheet, .fbp-sheet, .fr-reorder, .cor-modal, .ntc-modal, .wz-modal, .tt-sum-modal, .ios-guide, .tt-switch-panel) {
+    animation: glass-fade 0.2s ease;
+    animation-duration: 0.2s !important;
+  }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  :root, :root[data-theme="dark"] {
+    --glass-bg: var(--elevated);
+    --glass-thick: var(--surface);
+    --glass-line: var(--border-strong);
+    --glass-filter: none;
+  }
+  :root :is(.pal-overlay, .fbp-overlay, .fr-reorder-overlay, .cor-overlay, .ntc-overlay, .wz-overlay, .tt-sum-overlay, .ios-guide-overlay) {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+/* 블러를 못 그리는 브라우저에선 불투명하게 — 반투명만 남으면 글씨가 겹쳐 보인다 */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root, :root[data-theme="dark"] { --glass-bg: var(--elevated); --glass-thick: var(--surface); }
+}

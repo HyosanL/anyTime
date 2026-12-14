@@ -20,7 +20,7 @@
   /* 텍스트 */
   --text: #0f172a;          /* 본문 */
   --text-2: #475569;        /* 보조 */
-  --text-3: #8a97a8;        /* 흐림/플레이스홀더 */
+  --text-3: #5f6b7c;        /* 흐림/플레이스홀더 */
   --text-on-accent: #ffffff;
 
   /* 브랜드 / 의미색 */
@@ -65,10 +65,10 @@
   --chip-fg: #475569;
 
   /* 반경 */
-  --r-sm: 8px;
-  --r-md: 12px;
-  --r-lg: 16px;
-  --r-xl: 22px;
+  --r-sm: 10px;
+  --r-md: 14px;
+  --r-lg: 20px;
+  --r-xl: 28px;
   --r-full: 999px;
 
   /* 그림자 (라이트는 부드럽게) */
@@ -105,7 +105,7 @@
 
   --text: #e7edf4;
   --text-2: #a7b3c2;
-  --text-3: #6b7888;
+  --text-3: #8b98a8;
   --text-on-accent: #ffffff;
 
   --primary: #7aa7e6;
