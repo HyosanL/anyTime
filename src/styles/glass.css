@@ -54,7 +54,8 @@
 
 /* ---------- 상단바: 구분선 대신 스크롤 가장자리 번짐 ---------- */
 :root :is(.appbar, .page-header) {
-  background: var(--glass-bg);
+  /* 윗변은 상태바(--status-bar)와 같은 색이어야 iOS 에서 이어져 보인다 — 아래로 갈수록만 비친다 */
+  background: linear-gradient(var(--status-bar) env(safe-area-inset-top), var(--status-bar) 25%, color-mix(in srgb, var(--status-bar) 72%, transparent));
   -webkit-backdrop-filter: var(--glass-filter);
   backdrop-filter: var(--glass-filter);
   border-bottom: 0;
@@ -67,7 +68,7 @@
   right: 0;
   height: 14px;
   pointer-events: none;
-  background: linear-gradient(var(--glass-bg), transparent);
+  background: linear-gradient(color-mix(in srgb, var(--status-bar) 72%, transparent), transparent);
 }
 :root .wz-bar {
   -webkit-backdrop-filter: var(--glass-filter);

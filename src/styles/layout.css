@@ -267,3 +267,38 @@
 
 /* 이수과정·시험시간표 카드도 다른 화면과 같은 좌우 여백 */
 @media (max-width: 899px) { :root .study-cols .card { margin: 0.6rem var(--pad); } }
+
+/* ---------- 세로 간격 한 벌: 블록 사이 --stack, 구획 제목 위 1.4rem·아래 .5rem, 상자 안쪽 1rem ----------
+   화면별 CSS 의 제각각인 값을 여기서 덮는다. 새 화면도 이 세 값만 쓴다. */
+:root { --stack: 0.75rem; }
+
+:root :is(.home-body, .rooms-body, .cards, .admin-cards) { gap: var(--stack); padding-top: var(--stack); }
+:root .calc-body { gap: var(--stack); }
+:root :is(.search-bar, .rev-actions, .memo-head, .rev-summary, .fb-body, .wz-body) { padding-top: var(--stack); }
+:root :is(.calc-tabs, .wz-steps) { margin: var(--stack) var(--pad) 0; }
+:root .calc-tabs { margin-bottom: var(--stack); }
+:root :is(.prof-head, .rev-form, .post-detail, .comment-form, .memo-form, .study-setup) { margin-top: var(--stack); margin-bottom: var(--stack); }
+:root .study > .exam-note { margin: var(--stack) var(--pad); }
+
+/* 묶음 목록: 혼자 오면 --stack, 구획 제목 뒤에는 제목 쪽에 붙인다 */
+:root :is(.section-list, .post-list, .board-dir, .comment-list, .rev-list, .list.flush) { margin-top: var(--stack); }
+:root .section-label + :is(.section-list, .post-list, .board-dir, .comment-list, .rev-list, .list.flush) { margin-top: 0; }
+
+:root .cor-notice { margin: var(--stack) calc(var(--pad) + 0.25rem); }
+:root .wz-body .cor-notice { margin: 0 0 var(--stack); }
+:root .memo-review { padding: 0 var(--pad); }
+:root .memo-list { padding-top: 0; }
+:root .rev-hint { padding: var(--stack) calc(var(--pad) + 0.25rem) 0; }
+:root .prof-tt { padding-top: 0.65rem; }
+:root .prof-reviews { padding-top: 1.2rem; }
+:root .prof-sec-title { margin-bottom: 0.5rem; }
+
+/* 상자 안쪽: 위아래 같게 */
+:root :is(.account-sec, .profile-tiers, .rev-form) { padding: 1rem 1.1rem; }
+:root .profile-card { padding: 1.1rem; }
+:root .profile-tiers-label { padding: 0 0 0.5rem; }
+:root .card > .section-label { margin: 0 0 0.6rem; padding: 1rem 1.1rem 0; }
+:root .profile-tiers > .section-label { margin: 0 0 0.4rem; padding: 0; }
+:root .card > .search-bar { padding: 0 1.1rem 1rem; }
+:root .fr-gallery-label .section-label { margin: 0; padding: 0 0.25rem; }
+:root .account-sec .account-note + .btn-block { margin-top: 0.75rem; }

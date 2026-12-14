@@ -1,28 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { collection, getDocs, query, where } from 'firebase/firestore';
-import { auth, db } from '../firebase';
+import { collection, getDocs } from 'firebase/firestore';
+import { db } from '../firebase';
 import { getCatalog, buildSections, kvGet, kvSet } from '../lib/cache';
+import { listPrimarySectionIds } from '../lib/timetable';
 import PullToRefresh from '../components/PullToRefresh';
 import '../styles/course.css';
-
-// 확정시간표들(모든 학기)에 담긴 분반 id — '내가 듣는 강의' 표시용.
-// lib/timetable.js 는 아직 Supabase 그대로라(이관 범위 밖) 여기서 직접 Firestore 로 읽는다:
-// users/{uid}/timetables 중 isPrimary 인 것들의 entries 서브컬렉션을 모아 sectionId 를 모은다.
-async function myPrimarySectionIds() {
-  const uid = auth.currentUser?.uid;
-  if (!uid) return new Set();
-  const ttSnap = await getDocs(query(collection(db, 'users', uid, 'timetables'), where('isPrimary', '==', true)));
-  const entrySnaps = await Promise.all(
-    ttSnap.docs.map((t) => getDocs(collection(db, 'users', uid, 'timetables', t.id, 'entries')))
-  );
-  const ids = new Set();
-  entrySnaps.forEach((snap) => snap.docs.forEach((e) => {
-    const sectionId = e.data().sectionId;
-    if (sectionId) ids.add(sectionId);
-  }));
-  return ids;
-}
 
 // 교수 검색: 교수명·학과로 찾아 교수 상세(강의평·시간표)로 이동.
 // - 내 확정시간표 담당 교수를 상단에 노출(검색 전에도).
@@ -74,7 +57,7 @@ export default function ProfessorSearch() {
     // 내 확정시간표(담당 교수 코드용)와 강의평 집계는 서로 독립 → 병렬.
     // 초안 시간표는 세지 않는다(확정에 담은 강의 = 내가 듣는 강의).
     const [regIds] = await Promise.all([
-      myPrimarySectionIds().catch(() => new Set()),
+      listPrimarySectionIds().catch(() => new Set()),
       loadRatings(force),   // 당겨서 새로고침이면 캐시를 무시하고 다시 받는다
     ]);
     if (regIds.size && sections.length) {
