@@ -4,6 +4,7 @@ import { auth, db, requireAuth } from './lib/context.js';
 import { callable } from './lib/opts.js';
 import { requireActive } from './lib/geoGate.js';
 import { assertUnderLimit } from './lib/rateLimit.js';
+import { deleteUserFully } from './auth.js';
 import { verifySession } from './mobileToday.js';
 
 const digest = text => createHash('sha256').update(text).digest();
@@ -82,4 +83,18 @@ export const recoverMobileAccount = onCall(callable(), async request => {
   const ip = request.rawRequest?.ip || 'unknown';
   await assertUnderLimit('ip_' + digest(ip).toString('hex'), 'recoverMobileAccount');
   return redeem(db, auth, request.data, Date.now());
+});
+
+export async function closeMobile(request, uid, identity, remove, now) {
+  if (request.data && Object.keys(request.data).length) reject();
+  const claims = await verifySession(request, uid, identity);
+  recentPassword(claims, now);
+  await remove(uid);
+  return { status: 'OK' };
+}
+
+export const deleteMobileAccount = onCall(callable(), async request => {
+  const uid = requireAuth(request);
+  // Expired membership must not prevent a member from leaving.
+  return closeMobile(request, uid, auth, deleteUserFully, Date.now());
 });

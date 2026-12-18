@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { issue, redeem, recentPassword, issueMobileRecovery } from '../src/mobileRecovery.js';
+import { issue, redeem, recentPassword, issueMobileRecovery, closeMobile, deleteMobileAccount } from '../src/mobileRecovery.js';
 
 const now = Date.UTC(2026, 0, 1);
 const denied = { code: 'permission-denied' };
@@ -84,4 +84,19 @@ test('an uncertain Auth write never makes a recovery code reusable', async () =>
   f.identity.updateUser = async () => { throw new Error('offline'); };
   await assert.rejects(f.reset(code), { code: 'unavailable' });
   await assert.rejects(f.reset(code), denied);
+});
+
+test('mobile deletion only removes the recently authenticated account', async () => {
+  await assert.rejects(deleteMobileAccount.run({}), { code: 'unauthenticated' });
+  const calls = [];
+  const request = { rawRequest: { headers: { authorization: 'Bearer synthetic' } }, data: {} };
+  const claims = { uid: 'self', auth_time: now / 1000, firebase: { sign_in_provider: 'password' } };
+  const identity = { verifyIdToken: async (_, revoked) => { assert.equal(revoked, true); return claims; } };
+  const remove = uid => calls.push(uid);
+  await assert.rejects(closeMobile(request, 'other', identity, remove, now));
+  await assert.rejects(closeMobile(request, 'self', identity, remove, now + 120001));
+  await assert.rejects(closeMobile({ ...request, data: { uid: 'other' } }, 'self', identity, remove, now));
+  assert.deepEqual(calls, []);
+  await closeMobile(request, 'self', identity, remove, now);
+  assert.deepEqual(calls, ['self']);
 });
