@@ -5,7 +5,7 @@ tmp=$(mktemp -d)
 case "${1:-}" in
   android)
     cd android
-    gradle testDebugUnitTest assembleDebug bundleRelease
+    ../gradlew testDebugUnitTest assembleDebug bundleRelease
     unzip -Z1 build/outputs/apk/debug/*.apk > "$tmp/debug"
     unzip -Z1 build/outputs/bundle/release/*.aab > "$tmp/release"
     grep -Fx assets/today.json "$tmp/debug"
