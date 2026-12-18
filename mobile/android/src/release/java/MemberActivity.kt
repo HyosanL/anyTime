@@ -1,0 +1,127 @@
+package app.rokafa.anytime
+
+import android.os.Bundle
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.*
+
+class MemberActivity : ComponentActivity() {
+    private var generation by mutableIntStateOf(0)
+    private var active by mutableStateOf(false)
+    private var token by mutableStateOf<String?>(null)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        val config = packageManager.getApplicationInfo(packageName, android.content.pm.PackageManager.GET_META_DATA).metaData
+        val api = runCatching {
+            MemberApi(config?.getString("memberProject").orEmpty(), config?.getString("memberClient").orEmpty())
+        }.getOrNull()
+        setContent {
+            MaterialTheme {
+                Surface {
+                    if (api == null) Text("회원 서비스 연결 준비 중입니다.", Modifier.safeDrawingPadding().padding(20.dp))
+                    else if (active) key(generation) { MemberScreen(api, token) { token = it } }
+                }
+            }
+        }
+    }
+
+    override fun onResume() { super.onResume(); generation++; active = true }
+    override fun onPause() { active = false; super.onPause() }
+    override fun onDestroy() { token = null; super.onDestroy() }
+}
+
+@Composable
+private fun MemberScreen(api: MemberApi, token: String?, session: (String?) -> Unit) {
+    var name by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var input by remember { mutableStateOf("") }
+    var friend by remember { mutableStateOf("") }
+    var plan by remember { mutableStateOf<Today?>(null) }
+    var issue by remember { mutableStateOf<Issue?>(null) }
+    var loading by remember { mutableStateOf(false) }
+    var attempt by remember { mutableIntStateOf(0) }
+    val scope = rememberCoroutineScope()
+    fun reload(target: String) {
+        plan = null
+        issue = null
+        friend = target
+        attempt++
+    }
+    LaunchedEffect(token, friend, attempt) {
+        plan = null
+        if (token == null) return@LaunchedEffect
+        issue = null
+        try {
+            while (isActive) {
+                loading = true
+                plan = withContext(Dispatchers.IO) { api.fetch(token, friend) }
+                loading = false
+                delay(60000)
+                plan = null
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            issue = (e as? MemberError)?.issue ?: Issue.NETWORK
+            if (issue == Issue.SESSION) { input = ""; friend = ""; session(null) }
+        } finally { loading = false }
+    }
+    Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState())
+        .padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("오늘 시간표", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
+        if (token == null) {
+            OutlinedTextField(name, { name = it }, label = { Text("회원 아이디") }, singleLine = true)
+            OutlinedTextField(password, { password = it }, label = { Text("비밀번호") },
+                singleLine = true, visualTransformation = PasswordVisualTransformation())
+            Button(enabled = !loading && password.isNotEmpty(), onClick = {
+                val secret = password
+                val username = name
+                password = ""
+                issue = null
+                loading = true
+                scope.launch {
+                    try {
+                        val result = withContext(Dispatchers.IO) { api.login(username, secret) }
+                        name = ""
+                        reload("")
+                        session(result)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        issue = (e as? MemberError)?.issue ?: Issue.NETWORK
+                    } finally { loading = false }
+                }
+            }) { Text("기존 회원 로그인") }
+        } else {
+            TextButton(onClick = { input = ""; reload(""); session(null) }) { Text("로그아웃") }
+            OutlinedTextField(input, { input = it }, label = { Text("팔로우한 친구 아이디") }, singleLine = true)
+            Button(onClick = { reload(input.trim()) }, enabled = input.isNotBlank()) { Text("공개 시간표 보기") }
+            OutlinedButton(onClick = { input = ""; reload("") }) { Text("내 시간표 보기") }
+            Text(if (friend.isEmpty()) "내 시간표" else "친구 시간표 · $friend")
+        }
+
+        val status = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+        if (loading) Text("확인 중…", status)
+        issue?.let {
+            Text(it.messageKo, status)
+            if (token != null && it == Issue.ELIGIBILITY) Reverify(api, token) { reload(friend) }
+            if (token != null) Button(onClick = { reload(friend) }) { Text("다시 시도") }
+        }
+        plan?.let {
+            Text("서울 · " + hm(it.minute))
+            TodayContent(it)
+        }
+    }
+}

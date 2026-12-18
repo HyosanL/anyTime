@@ -42,7 +42,7 @@ private fun PreviewScreen() {
         Box {
             Button(onClick = { menu = true }) { Text("상황 선택 · ${sample.title}") }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                Sample.entries.forEach { option ->
+                Sample.values().forEach { option ->
                     DropdownMenuItem(text = { Text(option.title) }, onClick = {
                         sample = option
                         attempt = 0
@@ -103,26 +103,7 @@ private fun Schedule(sample: Sample, attempt: Int, retry: () -> Unit) {
                 Sample.Empty -> "일요일"
                 else -> "월요일"
             } + " · " + hm(plan.minute))
-            if (plan.rows.isEmpty()) Text("오늘 수업이 없습니다.", announce)
-            else {
-                ElevatedCard(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp).semantics(mergeDescendants = true) {}) {
-                        Text("현재 · " + (plan.current?.subject ?: if (plan.next == null) "수업 종료" else "빈 시간"),
-                            style = MaterialTheme.typography.titleLarge)
-                        Text("다음 · " + (plan.next?.let { hm(it.startMin) + " " + it.subject } ?: "없음"))
-                    }
-                }
-                plan.rows.forEach { row ->
-                    Column(Modifier.semantics(mergeDescendants = true) {}) {
-                        Text(hm(row.startMin) + " – " + hm(row.endMin))
-                        Text(row.subject, style = MaterialTheme.typography.titleMedium)
-                        if (row.room.isNotBlank()) Text(row.room)
-                    }
-                    plan.gaps.find { it.first == row.endMin }?.let { (start, end) ->
-                        Text("공강 · ${hm(start)} – ${hm(end)} · ${end - start}분")
-                    }
-                }
-            }
+            TodayContent(plan)
         }
     }
 }
