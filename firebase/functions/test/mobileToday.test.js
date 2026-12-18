@@ -34,6 +34,9 @@ function fixture() {
         return collection(path, [...filters, entry => entry[key] === value]);
       },
       orderBy(field, direction) {
+        if (field === 'name') return {
+          startAt: prefix => ({ endAt: end => collection(path, [...filters, row => row.name >= prefix && row.name <= end]) }),
+        };
         assert.equal(direction, 'desc');
         assert.ok(['lastActivityAt', 'createdAt'].includes(field));
         return this;
@@ -54,6 +57,7 @@ function fixture() {
       filters.every(f => f(data[p]))).slice(0, n).map(snapshot);
     return { docs, size: docs.length };
   } };
+  tx.set = (ref, row) => { data[ref.path] = row; };
   tx.update = (ref, row) => { Object.assign(data[ref.path], row); };
   tx.create = (ref, row) => { data[ref.path] = row; };
   tx.delete = ref => { delete data[ref.path]; };
@@ -266,4 +270,89 @@ test('community gate applies to every level and restricts output to public text'
   data['users/self'].geoVerifiedAt = expired;
   await assert.rejects(browse(boards), { code: 'failed-precondition' });
   await assert.rejects(browse({ action: 'tables' }), { code: 'failed-precondition' });
+});
+
+test('search and section registration enforce semester, ownership, collisions, holding date and removal', async () => {
+  const { data, browse } = fixture();
+  const id = 'sky_2026_1_1';
+  const ref = 'users/self/timetables/current/entries/' + id;
+  const section = data['sections/' + id] = { ...data['sections/a'], sectionNo: 1 };
+  delete data['sections/a'];
+  delete data['users/self/timetables/current/entries/a'];
+  assert.equal((await browse({ action: 'search', name: '별빛' })).items[0].id, 'sky');
+  assert.deepEqual((await browse({ action: 'search', name: '바다' })).items, []);
+  const list = () => browse({ action: 'sections', id: 'sky' });
+  assert.equal((await list()).items[0].selected, false);
+  const input = { action: 'enroll', id, table: 'current' };
+  await assert.rejects(browse({ ...input, table: 'other' }), { code: 'aborted' });
+  await browse(input);
+  assert.ok(data[ref].createdAt);
+  assert.equal((await list()).items[0].selected, true);
+  await assert.rejects(browse(input), { code: 'already-exists' });
+  data['sections/sky_2026_1_2'] = { ...section, sectionNo: 2 };
+  await assert.rejects(browse({ ...input, id: 'sky_2026_1_2' }), { code: 'already-exists' });
+  await browse({ ...input, action: 'drop' });
+  assert.equal(data[ref], undefined);
+  data['users/self/timetables/current/customClasses/b'].startMin = 645;
+  await assert.rejects(browse(input), { code: 'already-exists' });
+  section.term++;
+  await assert.rejects(browse(input), { code: 'aborted' });
+});
+
+test('reviews only expose public comments, mobile filter masks contact patterns', async () => {
+  const { data, browse } = fixture();
+  data['reviews/r'] = { courseCode: 'sky', overall: 4, courseComment: 'sample@example.invalid', reportCount: 4 };
+  assert.deepEqual((await browse({ action: 'reviews', id: 'sky' })).items,
+    [{ id: 'r', title: '종합 4 / 5', detail: '[연락처 숨김]' }]);
+});
+
+test('hidden posts stay out of list and detail until restored, no author tracking', async () => {
+  const { data, browse } = fixture();
+  data['users/self'].communityEnabled = true;
+  data['boards/b'] = { name: '실습' };
+  data['boardPosts/p'] = { boardId: 'b', content: '내용' };
+  const list = () => browse({ action: 'posts', id: 'b' });
+  await browse({ action: 'hide', id: 'p' });
+  assert.equal((await list()).items.length, 0);
+  await assert.rejects(browse({ action: 'thread', id: 'p' }), { code: 'permission-denied' });
+  assert.equal(data['users/peer/_private/hiddenPosts'], undefined);
+  await browse({ action: 'unhide' });
+  assert.equal((await list()).items.length, 1);
+});
+
+test('attachment uses authorized post index only, never an arbitrary key or hidden post', async () => {
+  const { data, browse } = fixture();
+  const request = { action: 'image', id: 'p', index: 0 };
+  data['boards/b'] = { name: '실습' };
+  data['boardPosts/p'] = { boardId: 'b', images: [{ objectKey: 'synthetic' }] };
+  await assert.rejects(browse(request), { code: 'permission-denied' });
+  data['users/self'].communityEnabled = true;
+  assert.throws(() => validateLibrary({ ...request, key: 'other' }), { code: 'invalid-argument' });
+  assert.throws(() => validateLibrary({ ...request, index: -1 }), { code: 'invalid-argument' });
+  assert.equal((await browse(request)).objectKey, 'synthetic');
+  await browse({ action: 'hide', id: 'p' });
+  await assert.rejects(browse(request), { code: 'permission-denied' });
+});
+
+test('proxy rejects unconfigured hosts, redirects, invalid formats and oversized streams without network', async () => {
+  const { readImage } = await import('../src/mobileImage.js');
+  const key = 'board/' + 'a'.repeat(36) + '.png';
+  let sent = 0;
+  const run = (origin, type, bytes, status = 200) => readImage(key, 'Bearer synthetic', origin, async (url, options) => {
+    sent++;
+    assert.equal(url.pathname, '/api/board-image');
+    assert.equal(options.redirect, 'error');
+    return new Response(bytes, { status, headers: { 'content-type': type } });
+  });
+  for (const url of [undefined, 'https://invalid.test', 'https://mock.pages.dev/other']) {
+    await assert.rejects(run(url), { code: 'unavailable' });
+  }
+  assert.equal(sent, 0);
+  const mock = 'https://synthetic-test.pages.dev';
+  const header = Buffer.from('89504e470d0a1a0a', 'hex');
+  await assert.rejects(run(mock, 'image/png', header, 302), { code: 'unavailable' });
+  await assert.rejects(run(mock, 'image/svg+xml', header), { code: 'unavailable' });
+  await assert.rejects(run(mock, 'image/png', 'not an image'), { code: 'unavailable' });
+  await assert.rejects(run(mock, 'image/png', Buffer.concat([header, Buffer.alloc(2097152)])), { code: 'unavailable' });
+  assert.deepEqual(await run(mock, 'image/png', header), { image: header.toString('base64') });
 });

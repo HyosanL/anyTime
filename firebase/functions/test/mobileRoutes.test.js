@@ -4,7 +4,7 @@ import * as functions from '../index.js';
 
 const routes = ['signup', 'geoVerify', 'mobileToday', 'mobileLibrary', 'editMobileClass', 'setMobileSharing',
   'issueMobileRecovery', 'recoverMobileAccount', 'deleteMobileAccount', 'createPost', 'createComment',
-  'deletePost', 'deleteComment', 'boardReact'];
+  'deletePost', 'deleteComment', 'boardReact', 'createReview', 'deleteReview', 'reportReview'];
 
 test('native callable entry points load through the deployment index in the app region', () => {
   for (const name of routes) {
