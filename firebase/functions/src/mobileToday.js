@@ -45,7 +45,7 @@ export function dailyBlocks(day, sections, periods, courses, customs) {
   return blocks;
 }
 
-export async function readToday(tx, store, uid, friend, admin, now) {
+export async function readToday(tx, store, uid, friend, admin, now, selectedDay) {
   const viewer = store.collection('users').doc(uid);
   const profile = await tx.get(viewer);
   if (!profile.exists) deny();
@@ -64,8 +64,10 @@ export async function readToday(tx, store, uid, friend, admin, now) {
     owner = target.ref;
   }
   const kst = new Date(now + 9 * 3600000);
-  const day = kst.getUTCDay() || 7;
+  const today = kst.getUTCDay() || 7;
+  const day = selectedDay ?? today;
   const response = { scope: friend ? 'sharedPrimary' : 'owner', day,
+    ...(selectedDay != null ? { today } : {}),
     minute: kst.getUTCHours() * 60 + kst.getUTCMinutes(), blocks: [] };
   const current = await tx.get(store.collection('semesters').where('isCurrent', '==', true).limit(2));
   if (current.size !== 1) throw new HttpsError('unavailable', '현재 학기를 확인할 수 없습니다.');
@@ -98,13 +100,14 @@ export async function verifySession(request, uid, identity) {
 export const mobileToday = onCall(callable(), async request => {
   const uid = requireAuth(request);
   const data = request.data ?? {};
-  if (typeof data !== 'object' || Array.isArray(data) || Object.keys(data).some(k => k !== 'friend') ||
+  if (typeof data !== 'object' || Array.isArray(data) || Object.keys(data).some(k => !['friend', 'day'].includes(k)) ||
+      ('day' in data && (!Number.isInteger(data.day) || data.day < 1 || data.day > 7)) ||
       ('friend' in data && !/^[a-zA-Z0-9_]{3,20}$/.test(typeof data.friend === 'string' ? data.friend : ''))) {
     invalid('조회 대상이 올바르지 않습니다.');
   }
   await requireActive(request);
   const verified = await verifySession(request, uid, auth);
   await assertUnderLimit(uid, 'mobileToday');
-  return db.runTransaction(tx => readToday(tx, db, uid, data.friend, verified.admin === true, Date.now()),
+  return db.runTransaction(tx => readToday(tx, db, uid, data.friend, verified.admin === true, Date.now(), data.day),
     { readOnly: true });
 });

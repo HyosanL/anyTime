@@ -48,13 +48,13 @@ function fixture() {
       filters.every(f => f(data[p]))).slice(0, n).map(snapshot);
     return { docs, size: docs.length };
   } };
-  return { data, load: (friend, admin = false, now = monday) =>
-    readToday(tx, { doc, collection }, 'self', friend, admin, now) };
+  return { data, load: (friend, admin = false, now = monday, selectedDay) =>
+    readToday(tx, { doc, collection }, 'self', friend, admin, now, selectedDay) };
 }
 
 test('anonymous and injected identities fail before database access', async () => {
   await assert.rejects(mobileToday.run({}), { code: 'unauthenticated' });
-  for (const data of [{ uid: 'peer' }, { admin: true }, { friend: '../' }, { friend: ['Peer'] }]) {
+  for (const data of [{ day: 0 }, { day: 8 }, { day: '1' }, { day: 1.5 }, { day: null }, { uid: 'peer' }, { admin: true }, { friend: '../' }, { friend: ['Peer'] }]) {
     await assert.rejects(mobileToday.run({ auth: { uid: 'self' }, data }), { code: 'invalid-argument' });
   }
 });
@@ -114,4 +114,18 @@ test('mobile session requires an unrevoked token bound to the callable identity'
     const blocked = { verifyIdToken: async () => { throw new Error(code); } };
     await assert.rejects(verifySession(req, 'self', blocked), error);
   }
+});
+
+test('weekday picker never broadens access or returns a different day', async () => {
+  const { load, data } = fixture();
+  data['users/self/timetables/current/customClasses/c'] =
+    { title: '화요일 실습', day: 2, startMin: 800, endMin: 860 };
+  const tue = await load(undefined, false, monday, 2);
+  assert.equal(tue.today, 1);
+  assert.equal(tue.day, 2);
+  assert.deepEqual(tue.blocks.map(r => r.subject), ['화요일 실습']);
+  const shared = await load('Peer', false, monday, 2);
+  assert.deepEqual(shared.blocks, []);
+  data['users/peer'].ttPublic = false;
+  await assert.rejects(load('Peer', false, monday, 2), { code: 'permission-denied' });
 });
