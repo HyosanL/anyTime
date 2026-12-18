@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readToday, mobileToday, verifySession } from '../src/mobileToday.js';
+import { readToday, mobileToday, verifySession, writeSharing, setMobileSharing } from '../src/mobileToday.js';
 
 const monday = Date.UTC(2026, 0, 5, 0, 10);
 function fixture() {
@@ -61,7 +61,7 @@ test('anonymous and injected identities fail before database access', async () =
 
 test('KST, current semester, primary, merged periods, no extra fields', async () => {
   const { data, load } = fixture();
-  assert.deepEqual(await load(), { scope: 'owner', day: 1, minute: 550, blocks: [
+  assert.deepEqual(await load(), { scope: 'owner', day: 1, sharing: false, minute: 550, blocks: [
     { day: 1, startMin: 540, endMin: 650, subject: '별빛 관찰', room: '달빛실' },
     { day: 1, startMin: 660, endMin: 720, subject: 'self', room: '' },
   ] });
@@ -92,6 +92,7 @@ test('withdrawn sharing, follow, primary, eligibility or account cannot reuse a 
   ]) {
     const { data, load } = fixture();
     const plan = await load('Peer');
+    assert.equal('sharing' in plan, false);
     assert.equal(plan.scope, 'sharedPrimary');
     assert.equal(plan.blocks[1].subject, 'peer');
     revoke(data);
@@ -128,4 +129,32 @@ test('weekday picker never broadens access or returns a different day', async ()
   assert.deepEqual(shared.blocks, []);
   data['users/peer'].ttPublic = false;
   await assert.rejects(load('Peer', false, monday, 2), { code: 'permission-denied' });
+});
+
+test('sharing accepts only a boolean for the authenticated owner', async () => {
+  await assert.rejects(setMobileSharing.run({}), { code: 'unauthenticated' });
+  for (const data of [{}, { enabled: 'true' }, { enabled: true, uid: 'other' }, { enabled: false, isAdmin: true }]) {
+    await assert.rejects(setMobileSharing.run({ auth: { uid: 'self' }, data }), { code: 'invalid-argument' });
+  }
+});
+
+test('only owner preference changes, and expired members can still stop sharing', async () => {
+  const profile = { exists: true, get: k => k === 'geoVerifiedAt' ? expired : undefined };
+  const store = {
+    collection: key => ({ doc: id => key + '/' + id }),
+    doc: key => key,
+  };
+  const writes = [];
+  const tx = {
+    get: async ref => ref === 'config/app' ? { get: () => 30 } : profile,
+    update: (ref, patch) => writes.push([ref, patch]),
+  };
+  const change = enabled => writeSharing(tx, store, 'self', enabled, false, monday);
+  await assert.rejects(change(true), { code: 'failed-precondition' });
+  assert.deepEqual(await change(false), { sharing: false });
+  profile.get = () => undefined;
+  assert.deepEqual(await change(true), { sharing: true });
+  profile.exists = false;
+  await assert.rejects(change(false), { code: 'permission-denied' });
+  assert.deepEqual(writes, [['users/self', { ttPublic: false }], ['users/self', { ttPublic: true }]]);
 });

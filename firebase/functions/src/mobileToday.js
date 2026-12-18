@@ -67,6 +67,7 @@ export async function readToday(tx, store, uid, friend, admin, now, selectedDay)
   const today = kst.getUTCDay() || 7;
   const day = selectedDay ?? today;
   const response = { scope: friend ? 'sharedPrimary' : 'owner', day,
+    ...(!friend ? { sharing: profile.get('ttPublic') === true } : {}),
     ...(selectedDay != null ? { today } : {}),
     minute: kst.getUTCHours() * 60 + kst.getUTCMinutes(), blocks: [] };
   const current = await tx.get(store.collection('semesters').where('isCurrent', '==', true).limit(2));
@@ -110,4 +111,33 @@ export const mobileToday = onCall(callable(), async request => {
   await assertUnderLimit(uid, 'mobileToday');
   return db.runTransaction(tx => readToday(tx, db, uid, data.friend, verified.admin === true, Date.now(), data.day),
     { readOnly: true });
+});
+
+export async function writeSharing(tx, store, uid, enabled, admin, now) {
+  const ref = store.collection('users').doc(uid);
+  const profile = await tx.get(ref);
+  if (!profile.exists) deny();
+  // Turning sharing off remains possible even when membership needs renewal.
+  if (enabled && !(admin && profile.get('isAdmin') === true)) {
+    const days = Number((await tx.get(store.doc('config/app'))).get('geoValidDays')) || 90;
+    if (isGeoExpired(profile.get('geoVerifiedAt')?.toMillis(), days, now)) {
+      throw new HttpsError('failed-precondition', '회원 자격을 재확인해 주세요.');
+    }
+  }
+  tx.update(ref, { ttPublic: enabled });
+  return { sharing: enabled };
+}
+
+export const setMobileSharing = onCall(callable(), async request => {
+  const uid = requireAuth(request);
+  const input = request.data;
+  if (typeof input?.enabled !== 'boolean' || Object.keys(input).length !== 1) {
+    invalid('공개 설정을 확인해 주세요.');
+  }
+  const verified = await verifySession(request, uid, auth);
+  if (input.enabled) {
+    await requireActive(request);
+    await assertUnderLimit(uid, 'setMobileSharing');
+  }
+  return db.runTransaction(tx => writeSharing(tx, db, uid, input.enabled, verified.admin === true, Date.now()));
 });
