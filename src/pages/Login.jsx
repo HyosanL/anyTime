@@ -77,6 +77,7 @@ export default function Login() {
           </button>
         </div>
       </form>
+      <p className="auth-switch"><a href="/privacy">개인정보 처리방침</a> · <a href="/support">지원 및 계정 삭제</a></p>
 
       <p className="auth-switch">
         계정이 없나요? <Link to="/signup">가입하기</Link>

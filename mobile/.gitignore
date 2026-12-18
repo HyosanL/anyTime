@@ -1,0 +1,15 @@
+**/.gradle/
+**/build/
+local.properties
+**/local.properties
+*.xcodeproj/
+*.xcworkspace/
+*.aab
+*.apk
+*.ipa
+*.p8
+*.p12
+*.mobileprovision
+*.jks
+*.keystore
+*.dpapi
