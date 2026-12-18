@@ -1,0 +1,34 @@
+// Pure Kotlin models and HTTP contract tests, independent of AGP, devices and Android SDK.
+repositories { mavenCentral() }
+configurations {
+    compiler
+    testLibraries
+}
+def kotlinVersion = '2.2.21'
+dependencies {
+    compiler "org.jetbrains.kotlin:kotlin-compiler-embeddable:$kotlinVersion"
+    testLibraries "org.jetbrains.kotlin:kotlin-stdlib:$kotlinVersion"
+    testLibraries 'org.json:json:20240303'
+    testLibraries 'junit:junit:4.13.2'
+}
+
+def sources = files('../android/src/main/java/Today.kt', '../android/src/main/java/MemberApi.kt',
+                    fileTree('../android/src/test/java') { include '**/*.kt' })
+def classesJar = layout.buildDirectory.file('checks.jar')
+tasks.register('compileChecks', JavaExec) {
+    classpath = configurations.compiler
+    mainClass = 'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler'
+    inputs.files(sources, configurations.testLibraries)
+    outputs.file(classesJar)
+    doFirst {
+        args '-jvm-target', '17', '-no-stdlib', '-no-reflect',
+            '-classpath', configurations.testLibraries.asPath, '-d', classesJar.get().asFile
+        args sources.files
+    }
+}
+tasks.register('check', JavaExec) {
+    dependsOn 'compileChecks'
+    classpath = files(classesJar, '../fixtures', configurations.testLibraries)
+    mainClass = 'org.junit.runner.JUnitCore'
+    args 'app.rokafa.anytime.TodayTest', 'app.rokafa.anytime.MemberTest'
+}

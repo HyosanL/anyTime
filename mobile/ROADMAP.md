@@ -2,6 +2,15 @@
 
 한국에서 무료로 설치하고 기존 회원 자격을 유지한다. 현재 웹·DNS·PWA와 기존 계정 데이터는 실기기 검증과 이관 완료 전까지 유지한다. 배포·결제·계약·심사 제출은 별도 단계다.
 
+## 세 프로젝트 공통 환경
+
+**Mac 없음, USB 연결 불가, 내부 동일 네트워크 접근 불가.** anyTime·에이스팀·04앨범에 공통 적용한다. 기기 연결이나 사설망의 개발 서버가 없어도 Windows에서 합성 자료로 서버·JVM 테스트를 실행한다. Mac 빌드와 기기 검사는 현재 환경에서 미검증으로 기록한다.
+
+## 공동 검증 기록
+
+- anyTime에서 의존성 캐시를 이용한 gradle -p mobile/jvm check --offline 실행으로 Android SDK 없이 시간표·회원 API 테스트 6개 통과.
+- 에이스팀이 공유한 격리 검사 결과에서 anyTime 지원·개인정보·삭제 안내의 360px 및 1280px 화면이 통과했다. 실제 호스팅 주소, 문의 메일 접수와 앱 복귀 목적지는 미검증이다.
+
 ## 이번 단계
 
 - [x] Android TWA와 iOS WKWebView 실행 경로를 제거했다. 앱은 Compose와 SwiftUI로 시작한다. 빌드 설정이 없어도 브라우저로 전환하지 않는다.
@@ -10,7 +19,7 @@
 - [x] 시간표와 토큰은 메모리에서만 처리하고 강의실 표시 설정만 로컬에 저장한다. 백그라운드·세션 종료·권한 거부 시 내용 숨김을 구현했다.
 - [x] Windows에서 서버 테스트 28개와 Android JVM 테스트 6개 통과. 웹 시간표 형식, 소스 분리 및 Gradle 작업 구성을 확인했다. Kotlin 2.2.21과 Compose 컴파일러로 Debug·Release 소스를 컴파일했다.
 - [x] SDK 없이 Robolectric Android 16 클래스, Maven AAPT2와 D8을 사용해 검사용 무서명 APK 두 개를 조립했다. 시작 화면, 권한, Debug 전용 today.json을 검사했다. 수동 패키징은 의존성 매니페스트 병합·서명·설치·실행을 검증하지 않는다. 배포에 사용하지 않는다.
-- [ ] 정식 Android SDK 환경에서 mobile/check.sh android로 전체 빌드와 AAB를 확인한다. Mac에서 mobile/check.sh ios를 실행한다. 기기 접근성·로그인·권한·복귀 테스트는 [시험 절차](README.md)를 따른다.
+- [ ] 정식 Android SDK 환경에서 mobile/check.sh android로 전체 빌드와 AAB를 확인한다. iOS의 mobile/check.sh ios 검증은 별도 빌드 환경 확보 전까지 보류한다. 기기 접근성·로그인·권한·복귀 테스트는 [시험 절차](README.md)를 따른다.
 
 ## 회원과 기능 이관
 
