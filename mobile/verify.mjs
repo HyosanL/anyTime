@@ -57,6 +57,12 @@ for (const path of ['ios/Sources/Access.swift', 'ios/Sources/Reminder.swift', 'i
   assert.match(read(path), /^#if !DEBUG[\s\S]*#endif\s*$/)
 }
 assert.doesNotMatch(read('android/build.gradle'), /browserhelper/)
+assert.match(read('android/build.gradle'), /preReleaseBuild.*dependsOn releaseCheck/)
+assert.match(read('ios/project.yml'), /release\.mjs" ios/)
+const exports = read('../firebase/functions/index.js')
+for (const fn of ['mobileLibrary', 'mobileToday', 'signup', 'recoverMobileAccount', 'issueMobileRecovery',
+  'deleteMobileAccount', 'setMobileSharing', 'geoVerify', 'editMobileClass', 'createPost', 'createComment',
+  'boardReact', 'deletePost', 'deleteComment']) assert.ok(exports.includes(fn), 'Missing function ' + fn)
 for (const path of ['ios/Sources/Member.swift', 'android/src/main/java/MemberApi.kt']) {
   const source = read(path)
   assert.match(source, /identitytoolkit\.googleapis\.com\/v1\/accounts:signInWithPassword/)

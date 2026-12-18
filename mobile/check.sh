@@ -5,7 +5,7 @@ tmp=$(mktemp -d)
 case "${1:-}" in
   android)
     cd android
-    ../gradlew testDebugUnitTest assembleDebug bundleRelease
+    ../gradlew -PinspectOnly=true testDebugUnitTest assembleDebug bundleRelease
     unzip -Z1 build/outputs/apk/debug/*.apk > "$tmp/debug"
     unzip -Z1 build/outputs/bundle/release/*.aab > "$tmp/release"
     grep -Fx assets/today.json "$tmp/debug"
@@ -17,7 +17,7 @@ case "${1:-}" in
     "$tmp/testToday"
     xcodegen generate
     for config in Debug Release; do
-      xcodebuild -quiet -project AnyTime.xcodeproj -scheme AnyTime -configuration "$config" -destination 'generic/platform=iOS' -derivedDataPath "$tmp/build" CODE_SIGNING_ALLOWED=NO build
+      xcodebuild -quiet -project AnyTime.xcodeproj -scheme AnyTime -configuration "$config" -destination 'generic/platform=iOS' -derivedDataPath "$tmp/build" CODE_SIGNING_ALLOWED=NO ANYTIME_INSPECT_ONLY=YES NODE_BINARY="$(command -v node)" build
     done
     cd "$tmp/build/Build/Products"
     test -f Debug-iphoneos/AnyTime.app/today.json

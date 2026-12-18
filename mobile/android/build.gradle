@@ -27,6 +27,18 @@ android {
         test.resources.srcDir '../fixtures'
     }
 }
+// Never produce a normal release that can only display the unconfigured screen.
+def releaseCheck = tasks.register('verifyMemberRelease', Exec) {
+    def inspection = providers.gradleProperty('inspectOnly').getOrElse('false') == 'true'
+    def unsignedBuild = android.buildTypes.release.signingConfig == null &&
+        !project.hasProperty('android.injected.signing.store.file')
+    environment 'ANYTIME_INSPECT_ONLY', inspection ? 'YES' : 'NO'
+    environment 'ANYTIME_UNSIGNED', unsignedBuild ? 'YES' : 'NO'
+    commandLine 'node', file('../release.mjs').absolutePath, 'android'
+}
+tasks.configureEach {
+    if (name == 'preReleaseBuild') dependsOn releaseCheck
+}
 dependencies {
     implementation 'androidx.activity:activity-compose:1.10.1'
     implementation 'androidx.compose.material3:material3:1.3.2'
