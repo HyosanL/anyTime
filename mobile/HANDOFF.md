@@ -14,6 +14,7 @@ git status --short
 node --version
 java -version
 node mobile/verify.mjs
+node --test mobile/release.test.mjs
 npm ci --prefix firebase/functions --ignore-scripts --no-audit --no-fund
 npm test --prefix firebase/functions
 ```
@@ -30,7 +31,7 @@ Linux·macOS에서는 다음 명령을 실행한다.
 ./mobile/gradlew -p mobile/jvm check --no-daemon
 ```
 
-현재 기준은 서버 39개와 Kotlin 17개 통과다. 테스트 수가 달라지면 변경 이력과 실패·건너뜀을 확인한다. Git 작업 상태는 비어 있어야 한다. 브랜치 정리 후에는 인계 기록의 승인된 커밋이나 태그를 사용한다. 큰 변경을 시작하기 전에 해당 커밋과 도구 버전을 기록한다.
+현재 기준은 서버 44개, Kotlin 19개, 출시 설정 4개 통과다. 테스트 수가 달라지면 변경 이력과 실패·건너뜀을 확인한다. Git 작업 상태는 비어 있어야 한다. 브랜치 정리 후에는 인계 기록의 승인된 커밋이나 태그를 사용한다. 큰 변경을 시작하기 전에 해당 커밋과 도구 버전을 기록한다.
 
 Gradle Wrapper 8.13이 배포 ZIP의 SHA-256을 확인한다. [Gradle 공식 체크섬](https://gradle.org/release-checksums/)과 mobile/gradle/wrapper/gradle-wrapper.properties를 대조한다. 이번 wrapper JAR의 SHA-256은 `81a82aaea5abcc8ff68b3dfcb58b3c3c429378efd98e7433460610fecd7ae45f`다. 해시가 다르면 실행을 중단하고 저장소 이력과 공식 배포본을 확인한다. 캐시가 준비된 뒤에는 Gradle에 --offline을 추가해 다시 검사할 수 있다.
 
@@ -73,9 +74,11 @@ if ($LASTEXITCODE -ne 0) { throw 'Extraction failed' }
 
 콘솔에 기존 앱이 있으면 등록된 식별자, 팀과 서명 이력을 먼저 대조한다. 값이 다르면 신규 앱을 만들거나 식별자를 바꾸지 말고 소유자와 기존 앱 업데이트 경로부터 확인한다. 테스트 빌드도 이전 업로드보다 높은 빌드 번호를 두 플랫폼 원본에 반영한다.
 
-- Debug는 합성 자료만 표시한다. Release는 회원 설정이 비면 준비 중 화면만 표시한다. 이 상태의 산출물은 회원 테스트에 배포하지 않는다.
+- Debug는 합성 자료만 표시한다. 일반 Release는 회원 설정이 비면 중단된다. 별도의 무서명 검사본은 준비 중 화면만 표시한다. 이 상태의 산출물은 회원 테스트에 배포하지 않는다.
 - 별도 시험 프로젝트의 프로젝트 ID와 공개 클라이언트 키를 각각 ANYTIME_MEMBER_PROJECT와 ANYTIME_MEMBER_CLIENT로 전달한다. Android는 프로세스 환경 변수, iOS는 Release 빌드 설정을 쓴다. iOS에서 비공개 xcconfig를 지정할 경우 빌드 시 -xcconfig로 주입하고 Git에 추가하지 않는다. 공개 클라이언트 설정은 앱에서 추출할 수 있으므로 API 제한 및 서버 검증을 유지한다.
-- 시험 환경의 Auth, Firestore 규칙·인덱스, 현재 학기·교시·분반과 합성 회원, 함수 리전 asia-northeast3를 대조한다. mobileToday, editMobileClass, setMobileSharing, geoVerify, signup, issueMobileRecovery, recoverMobileAccount, deleteMobileAccount가 같은 시험 프로젝트를 가리켜야 한다. 신규 함수는 이 작업에서 배포하지 않았다. 실제 계정, 가입 코드, 위치 기록과 실사진을 쓰지 않는다.
+- 일반 Release는 ANYTIME_EXPECTED_PROJECT에 별도로 확인한 대상 프로젝트 ID를 지정한다. 현재 입력값을 그대로 복사하지 않는다. Android에서는 세 설정을 같은 빌드 프로세스에 전달한다. iOS에서는 Release 전용 빌드 설정으로 전달하고 Xcode에서 Node.js 실행 파일을 찾지 못하면 NODE_BINARY에 해당 머신의 실행 경로를 지정한다. 설정 검사만으로 키의 실제 프로젝트·앱 제한·서버 응답은 확인되지 않는다.
+- 아래 검사 명령과 check.sh, ios/compile.sh는 세 값을 모두 비우고 실행한다. Android의 -PinspectOnly=true와 Xcode의 ANYTIME_INSPECT_ONLY=YES는 무서명 검사 전용이다. 실제 회원 시험이나 스토어 빌드에서는 검사 옵션을 제거한다. Xcode Archive 단계에는 검사 옵션을 사용할 수 없다.
+- 시험 환경의 Auth, Firestore 규칙·인덱스, 현재 학기·교시·분반과 합성 회원, 함수 리전 asia-northeast3를 대조한다. mobileToday, mobileLibrary, editMobileClass, setMobileSharing, geoVerify, signup, issueMobileRecovery, recoverMobileAccount, deleteMobileAccount, createPost, createComment, deletePost, deleteComment, boardReact가 같은 시험 프로젝트를 가리켜야 한다. 신규 함수는 이 작업에서 배포하지 않았다. 실제 계정, 가입 코드, 위치 기록과 실사진을 쓰지 않는다.
 - 서버 관리자 키, 서명 파일, OAuth 토큰, 복구 코드와 비밀번호를 저장소·채팅·빌드 로그에 넣지 않는다. 필요한 권한은 각 콘솔에서 개인별로 부여한다. 인계 기록에는 프로젝트 전용 보안 저장소의 항목명과 담당 역할만 적는다.
 
 ## 3. 재현 빌드
@@ -85,7 +88,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Extraction failed' }
 승인된 Android SDK 36 환경에서 JDK 17과 저장소의 Wrapper를 사용한다. SDK 경로는 환경의 ANDROID_HOME 또는 추적하지 않는 local.properties로 지정한다. PowerShell에서는 루트에서 아래 명령을 실행한다.
 
 ```powershell
-.\mobile\gradlew.bat -p mobile/android testDebugUnitTest assembleDebug bundleRelease --no-daemon
+.\mobile\gradlew.bat -p mobile/android -PinspectOnly=true testDebugUnitTest assembleDebug bundleRelease --no-daemon
 ```
 
 Bash와 unzip이 있으면 `bash mobile/check.sh android`로 테스트·빌드와 합성 자료 분리를 함께 검사한다. 산출물은 mobile/android/build/outputs/apk/debug 및 mobile/android/build/outputs/bundle/release에 생긴다. Debug에만 assets/today.json이 있어야 한다. 새로 만든 Release 번들은 서명 전 상태다. [로컬 검사 기록](ROADMAP.md)에 있는 수동 조립 APK·AAB는 스토어에 올리지 않는다.
