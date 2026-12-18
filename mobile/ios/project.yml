@@ -6,8 +6,18 @@ targets:
   AnyTime:
     platform: iOS
     type: application
-    sources: [Sources]
+    sources:
+      - Sources
+      - path: ../fixtures/today.json
+        buildPhase: resources
     settings:
+      configs:
+        Debug:
+          PRODUCT_BUNDLE_IDENTIFIER: app.rokafa.anytime.preview
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG
+          INFOPLIST_KEY_CFBundleDisplayName: "애타 연습"
+        Release:
+          EXCLUDED_SOURCE_FILE_NAMES: today.json
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.rokafa.anytime
         INFOPLIST_KEY_CFBundleDisplayName: "애타 · AnyTime"

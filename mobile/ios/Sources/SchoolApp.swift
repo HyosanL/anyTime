@@ -1,4 +1,5 @@
 import UIKit
+import SwiftUI
 import WebKit
 
 @main
@@ -6,7 +7,11 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     var window: UIWindow?
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         let window = UIWindow(frame: UIScreen.main.bounds)
+        #if DEBUG
+        window.rootViewController = UIHostingController(rootView: PreviewScreen())
+        #else
         window.rootViewController = Portal()
+        #endif
         window.makeKeyAndVisible()
         self.window = window
         return true
