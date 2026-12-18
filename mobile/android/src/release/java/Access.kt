@@ -1,0 +1,107 @@
+package app.rokafa.anytime
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.*
+
+enum class Route(val title: String) {
+    JOIN("회원가입"), ISSUE("복구 코드 발급"), RESET("계정 복구")
+}
+
+@Composable
+fun AccessScreen(api: MemberApi, member: Member?, route: Route, finish: (String) -> Unit) {
+    var name by remember { mutableStateOf("") }
+    var secret by remember { mutableStateOf("") }
+    var again by remember { mutableStateOf("") }
+    var code by remember { mutableStateOf("") }
+    var issued by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val issue = route == Route.ISSUE
+    val join = route == Route.JOIN
+    Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState())
+        .padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Text(route.title, style = MaterialTheme.typography.headlineMedium)
+        if (issued.isNotEmpty()) {
+            Text("한 번만 표시됩니다. 안전한 곳에 따로 보관하세요. 다른 사람이나 운영자에게 보내지 마세요.")
+            Text(issued.chunked(4).joinToString("-"), style = MaterialTheme.typography.titleLarge)
+            Button(onClick = { issued = ""; finish("") }) { Text("보관 완료") }
+            return@Column
+        }
+        Text(when (route) {
+            Route.JOIN -> "가입 코드와 현재 위치로 회원 자격을 확인합니다. 가입을 누르면 위치를 한 번 전송합니다."
+            Route.ISSUE -> "현재 비밀번호로 확인합니다. 새 코드는 90일간 한 번만 사용할 수 있고 이전 코드는 즉시 만료됩니다."
+            Route.RESET -> "로그인 후 발급해 둔 일회용 코드로 새 비밀번호를 설정합니다. 이전 세션이 종료됩니다. 코드가 없으면 지원팀에 문의하세요. 비밀번호와 코드는 보내지 마세요."
+        })
+        if (!join) Text("계정 지원 · rokafaapp@gmail.com")
+        OutlinedButton(enabled = !busy, onClick = { finish("") }) { Text("돌아가기") }
+        if (join && !SignupLocationPermission()) return@Column
+        if (!issue) {
+            OutlinedTextField(name, { name = it }, enabled = !busy, singleLine = true,
+                label = { Text("아이디 · 영문, 숫자, 밑줄 3~20자") })
+            OutlinedTextField(code, { code = it }, enabled = !busy, singleLine = true,
+                label = { Text(if (join) "가입 코드" else "복구 코드") },
+                visualTransformation = PasswordVisualTransformation())
+        }
+        OutlinedTextField(secret, { secret = it }, enabled = !busy, singleLine = true,
+            label = { Text(if (issue) "현재 비밀번호" else "새 비밀번호 · 8~128자") },
+            visualTransformation = PasswordVisualTransformation())
+        if (!issue) OutlinedTextField(again, { again = it }, enabled = !busy, singleLine = true,
+            label = { Text("비밀번호 확인") }, visualTransformation = PasswordVisualTransformation())
+        if (error.isNotEmpty()) Text(error)
+        Button(enabled = !busy && secret.isNotEmpty(), onClick = {
+            if (!issue && !validInput(name, secret, again, code, join)) {
+                error = "아이디와 코드 형식, 비밀번호 길이와 일치 여부를 확인해 주세요."
+                return@Button
+            }
+            val password = secret
+            val proof = code
+            secret = ""
+            again = ""
+            code = ""
+            error = ""
+            busy = true
+            scope.launch {
+                try {
+                    when (route) {
+                        Route.JOIN -> {
+                            val point = locate(context)
+                            withContext(Dispatchers.IO) { api.signup(name, password, proof, point.latitude, point.longitude) }
+                            finish("가입이 완료되었습니다. 로그인해 주세요.")
+                        }
+                        Route.RESET -> {
+                            withContext(Dispatchers.IO) { api.reset(name, password, proof) }
+                            finish("새 비밀번호로 로그인하고 복구 코드를 다시 발급해 주세요.")
+                        }
+                        Route.ISSUE -> {
+                            val current = requireNotNull(member)
+                            val fresh = withContext(Dispatchers.IO) { api.reauthenticate(current, password) }
+                            issued = withContext(Dispatchers.IO) { api.issue(current, fresh) }
+                        }
+                    }
+                } catch (e: TimeoutCancellationException) {
+                    error = Issue.LOCATION.messageKo
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    error = (e as? MemberError)?.issue?.messageKo ?: Issue.NETWORK.messageKo
+                } finally { busy = false }
+            }
+        }) {
+            Text(if (busy) "처리 중…" else when (route) {
+                Route.JOIN -> "현재 위치 확인 후 가입"
+                Route.ISSUE -> "기존 코드 폐기 후 발급"
+                Route.RESET -> "비밀번호 재설정"
+            })
+        }
+    }
+}

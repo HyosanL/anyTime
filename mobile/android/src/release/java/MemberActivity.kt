@@ -22,6 +22,7 @@ class MemberActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Reminders.clear(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         val config = packageManager.getApplicationInfo(packageName, android.content.pm.PackageManager.GET_META_DATA).metaData
         val api = runCatching {
@@ -31,20 +32,22 @@ class MemberActivity : ComponentActivity() {
             MaterialTheme {
                 Surface {
                     if (api == null) Text("회원 서비스 연결 준비 중입니다.", Modifier.safeDrawingPadding().padding(20.dp))
-                    else if (active) key(generation) { MemberScreen(api, member) { member = it } }
+                    else if (active) key(generation) { MemberScreen(api, member) { Reminders.clear(this@MemberActivity); member = it } }
                 }
             }
         }
     }
 
-    override fun onResume() { super.onResume(); generation++; active = true }
-    override fun onPause() { active = false; super.onPause() }
+    override fun onStart() { super.onStart(); generation++; active = true }
+    override fun onStop() { active = false; super.onStop() }
     override fun onDestroy() { member = null; super.onDestroy() }
 }
 
 @Composable
 private fun MemberScreen(api: MemberApi, member: Member?, session: (Member?) -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val token = member?.token
+    var route by remember { mutableStateOf<Route?>(null) }
     var editing by remember { mutableStateOf<Editor?>(null) }
     var changing by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf("") }
@@ -65,6 +68,17 @@ private fun MemberScreen(api: MemberApi, member: Member?, session: (Member?) -> 
         issue = null
         friend = target
         attempt++
+    }
+    val access = route
+    if (access != null) {
+        AccessScreen(api, member, access) { message ->
+            route = null
+            notice = message
+            deleted = false
+            password = ""
+            reload("")
+        }
+        return
     }
     val editor = editing
     if (editor != null && token != null) {
@@ -113,6 +127,7 @@ private fun MemberScreen(api: MemberApi, member: Member?, session: (Member?) -> 
             while (isActive) {
                 loading = true
                 plan = withContext(Dispatchers.IO) { api.fetch(token, friend, day) }
+                if (friend.isEmpty()) plan?.let { Reminders.reconcile(context, it) }
                 loading = false
                 delay(60000)
                 plan = null
@@ -121,6 +136,7 @@ private fun MemberScreen(api: MemberApi, member: Member?, session: (Member?) -> 
             throw e
         } catch (e: Exception) {
             issue = (e as? MemberError)?.issue ?: Issue.NETWORK
+            if (friend.isEmpty() || issue == Issue.SESSION || issue == Issue.ELIGIBILITY) Reminders.clear(context)
             if (issue == Issue.SESSION) { input = ""; friend = ""; session(null) }
         } finally { loading = false }
     }
@@ -128,6 +144,7 @@ private fun MemberScreen(api: MemberApi, member: Member?, session: (Member?) -> 
         .padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(if (day == null) "오늘 시간표" else "요일별 시간표", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
         if (token == null) {
+            if (notice.isNotEmpty()) Text(notice)
             if (deleted) Text("회원 탈퇴가 완료되었습니다.")
             OutlinedTextField(name, { name = it }, label = { Text("회원 아이디") }, singleLine = true)
             OutlinedTextField(password, { password = it }, label = { Text("비밀번호") },
@@ -154,8 +171,10 @@ private fun MemberScreen(api: MemberApi, member: Member?, session: (Member?) -> 
                     } finally { loading = false }
                 }
             }) { Text("기존 회원 로그인") }
+            OutlinedButton(enabled = !loading, onClick = { password = ""; route = Route.JOIN }) { Text("회원가입") }
+            TextButton(enabled = !loading, onClick = { password = ""; route = Route.RESET }) { Text("계정 복구") }
         } else {
-            TextButton(onClick = { day = null; input = ""; reload(""); session(null) }) { Text("로그아웃") }
+            TextButton(onClick = { notice = ""; day = null; input = ""; reload(""); session(null) }) { Text("로그아웃") }
             OutlinedTextField(input, { input = it }, label = { Text("팔로우한 친구 아이디") }, singleLine = true)
             Button(onClick = { reload(input.trim()) }, enabled = input.isNotBlank()) { Text("공개 시간표 보기") }
             OutlinedButton(onClick = { input = ""; reload("") }) { Text("내 시간표 보기") }
@@ -177,12 +196,15 @@ private fun MemberScreen(api: MemberApi, member: Member?, session: (Member?) -> 
         plan?.let {
             if (it.isToday) Text("서울 · " + hm(it.minute))
             TodayContent(it)
+            if (friend.isEmpty() && it.isToday && it.editor != null) ReminderControls(it)
             if (friend.isEmpty() && it.editor != null) OutlinedButton(onClick = {
+                Reminders.clear(context)
                 editing = it.editor
                 plan = null
             }) { Text("직접 추가 수업 관리") }
             if (friend.isEmpty() && it.sharing != null) Sharing(it.sharing, ::setSharing)
         }
-        if (member != null) TextButton(onClick = { plan = null; closing = true }) { Text("회원 탈퇴") }
+        if (member != null) TextButton(onClick = { plan = null; route = Route.ISSUE }) { Text("복구 코드 발급") }
+        if (member != null) TextButton(onClick = { Reminders.clear(context); plan = null; closing = true }) { Text("회원 탈퇴") }
     }
 }

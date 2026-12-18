@@ -20,7 +20,7 @@ import kotlin.coroutines.resume
 
 @SuppressLint("MissingPermission")
 @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
-private suspend fun locate(context: Context): Location = withTimeout(20000) {
+internal suspend fun locate(context: Context): Location = withTimeout(20000) {
     val manager = context.getSystemService(LocationManager::class.java) ?: throw MemberError(Issue.LOCATION)
     val provider = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
         .firstOrNull { manager.isProviderEnabled(it) } ?: throw MemberError(Issue.LOCATION)
@@ -36,6 +36,23 @@ private suspend fun locate(context: Context): Location = withTimeout(20000) {
         manager.requestSingleUpdate(provider, listener, Looper.getMainLooper())
         continuation.invokeOnCancellation { manager.removeUpdates(listener) }
     }
+}
+
+@Composable
+fun SignupLocationPermission(): Boolean {
+    val context = LocalContext.current
+    val fine = Manifest.permission.ACCESS_FINE_LOCATION
+    var granted by remember { mutableStateOf(context.checkSelfPermission(fine) == PackageManager.PERMISSION_GRANTED) }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        granted = it[fine] == true
+    }
+    if (!granted) {
+        Text("정확한 위치 권한이 필요합니다. 거부했다면 기기 설정에서 변경할 수 있습니다.")
+        Button(onClick = { permission.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, fine)) }) {
+            Text("가입용 위치 권한 허용")
+        }
+    }
+    return granted
 }
 
 @Composable

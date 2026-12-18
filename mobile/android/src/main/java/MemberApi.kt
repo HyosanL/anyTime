@@ -5,6 +5,9 @@ import java.net.URL
 import javax.net.ssl.HttpsURLConnection
 
 enum class Issue(val messageKo: String) {
+    SIGNUP("가입 코드와 허용 구역, 아이디를 확인해 주세요."),
+    EXISTS("이미 사용 중인 아이디입니다."),
+    RECOVERY("아이디와 복구 코드를 확인해 주세요. 발급이 제한된 계정은 지원팀에 문의하세요."),
     LOGIN("아이디와 비밀번호를 확인해 주세요."),
     SESSION("로그인이 만료되었습니다. 다시 로그인해 주세요."),
     ELIGIBILITY("회원 자격 재확인이 필요합니다."),
@@ -52,10 +55,54 @@ private fun clockValue(text: String): Int {
 
 class Member(val token: String, val uid: String, val name: String)
 
+private fun cleanCode(code: String) = code.replace("-", "").replace(" ", "").uppercase()
+
+fun validInput(name: String, secret: String, again: String, code: String, join: Boolean): Boolean =
+    name.trim().matches(Regex("[A-Za-z0-9_]{3,20}")) && secret.length in 8..128 && secret == again &&
+        cleanCode(code).matches(if (join) Regex("[A-Z0-9]+") else Regex("[A-F0-9]{32}"))
+
 class MemberApi(private val project: String, private val clientKey: String, private val post: Post = ::postJson) {
     init {
         require(project.matches(Regex("[a-z][a-z0-9-]{4,28}[a-z0-9]")))
         require(clientKey.matches(Regex("[A-Za-z0-9_-]+")))
+    }
+
+    private fun accountRequest(action: String, data: JSONObject, token: String? = null): JSONObject {
+        val (status, body) = post("https://asia-northeast3-$project.cloudfunctions.net/$action",
+            token, JSONObject().put("data", data))
+        if (status != 200 || body.has("error")) {
+            val reason = body.optJSONObject("error")?.optString("status")
+            throw MemberError(when {
+                status == 429 -> Issue.BUSY
+                status == 401 -> Issue.SESSION
+                status >= 500 -> Issue.NETWORK
+                action == "signup" && reason == "ALREADY_EXISTS" -> Issue.EXISTS
+                action == "signup" -> Issue.SIGNUP
+                reason == "FAILED_PRECONDITION" -> Issue.ELIGIBILITY
+                else -> Issue.RECOVERY
+            })
+        }
+        return body.getJSONObject("result")
+    }
+
+    fun signup(name: String, password: String, code: String, lat: Double, lng: Double) {
+        require(validInput(name, password, password, code, true))
+        require(lat in -90.0..90.0 && lng in -180.0..180.0)
+        val data = JSONObject().put("username", name.trim()).put("password", password)
+            .put("code", cleanCode(code)).put("lat", lat).put("lng", lng)
+        check(accountRequest("signup", data).getString("status") == "OK")
+    }
+
+    fun issue(member: Member, fresh: Member): String {
+        if (member.uid != fresh.uid || member === fresh) throw MemberError(Issue.SESSION)
+        val result = accountRequest("issueMobileRecovery", JSONObject(), fresh.token)
+        return result.getString("code").also { check(it.matches(Regex("[A-F0-9]{32}"))) }
+    }
+
+    fun reset(name: String, password: String, code: String) {
+        require(validInput(name, password, password, code, false))
+        val data = JSONObject().put("username", name.trim()).put("password", password).put("code", cleanCode(code))
+        check(accountRequest("recoverMobileAccount", data).getString("status") == "OK")
     }
 
     fun login(username: String, password: String): Member {
@@ -83,7 +130,7 @@ class MemberApi(private val project: String, private val clientKey: String, priv
 
     fun closeAccount(member: Member, fresh: Member) {
         if (member.uid != fresh.uid || member === fresh) throw MemberError(Issue.SESSION)
-        val (status, body) = post("https://asia-northeast3-$project.cloudfunctions.net/deleteAccount",
+        val (status, body) = post("https://asia-northeast3-$project.cloudfunctions.net/deleteMobileAccount",
             fresh.token, JSONObject().put("data", JSONObject()))
         if (status == 401) throw MemberError(Issue.SESSION)
         check(status == 200 && !body.has("error") && body.optJSONObject("result")?.optString("status") == "OK")

@@ -76,7 +76,7 @@ class MemberTest {
                 200 to JSONObject("""{"localId":"self","idToken":"fresh"}""")
             } else {
                 assertEquals("fresh", token)
-                assertTrue(url.endsWith("/deleteAccount"))
+                assertTrue(url.endsWith("/deleteMobileAccount"))
                 assertEquals(0, payload.getJSONObject("data").length())
                 closed++
                 200 to JSONObject("""{"result":{"status":"OK"}}""")
@@ -160,6 +160,60 @@ class MemberTest {
         assertEquals(Issue.CONFLICT, assertThrows(MemberError::class.java) {
             client.edit("synthetic", editor, null, Draft("수업", "", "23:00", "24:00"))
         }.issue)
+    }
+
+    @Test fun joinAndResetAreSeparateFromEachOtherAndFromLogin() {
+        val proof = "A".repeat(32)
+        val calls = mutableListOf<String>()
+        val client = api { url, token, body ->
+            assertNull(token)
+            val action = url.substringAfterLast('/')
+            calls.add(action)
+            val data = body.getJSONObject("data")
+            assertEquals(action == "signup", data.has("lat") && data.has("lng"))
+            assertEquals(if (action == "signup") 5 else 3, data.length())
+            assertFalse(data.has("uid"))
+            200 to JSONObject("""{"result":{"status":"OK"}}""")
+        }
+        assertFalse(validInput("sample", "synthetic", "different", proof, true))
+        assertFalse(validInput("sample", "synthetic", "synthetic", "wrong", false))
+        assertThrows(IllegalArgumentException::class.java) { client.signup("sample", "synthetic", proof, Double.NaN, 0.0) }
+        client.signup("sample", "synthetic", proof, 0.0, 0.0)
+        client.reset("sample", "synthetic", proof.chunked(4).joinToString("-"))
+        assertEquals(listOf("signup", "recoverMobileAccount"), calls)
+    }
+
+    @Test fun issuanceRequiresTheSameAccountAndNeverSendsPasswordToTheCallable() {
+        val old = Member("old", "self", "sample")
+        val client = api { url, token, body ->
+            assertEquals("fresh", token)
+            assertTrue(url.endsWith("/issueMobileRecovery"))
+            assertEquals(0, body.getJSONObject("data").length())
+            200 to JSONObject().put("result", JSONObject().put("code", "B".repeat(32)))
+        }
+        assertThrows(MemberError::class.java) { client.issue(old, Member("fresh", "other", "sample")) }
+        assertThrows(MemberError::class.java) { client.issue(old, old) }
+        assertEquals(32, client.issue(old, Member("fresh", "self", "sample")).length)
+    }
+
+    @Test fun oneTimeReminderUsesSeoulAndOnlyOwnerToday() {
+        val now = java.time.Instant.parse("2026-01-05T00:00:00Z").toEpochMilli()
+        val plan = Today(listOf(Block(1, 560, 610, "실습", "")), 540, editor = Editor("primary", 1, emptyList()))
+        assertEquals(now + 600000, reminder(plan, 10, now)?.fire)
+        assertNull(reminder(plan, 10, now + 600000))
+        assertNull(reminder(plan, 10, now + 86400000))
+        assertNull(reminder(plan.copy(editor = null), 10, now))
+        assertNull(reminder(plan.copy(isToday = false), 10, now))
+        assertNull(reminder(plan, 1, now))
+        assertFalse(plan.copy(rows = emptyList()).containsStart(now + 1200000, now))
+    }
+
+    @Test fun canceledReplacedOrLateAlarmCannotNotify() {
+        assertFalse(shouldDeliver(0, 100, 200, 101))
+        assertFalse(shouldDeliver(120, 100, 200, 120))
+        assertFalse(shouldDeliver(100, 100, 200, 99))
+        assertTrue(shouldDeliver(100, 100, 200, 100))
+        assertFalse(shouldDeliver(100, 100, 200, 200))
     }
 
     @Test fun failedAccessHasNoPlan() {
