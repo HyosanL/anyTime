@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readToday, mobileToday } from '../src/mobileToday.js';
+import { readToday, mobileToday, verifySession } from '../src/mobileToday.js';
 
 const monday = Date.UTC(2026, 0, 5, 0, 10);
 function fixture() {
@@ -96,5 +96,22 @@ test('withdrawn sharing, follow, primary, eligibility or account cannot reuse a 
     assert.equal(plan.blocks[1].subject, 'peer');
     revoke(data);
     await assert.rejects(load('Peer'), { code: 'permission-denied' });
+  }
+});
+
+test('mobile session requires an unrevoked token bound to the callable identity', async () => {
+  const req = { rawRequest: { headers: { authorization: 'Bearer synthetic' } } };
+  const valid = { verifyIdToken: async (value, checkRevoked) => {
+    assert.equal(value, 'synthetic');
+    assert.equal(checkRevoked, true);
+    return { uid: 'self' };
+  } };
+  assert.equal((await verifySession(req, 'self', valid)).uid, 'self');
+  const error = { code: 'unauthenticated' };
+  await assert.rejects(verifySession(req, 'other', valid), error);
+  await assert.rejects(verifySession({ rawRequest: { headers: {} } }, 'self', valid), error);
+  for (const code of ['auth/id-token-revoked', 'auth/user-disabled', 'auth/user-not-found']) {
+    const blocked = { verifyIdToken: async () => { throw new Error(code); } };
+    await assert.rejects(verifySession(req, 'self', blocked), error);
   }
 });

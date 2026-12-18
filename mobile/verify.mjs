@@ -35,4 +35,26 @@ for (const file of ['ios/Sources/Preview.swift', 'ios/Sources/Today.swift',
 assert.match(read('ios/Sources/Preview.swift'), /^#if DEBUG[\s\S]*#endif\s*$/)
 assert.match(read('ios/project.yml'), /Release:\s+EXCLUDED_SOURCE_FILE_NAMES: today\.json/)
 assert.match(read('android/build.gradle'), /debug\.assets\.srcDir '\.\.\/fixtures'/)
-console.log('Web block parity and preview isolation checks passed')
+
+for (const root of ['android/src', 'ios/Sources']) {
+  const { readdirSync } = await import('node:fs')
+  const files = readdirSync(new URL(root + '/', import.meta.url), { recursive: true })
+  for (const file of files.filter(path => /\.(kt|swift|xml)$/.test(path))) {
+    const contents = read(root + '/' + file.replaceAll('\\', '/'))
+    assert.doesNotMatch(contents, /rokafa\.app|WebView|androidbrowserhelper|serviceWorker|localStorage/i, file)
+    if (!/Reverify\.(swift|kt)$|AndroidManifest\.xml$/.test(file)) {
+      assert.doesNotMatch(contents, /CLLocationManager|LocationManager|requestWhenInUseAuthorization|ACCESS_FINE_LOCATION/, file)
+    }
+  }
+}
+assert.doesNotMatch(read('android/src/debug/AndroidManifest.xml') + read('android/src/main/AndroidManifest.xml'),
+  /INTERNET|ACCESS_\w+_LOCATION/)
+assert.doesNotMatch(read('android/build.gradle'), /browserhelper/)
+for (const path of ['ios/Sources/Member.swift', 'android/src/main/java/MemberApi.kt']) {
+  const source = read(path)
+  assert.match(source, /identitytoolkit\.googleapis\.com\/v1\/accounts:signInWithPassword/)
+  assert.match(source, /cloudfunctions\.net\/mobileToday/)
+  assert.match(source, /cloudfunctions\.net\/geoVerify/)
+  assert.doesNotMatch(source, /refreshToken|console\.log|println\(|print\(/)
+}
+console.log('Web block parity, native endpoints, preview and location isolation passed')

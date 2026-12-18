@@ -87,6 +87,14 @@ export async function readToday(tx, store, uid, friend, admin, now) {
   return response;
 }
 
+export async function verifySession(request, uid, identity) {
+  const token = request.rawRequest.headers.authorization?.match(/^Bearer (\S+)$/i)?.[1];
+  // Callable verifies the signature. Also check revocation and account disablement.
+  const verified = token && await identity.verifyIdToken(token, true).catch(() => null);
+  if (!verified || verified.uid !== uid) throw new HttpsError('unauthenticated', '다시 로그인해 주세요.');
+  return verified;
+}
+
 export const mobileToday = onCall(callable(), async request => {
   const uid = requireAuth(request);
   const data = request.data ?? {};
@@ -95,11 +103,8 @@ export const mobileToday = onCall(callable(), async request => {
     invalid('조회 대상이 올바르지 않습니다.');
   }
   await requireActive(request);
+  const verified = await verifySession(request, uid, auth);
   await assertUnderLimit(uid, 'mobileToday');
-  const token = request.rawRequest.headers.authorization?.match(/^Bearer (\S+)$/i)?.[1];
-  // Callable verifies the signature. Also check revocation and account disablement.
-  const verified = token && await auth.verifyIdToken(token, true).catch(() => null);
-  if (!verified || verified.uid !== uid) throw new HttpsError('unauthenticated', '다시 로그인해 주세요.');
   return db.runTransaction(tx => readToday(tx, db, uid, data.friend, verified.admin === true, Date.now()),
     { readOnly: true });
 });
