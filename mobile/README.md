@@ -2,6 +2,17 @@
 
 한국 일반 공개, 무료. 식별자 후보는 app.rokafa.anytime이다. Apple 및 Google 계정에서 사용 가능 여부와 공개 명칭을 확인한 뒤 첫 등록한다. 지원 주소는 rokafaapp@gmail.com이다. 정식 승인과 기기 검증은 아직 진행하지 않았다.
 
+## 네이티브 시간표 개발판
+
+Debug는 별도 식별자 app.rokafa.anytime.preview로 시작한다. Kotlin/Compose와 SwiftUI에서 로컬 합성 자료만 읽는다. 계정·세션·위치·웹뷰를 사용하지 않는다. Release는 아래의 기존 웹 진입과 인증을 유지한다. 설치로 회원 자격이나 권한을 부여하지 않는다.
+
+- 두 앱은 fixtures/today.json을 읽는다. src/lib/nextClass.js의 computeBlocks 결과와 같은 day(월 1~일 7), startMin, endMin, subject, room 형식이다. 현 학기 확정 분반의 교시와 직접 추가 수업을 변환하고 연강을 합친 뒤의 입력을 가정한다. 시작은 포함하고 종료는 제외한다. 두 블록 사이에 양수 간격이 있을 때만 공강을 표시한다.
+- 상황 선택에서 월요일 09시 10분 수업 중 → 10시 공강(09시 50분부터 11시까지 70분) → 12시 40분 종료 → 일요일 빈 날을 확인한다. 서울 현재 시각은 같은 가상 주간표에 기기 시계를 적용한다. 오류 → 다시 시도에서 로딩 뒤 복구하고, 친구 공개 → 공유 철회에서는 이전 과목·강의실까지 사라져야 한다.
+- 권한 선택은 개발용 모의 응답이다. 미확인·거부 상태에서는 자료를 읽지 않는다. 실제 연동 시 본인은 서버가 확인한 회원과 소유자만, 친구는 firebase/functions/src/timetable.js의 공개 응답(public이 true이고 현 학기 확정 timetable이 있는 경우)만 허용한다. 클라이언트 선택으로 권한을 결정하지 않는다. 만료·탈퇴·졸업·공유 철회 시 기존 내용 폐기와 재검증은 연동 단계에서 확인한다.
+- 기기에서 큰 글자를 최대로 올리고 좁은 화면에서 긴 과목명과 버튼이 잘리지 않는지 확인한다. TalkBack과 VoiceOver로 제목, 상황 선택, 현재·다음, 각 수업과 공강을 순서대로 읽고 다시 시도까지 조작한다. 모든 상황에서 위치 팝업이 없어야 한다.
+
+저장소 루트에서 node mobile/verify.mjs로 웹 계산 형식과 소스 분리를 확인한다. Android 도구와 Bash, unzip 환경에서 bash mobile/check.sh android를 실행한다. Mac에서 bash mobile/check.sh ios를 실행한다. 각 명령은 네이티브 단위 테스트와 Debug·Release 빌드 후 today.json이 Debug에만 있는지 확인한다. 서명용 운영 키는 사용하지 않는다.
+
 ## Android
 
 Gradle 8.13, JDK 17과 Android SDK 36 환경에서 android 폴더의 gradle bundleRelease로 서명 전 AAB를 만든다. 공식 Android Browser Helper로 기존 HTTPS PWA를 연다. 업로드 키는 앱 전용으로 만들고 별도 보관한다. Play 앱 서명 인증서 지문을 받은 뒤 node assetlinks.mjs "SHA-256 지문"으로 연결 선언을 생성한다. 업로드 키 지문과 혼동하지 않는다. 기존 선언을 확인하고 해당 호스트의 /.well-known/assetlinks.json에 병합한다. 심사 전 연결 파일의 JSON 형식과 상태 코드, 리디렉션, 실제 설치본의 전체 화면 표시를 확인한다. 도메인 확인 실패 시 브라우저 탭이 열릴 수 있다.
