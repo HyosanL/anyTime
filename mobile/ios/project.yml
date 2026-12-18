@@ -18,6 +18,7 @@ targets:
           INFOPLIST_KEY_CFBundleDisplayName: "애타 연습"
         Release:
           EXCLUDED_SOURCE_FILE_NAMES: today.json
+          INFOPLIST_FILE: Member.plist
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.rokafa.anytime
         INFOPLIST_KEY_CFBundleDisplayName: "애타 · AnyTime"
