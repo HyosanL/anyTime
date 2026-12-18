@@ -1,6 +1,6 @@
 # 애타 네이티브 앱 후임자 인계
 
-이 문서의 시작점은 GitHub의 공개 소스다. 전임자의 PC, 개인 계정, 빌드 캐시, 실제 회원 자료 없이 검사할 수 있다. 검토 중인 변경은 [PR #12](https://github.com/rokafaapp/anyTime/pull/12)에 있다. 한국에서 무료로 설치하며 기존 회원 자격은 서버가 확인한다. 스토어 등록 여부와 서명 주체는 콘솔에서 확인하기 전까지 미확정이다.
+이 문서의 시작점은 GitHub의 공개 소스다. 전임자의 PC, 개인 계정, 빌드 캐시, 실제 회원 자료 없이 검사할 수 있다. 검토 중인 변경은 [PR #12](https://github.com/rokafaapp/anyTime/pull/12)에 있다. 한국에서 무료로 설치하며 기존 회원 자격은 서버가 확인한다. 두 스토어 모두 개인 명의로 준비한다. Google Play 개인 계정 등록은 운영자가 확인했고 게시 자격은 미확인이다. Apple 개인 등록·청구 이름 정정 문의는 발송했고 승인 여부는 미확인이다. [앱별 출시 전 확인](ROADMAP.md#출시-전-확인)에서 제출 자격을 점검한다.
 
 ## 1. 새로 받은 소스 확인
 
@@ -76,7 +76,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Extraction failed' }
 - Debug는 합성 자료만 표시한다. Release는 회원 설정이 비면 준비 중 화면만 표시한다. 이 상태의 산출물은 회원 테스트에 배포하지 않는다.
 - 별도 시험 프로젝트의 프로젝트 ID와 공개 클라이언트 키를 각각 ANYTIME_MEMBER_PROJECT와 ANYTIME_MEMBER_CLIENT로 전달한다. Android는 프로세스 환경 변수, iOS는 Release 빌드 설정을 쓴다. iOS에서 비공개 xcconfig를 지정할 경우 빌드 시 -xcconfig로 주입하고 Git에 추가하지 않는다. 공개 클라이언트 설정은 앱에서 추출할 수 있으므로 API 제한 및 서버 검증을 유지한다.
 - 시험 환경의 Auth, Firestore 규칙·인덱스, 현재 학기·교시·분반과 합성 회원, 함수 리전 asia-northeast3를 대조한다. mobileToday, editMobileClass, setMobileSharing, geoVerify, signup, issueMobileRecovery, recoverMobileAccount, deleteMobileAccount가 같은 시험 프로젝트를 가리켜야 한다. 신규 함수는 이 작업에서 배포하지 않았다. 실제 계정, 가입 코드, 위치 기록과 실사진을 쓰지 않는다.
-- 서버 관리자 키, 서명 파일, OAuth 토큰, 복구 코드와 비밀번호를 저장소·채팅·빌드 로그에 넣지 않는다. 필요한 권한은 각 콘솔에서 개인별로 부여한다. 인계 기록에는 조직 금고의 항목명과 담당 역할만 적는다.
+- 서버 관리자 키, 서명 파일, OAuth 토큰, 복구 코드와 비밀번호를 저장소·채팅·빌드 로그에 넣지 않는다. 필요한 권한은 각 콘솔에서 개인별로 부여한다. 인계 기록에는 프로젝트 전용 보안 저장소의 항목명과 담당 역할만 적는다.
 
 ## 3. 재현 빌드
 
@@ -92,7 +92,7 @@ Bash와 unzip이 있으면 `bash mobile/check.sh android`로 테스트·빌드�
 
 ### iPhone
 
-현재 환경에서는 Xcode 빌드를 검증할 수 없다. 조직이 승인한 macOS 환경에서 Xcode 26 이상과 XcodeGen 버전을 기록하고 루트에서 아래 명령을 실행한다.
+현재 환경에서는 Xcode 빌드를 검증할 수 없다. 승인된 macOS 환경에서 Xcode 26 이상과 XcodeGen 버전을 기록하고 루트에서 아래 명령을 실행한다.
 
 ```sh
 xcodebuild -version
@@ -107,9 +107,9 @@ bash mobile/check.sh ios
 아래는 향후 담당자가 별도로 승인받은 경우의 절차다. 빌드 검사 명령은 업로드하지 않는다. 심사 제출·공개 출시·가격 설정·계약 동의·결제는 인계 검증에서 제외한다.
 
 1. 소스 커밋, 앱 식별자, 버전, 서명 인증서 지문, 대상 시험 서버, 제한된 테스터 목록, 중단 담당자와 직전 정상 빌드를 비공개 기록에 남긴다. 변경 내역과 [시험 절차](README.md)를 대조한다. 관리 권한이나 시험 서버가 확인되지 않으면 여기서 중지한다.
-2. Android Studio에서 mobile/android를 열고 Generate Signed Bundle / APK → Android App Bundle에서 올바른 모듈과 Release를 선택한다. 승인된 업로드 키를 조직 금고에서 연결한다. [Play 앱 서명](https://developer.android.com/studio/publish/app-signing) 인증서와 업로드 인증서를 구분한다. 업로드용 AAB를 jarsigner -verify로 검증하고 인증서 지문과 파일 SHA-256을 기록한다.
+2. Android Studio에서 mobile/android를 열고 Generate Signed Bundle / APK → Android App Bundle에서 올바른 모듈과 Release를 선택한다. 승인된 업로드 키를 프로젝트 전용 보안 저장소에서 연결한다. [Play 앱 서명](https://developer.android.com/studio/publish/app-signing) 인증서와 업로드 인증서를 구분한다. 업로드용 AAB를 jarsigner -verify로 검증하고 인증서 지문과 파일 SHA-256을 기록한다.
 3. [Play Console 내부 테스트](https://support.google.com/googleplay/android-developer/answer/9845334)에서 기존 앱과 내부 트랙, 테스터 그룹을 확인한다. 새 버전의 서명된 AAB와 변경 내역을 넣고 경고를 검토한 뒤 승인된 내부 테스트에만 배포한다. 참여 링크는 승인된 테스터에게만 전달한다.
-4. iOS는 생성된 AnyTime 프로젝트에서 팀과 서명, Release 구성, 실제 앱 식별자와 빌드 번호를 확인한다. Xcode에서 일반 iOS 기기를 대상으로 Product → Archive 후 Organizer에서 검증한다. 승인된 빌드만 App Store Connect에 업로드한다. 처리 완료 후 [TestFlight 내부 테스터](https://developer.apple.com/help/app-store-connect/test-a-beta-version/add-internal-testers/) 그룹과 대상 빌드를 선택하고 자동 배포 범위를 확인한다. 외부 테스트나 공개 심사로 넘어가지 않는다.
+4. iOS는 개인 멤버십 보유자가 서명을 담당한다. 생성된 AnyTime 프로젝트에서 팀과 서명, Release 구성, 실제 앱 식별자와 빌드 번호를 확인한다. Xcode에서 일반 iOS 기기를 대상으로 Product → Archive 후 Organizer에서 검증한다. 승인된 빌드만 App Store Connect에 업로드한다. 처리 완료 후 [TestFlight 내부 테스터](https://developer.apple.com/help/app-store-connect/test-a-beta-version/add-internal-testers/) 그룹과 대상 빌드를 선택하고 자동 배포 범위를 확인한다. 외부 테스트나 공개 심사로 넘어가지 않는다.
 5. 두 플랫폼에서 새 설치·기존 버전 업데이트·복귀·로그아웃·공유 철회·오프라인을 합성 회원으로 확인한다. 탈퇴 검사는 폐기 가능한 합성 회원에 한정한다. 가입 위치 거부·재시도, 복구 코드 재발급·동시 사용과 만료, 비밀번호 변경 후 기존 토큰 거부, 탈퇴 취소·성공·응답 유실을 점검한다. 삭제 요청은 자동 재전송하지 않는다. 알림 권한 거부, 예약 교체, 로그아웃·계정 전환, 잠금 화면과 배터리 절약 상태를 확인한다. 기기 결과를 받기 전에는 설치 검증을 완료 표시하지 않는다.
 
 ## 5. 역할과 권한 인계
@@ -118,11 +118,18 @@ bash mobile/check.sh ios
 |---|---|---|
 | GitHub | 조직 소유자와 복구 담당자를 확인하고 필요한 저장소 역할만 초대한다. 보호 브랜치, 리뷰, Actions 환경과 배포 승인자를 대조한다. | 새 clone의 커밋, 테스트 결과와 비공개 설정을 제외한 검토 PR |
 | Google Play | 계정 소유자 또는 관리자가 [사용자와 권한](https://support.google.com/googleplay/android-developer/answer/9844686)에서 해당 앱의 테스트 트랙 출시·테스터 관리 범위만 지정한다. 소유권·결제·프로덕션 권한은 분리한다. | 기존 앱과 내부 트랙 열람, Play 앱·업로드 인증서 지문 대조 |
-| Apple | Account Holder가 팀 유형과 법적 책임자를 확인한다. Admin은 [역할 권한표](https://developer.apple.com/help/app-store-connect/reference/account-management/role-permissions/)에 따라 Developer 또는 App Manager를 앱 범위로 초대하고 서명 리소스 접근은 별도 확인한다. | 올바른 Team ID, Bundle ID, 인증서·프로파일과 TestFlight 그룹 접근 |
+| Apple | 개인 멤버십 보유자가 후임자의 Apple 계정을 [App Store Connect에 초대](https://developer.apple.com/help/app-store-connect/manage-your-team/add-and-edit-users/)한다. anyTime에 한해 Developer로 시작하고 필요할 때만 App Manager를 검토한다. 개인 멤버십 초대에는 개발자 팀 가입과 서명 리소스 권한이 포함되지 않는다. | 후임자의 앱·TestFlight 접근 확인과 소유자의 Team ID·Bundle ID·서명 확인 |
 | Firebase·Google Cloud | Auth·Firestore·Functions·로그·Secret Manager·배포 계정·과금 권한을 분리한다. 시험 프로젝트 읽기와 배포 역할을 구분하고 서비스 계정 및 App Check 의존성을 목록화한다. | 합성 계정의 허용·거부 결과와 프로젝트·리전, 규칙·인덱스·함수 버전 기록 |
 | 운영 지원 | DNS·웹 호스팅·파일 저장소·문의·삭제 접수함·알림 발송과 비상 복구 담당자를 확인한다. | 도메인 이전 전 점검표, 접수 채널과 복원 훈련 기록 |
 
-개인의 로그인, 개인 이메일 계정이나 2단계 인증 수단은 공유하지 않는다. Apple 조직 멤버십은 [Account Holder 이전 절차](https://developer.apple.com/help/account/access/transfer-the-account-holder-role/)와 자격을 확인한다. 개인 계정이면 역할 초대로 소유권이 승계된다고 가정하지 않는다. 콘솔의 공식 이전 가능 여부와 연동 서비스 이전 조건을 먼저 확인한다.
+개발자 개인 계정과 복구 권한은 소유자가 유지한다. 로그인·메일함·복구 연락처·복구 코드·2단계 인증 기기를 후임자에게 넘기지 않는다. 후임자마다 자기 계정으로 앱 권한을 부여하고 종료일을 기록한다. 초대만으로 소유권이 바뀌지 않는다.
+
+### 운영 주체가 바뀌는 경우
+
+1. 현 소유자가 계속 서명과 계정 관리를 맡을 수 있는지 졸업 전에 결정한다. 독립 운영이 필요하면 후임자의 별도 개발자 계정 자격을 먼저 확인한다. 이전 조건이 갖춰질 때까지 현 소유자가 유지하고, 담당자가 없으면 신규 배포를 중지한다.
+2. [Google Play 앱 이전](https://support.google.com/googleplay/android-developer/answer/6230247?hl=ko)은 양쪽 계정 등록·활성 상태와 앱 정책 준수를 확인하고 anyTime만 지정한다. 패키지명·앱 서명 인증서와 업로드 키 관리, 테스트 그룹, Firebase 연동을 각각 대조한다.
+3. [Apple 앱 이전 요건](https://developer.apple.com/help/app-store-connect/transfer-an-app/app-transfer-criteria/)에는 App Store에 출시된 버전이 하나 이상 있어야 한다는 조건이 있다. 출시 전에는 TestFlight만으로 이전을 계획하지 않는다. 출시 후에도 양측 계정과 앱 상태, 기능별 제한을 확인하고 양측 Account Holder가 공식 이전·수락 절차를 진행한다. 수신 측에서 서명 프로파일과 연동 기능을 재검증한다.
+4. 앱 이전과 GitHub·Firebase·지원 채널 권한은 별도로 관리한다. 기존 설치본 업데이트, 동일 회원 로그인과 서버 권한, 알림·삭제 경로를 검증한 뒤 위임 권한을 정리한다. 실패하면 추가 배포를 멈추고 기존 서비스와 지원 창구를 유지하며 스토어 지원 경로에서 복구 가능 범위를 확인한다.
 
 **배포 주의** 이 저장소는 main에서 firebase/** 또는 Firebase 배포 워크플로 파일을 변경하면 [배포 워크플로](../.github/workflows/deploy-firebase.yml)가 작동할 수 있다. 인계 확인을 위해 main에 병합하거나 수동 실행하지 않는다. PR 검토와 운영 배포 승인을 분리한다.
 
@@ -131,5 +138,5 @@ bash mobile/check.sh ios
 1. 졸업 전에 후임자가 본인 계정과 독립적인 복구 수단으로 접근한다. 기존 소유자 한 명만 남은 상태에서 그 계정을 먼저 제거하지 않는다. 비공개 기록에 역할·권한 만료일·대체 담당자·검증 날짜를 남긴다.
 2. 업로드 키 분실 시 Play 앱 서명 사용 여부를 확인한다. 해당되는 경우 권한 있는 담당자가 공식 업로드 키 재설정 절차를 진행한다. 자체 보관 앱 서명 키 분실은 별도 사고로 취급하고 임의로 새 키를 생성해 업데이트하지 않는다. Apple 서명 문제는 팀에서 인증서·프로파일 의존성 및 이전 빌드 영향부터 확인한다.
 3. 시험 배포 장애는 추가 배포를 멈추고 테스터 접근을 제한한다. 이미 설치된 앱은 즉시 회수되지 않는다. 직전 정상 커밋을 더 높은 빌드 번호로 재빌드해 같은 시험 트랙에서 확인한다. 서버는 호환되는 함수·규칙·인덱스 버전을 함께 검토하고, 실제 복원은 별도 승인 후 진행한다.
-4. 후임자 검증이 끝나면 전임자의 GitHub 팀·배포 환경·클라우드 IAM·스토어·호스팅·금고·지원함 권한을 회수한다. 개인 토큰·세션을 철회하고 노출 가능성이 있는 자격 증명은 새 값 적용과 검증 후 이전 값을 폐기한다. 공용 서명 키·서비스 계정을 일괄 삭제하지 않는다.
+4. 후임자 검증이 끝나면 전임자에게 위임했던 GitHub 팀·배포 환경·클라우드 IAM·스토어·호스팅·금고·지원함 권한을 회수한다. 운영을 계속 맡는 개인 소유자의 계정과 복구 권한은 회수 대상에서 제외한다. 개인 토큰·세션을 철회하고 노출 가능성이 있는 자격 증명은 새 값 적용과 검증 후 이전 값을 폐기한다. 공용 서명 키·서비스 계정을 일괄 삭제하지 않는다.
 5. 권한 회수 후 후임자가 다시 검사하고 감사 로그와 비상 접근을 확인한다. 인계 완료 기록에는 커밋, 도구 버전, 테스트 수, 앱 식별자, 승인자 역할, 복구 점검일과 미해결 항목을 남긴다. 개인 정보나 비밀값은 기록하지 않는다.
