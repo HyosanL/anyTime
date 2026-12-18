@@ -45,6 +45,7 @@ class MemberActivity : ComponentActivity() {
 @Composable
 private fun MemberScreen(api: MemberApi, member: Member?, session: (Member?) -> Unit) {
     val token = member?.token
+    var editing by remember { mutableStateOf<Editor?>(null) }
     var changing by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf("") }
     var closing by remember { mutableStateOf(false) }
@@ -64,6 +65,11 @@ private fun MemberScreen(api: MemberApi, member: Member?, session: (Member?) -> 
         issue = null
         friend = target
         attempt++
+    }
+    val editor = editing
+    if (editor != null && token != null) {
+        ClassEditor(api, token, editor) { editing = null; reload("") }
+        return
     }
     if (closing && member != null) {
         CloseAccount(api, member, cancel = { closing = false }, done = {
@@ -171,6 +177,10 @@ private fun MemberScreen(api: MemberApi, member: Member?, session: (Member?) -> 
         plan?.let {
             if (it.isToday) Text("서울 · " + hm(it.minute))
             TodayContent(it)
+            if (friend.isEmpty() && it.editor != null) OutlinedButton(onClick = {
+                editing = it.editor
+                plan = null
+            }) { Text("직접 추가 수업 관리") }
             if (friend.isEmpty() && it.sharing != null) Sharing(it.sharing, ::setSharing)
         }
         if (member != null) TextButton(onClick = { plan = null; closing = true }) { Text("회원 탈퇴") }

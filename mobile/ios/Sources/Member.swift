@@ -6,6 +6,8 @@ enum MemberFailure: String, Error {
     case session = "로그인이 만료되었습니다. 다시 로그인해 주세요."
     case eligibility = "회원 자격 재확인이 필요합니다."
     case denied = "시간표를 볼 권한이 없습니다."
+    case conflict = "다른 수업과 시간이 겹칩니다."
+    case stale = "시간표가 바뀌었습니다. 돌아가서 다시 선택해 주세요."
     case busy = "요청이 많습니다. 잠시 후 다시 시도해 주세요."
     case network = "연결을 확인하고 다시 시도해 주세요."
 }
@@ -56,6 +58,8 @@ struct MemberAPI {
             let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
             let error = json?["error"] as? [String: Any]
             switch error?["status"] as? String {
+            case "ALREADY_EXISTS": throw MemberFailure.conflict
+            case "ABORTED": throw MemberFailure.stale
             case "UNAUTHENTICATED": throw MemberFailure.session
             case "FAILED_PRECONDITION": throw MemberFailure.eligibility
             case "PERMISSION_DENIED", "INVALID_ARGUMENT": throw MemberFailure.denied
@@ -101,6 +105,16 @@ struct MemberAPI {
         else { throw MemberFailure.eligibility }
     }
 
+    func edit(_ token: String, change: [String: Any]) async throws {
+        struct Reply: Decodable {
+            struct Status: Decodable { let ok: Bool }
+            let result: Status
+        }
+        let data = try await post("https://asia-northeast3-\(project).cloudfunctions.net/editMobileClass",
+                                  ["data": change], token: token)
+        guard try JSONDecoder().decode(Reply.self, from: data).result.ok else { throw MemberFailure.network }
+    }
+
     func setSharing(_ token: String, enabled: Bool) async throws {
         struct Reply: Decodable {
             struct Result: Decodable { let sharing: Bool }
@@ -118,6 +132,7 @@ struct MemberAPI {
             let day, minute: Int
             let today: Int?
             let sharing: Bool?
+            let editor: EditableDay?
             let blocks: [Block]
         }
         struct Payload: Decodable { let result: Schedule }
@@ -133,7 +148,7 @@ struct MemberAPI {
               result.scope == (friend.isEmpty ? "owner" : "sharedPrimary"),
               result.blocks.allSatisfy({ $0.day == result.day }),
               let today = try Today(access: friend.isEmpty ? .owner : .sharedPrimary, isToday: result.day == current,
-                                    sharing: result.sharing, day: result.day, minute: result.minute, read: { result.blocks })
+                                    sharing: result.sharing, editor: result.editor, day: result.day, minute: result.minute, read: { result.blocks })
         else { throw MemberFailure.denied }
         return today
     }
@@ -147,6 +162,7 @@ struct MemberScreen: View {
     @State private var input = ""
     @State private var friend = ""
     @State private var member: Member?
+    @State private var editing: EditableDay?
     @State private var changing = false
     @State private var notice = ""
     @State private var closing = false
@@ -159,6 +175,7 @@ struct MemberScreen: View {
     @State private var task: Task<Void, Never>?
 
     private func stop() {
+        editing = nil
         changing = false
         task?.cancel()
         task = nil
@@ -228,7 +245,9 @@ struct MemberScreen: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                if changing {
+                if let editing, let token {
+                    ClassEditor(api: api, token: token, editor: editing) { load("") }
+                } else if changing {
                     ProgressView("공개 설정 변경 중…")
                 } else if closing, let member {
                     CloseAccount(api: api, member: member, cancel: {
@@ -270,6 +289,9 @@ struct MemberScreen: View {
                     } else if let plan, phase == .active {
                         if plan.isToday { Text("서울 · " + hm(plan.minute)) }
                         TodayContent(plan: plan)
+                        if friend.isEmpty, let editor = plan.editor {
+                            Button("직접 추가 수업 관리") { stop(); editing = editor }
+                        }
                         if friend.isEmpty, let enabled = plan.sharing {
                             Sharing(enabled: enabled, submit: setSharing)
                         }

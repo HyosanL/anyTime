@@ -27,3 +27,17 @@ let other = try Today(access: .sharedPrimary, isToday: false, sharing: true, day
 precondition(other?.current == nil && other?.next == nil && other?.sharing == nil)
 let mine = try Today(access: .owner, sharing: false, day: 1, minute: 550) { rows }
 precondition(mine?.sharing == false)
+
+let custom = CustomClass(id: "row", version: "v1", title: "실습", room: "", startMin: 540, endMin: 590)
+let editor = EditableDay(table: "primary", day: 1, items: [custom])
+let change = try editor.change(custom, draft: ClassDraft(title: "독서", room: "", start: "9:00", end: "24:00"))
+precondition(change["startMin"] as? Int == 540 && change["endMin"] as? Int == 1440)
+precondition(change["version"] as? String == "v1" && change["operation"] as? String == "update")
+let deletion = try editor.change(custom, draft: nil)
+precondition(deletion["operation"] as? String == "delete" && deletion["title"] == nil)
+let peer = try Today(access: .sharedPrimary, editor: editor, day: 1, minute: 550) { rows }
+precondition(peer?.editor == nil)
+for text in ["24:01", "-1:00", "09:60", "12:00"] {
+    let invalid = ClassDraft(title: "실습", room: "", start: text, end: "12:00")
+    precondition((try? editor.change(nil, draft: invalid)) == nil)
+}

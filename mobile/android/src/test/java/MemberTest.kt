@@ -121,9 +121,45 @@ class MemberTest {
         }
         val result = client.fetch("synthetic", "Peer", 2)
         assertNull(result.sharing)
+        assertNull(result.editor)
         assertNull(result.current)
         assertNull(result.next)
         assertEquals(1, result.rows.size)
+    }
+
+    @Test fun customEditorUsesCurrentTableAndRevision() {
+        val row = Custom("row", "v1", "실습", "", 540, 590)
+        val editor = Editor("primary", 2, listOf(row))
+        val requests = mutableListOf<JSONObject>()
+        val client = api { url, token, body ->
+            assertTrue(url.endsWith("/editMobileClass"))
+            assertEquals("synthetic", token)
+            requests.add(body.getJSONObject("data"))
+            200 to JSONObject("""{"result":{"ok":true}}""")
+        }
+        val draft = Draft("독서", "", "9:00", "10:00")
+        client.edit("synthetic", editor, null, draft)
+        client.edit("synthetic", editor, row, draft)
+        client.edit("synthetic", editor, row, null)
+        assertEquals(listOf("add", "update", "delete"), requests.map { it.getString("operation") })
+        assertTrue(requests.all { it.getInt("day") == 2 && it.getString("table") == "primary" && !it.has("uid") })
+        assertFalse(requests[0].has("id"))
+        assertEquals(540, requests[0].getInt("startMin"))
+        assertEquals("v1", requests[1].getString("version"))
+        assertFalse(requests[2].has("title"))
+    }
+
+    @Test fun invalidTimesAreLocalAndOverlapsAreServerChecked() {
+        val editor = Editor("primary", 1, emptyList())
+        val client = api { _, _, _ -> 409 to JSONObject("""{"error":{"status":"ALREADY_EXISTS"}}""") }
+        for (start in listOf("-1:00", "09:60", "24:00", "24:01", "12:00")) {
+            assertThrows(IllegalArgumentException::class.java) {
+                client.edit("synthetic", editor, null, Draft("수업", "", start, "12:00"))
+            }
+        }
+        assertEquals(Issue.CONFLICT, assertThrows(MemberError::class.java) {
+            client.edit("synthetic", editor, null, Draft("수업", "", "23:00", "24:00"))
+        }.issue)
     }
 
     @Test fun failedAccessHasNoPlan() {

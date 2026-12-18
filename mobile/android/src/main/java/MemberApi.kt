@@ -10,6 +10,8 @@ enum class Issue(val messageKo: String) {
     ELIGIBILITY("회원 자격 재확인이 필요합니다."),
     LOCATION("위치 권한과 허용 구역을 확인해 주세요."),
     DENIED("시간표를 볼 권한이 없습니다."),
+    CONFLICT("다른 수업과 시간이 겹칩니다."),
+    STALE("시간표가 바뀌었습니다. 돌아가서 다시 선택해 주세요."),
     BUSY("요청이 많습니다. 잠시 후 다시 시도해 주세요."),
     NETWORK("연결을 확인하고 다시 시도해 주세요.")
 }
@@ -36,6 +38,16 @@ private fun postJson(endpoint: String, token: String?, body: JSONObject): Pair<I
     } finally {
         connection.disconnect()
     }
+}
+
+data class Custom(val id: String, val version: String, val title: String, val room: String,
+                  val startMin: Int, val endMin: Int)
+data class Editor(val table: String, val day: Int, val items: List<Custom>)
+data class Draft(val title: String, val room: String, val start: String, val end: String)
+
+private fun clockValue(text: String): Int {
+    require(Regex("([01]?[0-9]|2[0-3]):[0-5][0-9]|24:00").matches(text))
+    return text.substringBefore(':').toInt() * 60 + text.substringAfter(':').toInt()
 }
 
 class Member(val token: String, val uid: String, val name: String)
@@ -97,6 +109,33 @@ class MemberApi(private val project: String, private val clientKey: String, priv
         check(status == 200 && !body.has("error") && body.optJSONObject("result")?.opt("sharing") == enabled)
     }
 
+    fun edit(token: String, editor: Editor, target: Custom?, draft: Draft?) {
+        require(target != null || draft != null)
+        require(target == null || target in editor.items)
+        val action = if (draft == null) "delete" else if (target == null) "add" else "update"
+        val data = JSONObject().put("operation", action).put("table", editor.table).put("day", editor.day)
+        if (target != null) data.put("id", target.id).put("version", target.version)
+        if (draft != null) {
+            val start = clockValue(draft.start)
+            val end = clockValue(draft.end)
+            require(start < end && draft.title.isNotBlank() && draft.title.length <= 60 && draft.room.length <= 60)
+            data.put("title", draft.title.trim()).put("room", draft.room.trim())
+                .put("startMin", start).put("endMin", end)
+        }
+        val (status, body) = post("https://asia-northeast3-$project.cloudfunctions.net/editMobileClass",
+            token, JSONObject().put("data", data))
+        if (status != 200 || body.optJSONObject("result")?.opt("ok") != true) {
+            throw MemberError(when (body.optJSONObject("error")?.optString("status")) {
+                "ALREADY_EXISTS" -> Issue.CONFLICT
+                "ABORTED" -> Issue.STALE
+                "FAILED_PRECONDITION" -> Issue.ELIGIBILITY
+                "UNAUTHENTICATED" -> Issue.SESSION
+                "RESOURCE_EXHAUSTED" -> Issue.BUSY
+                else -> Issue.NETWORK
+            })
+        }
+    }
+
     fun fetch(token: String, friend: String, selected: Int? = null): Today {
         val data = JSONObject()
         if (selected != null) {
@@ -124,6 +163,15 @@ class MemberApi(private val project: String, private val clientKey: String, priv
         val day = result.getInt("day")
         val currentDay = if (selected == null) day else result.getInt("today")
         require(currentDay in 1..7 && (selected == null || selected == day))
+        val editor = if (access != Access.OWNER) null else result.optJSONObject("editor")?.let { raw ->
+            require(raw.getInt("day") == day)
+            val items = raw.getJSONArray("items")
+            Editor(raw.getString("table"), day, List(items.length()) { index ->
+                val c = items.getJSONObject(index)
+                Custom(c.getString("id"), c.getString("version"), c.getString("title"), c.getString("room"),
+                    c.getInt("startMin"), c.getInt("endMin"))
+            }.sortedBy { it.startMin })
+        }
         return requireNotNull(today(access, day, result.getInt("minute")) {
             val rows = result.getJSONArray("blocks")
             List(rows.length()) { i ->
@@ -131,7 +179,7 @@ class MemberApi(private val project: String, private val clientKey: String, priv
                 require(r.getInt("day") == day)
                 Block(day, r.getInt("startMin"), r.getInt("endMin"), r.getString("subject"), r.getString("room"))
             }
-        }).copy(isToday = day == currentDay,
+        }).copy(isToday = day == currentDay, editor = editor,
             sharing = if (access == Access.OWNER) result.opt("sharing") as? Boolean else null)
     }
 }

@@ -8,11 +8,59 @@ struct Block: Decodable, Equatable {
 enum Access { case owner, sharedPrimary, denied }
 enum ScheduleError: Error { case invalid }
 
+struct CustomClass: Decodable, Identifiable, Equatable {
+    let id, version, title, room: String
+    let startMin, endMin: Int
+}
+
+struct ClassDraft {
+    let title, room, start, end: String
+
+    func minutes(_ value: String) throws -> Int {
+        guard value.range(of: "^(([01]?[0-9]|2[0-3]):[0-5][0-9]|24:00)$", options: .regularExpression) != nil else {
+            throw ScheduleError.invalid
+        }
+        let parts = value.split(separator: ":")
+        guard let hour = Int(parts[0]), let minute = Int(parts[1]) else { throw ScheduleError.invalid }
+        return hour * 60 + minute
+    }
+}
+
+struct EditableDay: Decodable {
+    let table: String
+    let day: Int
+    let items: [CustomClass]
+
+    func change(_ target: CustomClass?, draft: ClassDraft?) throws -> [String: Any] {
+        guard draft != nil || target != nil else { throw ScheduleError.invalid }
+        var result: [String: Any] = ["table": table, "day": day]
+        if let target {
+            guard items.contains(target) else { throw ScheduleError.invalid }
+            result["id"] = target.id
+            result["version"] = target.version
+        }
+        if let draft {
+            let start = try draft.minutes(draft.start)
+            let end = try draft.minutes(draft.end)
+            let title = draft.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard start < end, !title.isEmpty, draft.title.utf16.count <= 60, draft.room.utf16.count <= 60
+            else { throw ScheduleError.invalid }
+            result["operation"] = target == nil ? "add" : "update"
+            result["title"] = title
+            result["room"] = draft.room.trimmingCharacters(in: .whitespacesAndNewlines)
+            result["startMin"] = start
+            result["endMin"] = end
+        } else { result["operation"] = "delete" }
+        return result
+    }
+}
+
 struct Today {
     let rows: [Block]
     let minute: Int
     let isToday: Bool
     let sharing: Bool?
+    let editor: EditableDay?
     var current: Block? { isToday ? rows.first { $0.startMin <= minute && minute < $0.endMin } : nil }
     var next: Block? { isToday ? rows.first { $0.startMin > minute } : nil }
     var gaps: [Range<Int>] {
@@ -21,13 +69,15 @@ struct Today {
         }
     }
 
-    init?(access: Access?, isToday: Bool = true, sharing: Bool? = nil, day: Int, minute: Int, read: () throws -> [Block]) throws {
+    init?(access: Access?, isToday: Bool = true, sharing: Bool? = nil, editor: EditableDay? = nil,
+          day: Int, minute: Int, read: () throws -> [Block]) throws {
         guard access == .owner || access == .sharedPrimary else { return nil }
         let sorted = try read().filter { $0.day == day }.sorted { $0.startMin < $1.startMin }
         guard (1...7).contains(day), (0..<1440).contains(minute),
               sorted.allSatisfy({ 0 <= $0.startMin && $0.startMin < $0.endMin && $0.endMin <= 1440 }),
               zip(sorted, sorted.dropFirst()).allSatisfy({ $0.0.endMin <= $0.1.startMin })
         else { throw ScheduleError.invalid }
+        self.editor = access == .owner && editor?.day == day ? editor : nil
         self.sharing = access == .owner ? sharing : nil
         self.isToday = isToday
         self.rows = sorted
