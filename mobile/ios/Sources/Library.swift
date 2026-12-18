@@ -73,7 +73,7 @@ struct LibraryScreen: View {
                 try await api.libraryWrite(token, route: route, input: data)
                 try Task.checkCancellation()
                 if tables { switched() }
-                if route == "deletePost" { post = nil }
+                if route == "deletePost" || data["action"] as? String == "hide" { post = nil }
                 write = nil
                 reload(note)
             } catch {
@@ -89,7 +89,9 @@ struct LibraryScreen: View {
             Divider()
             Text(item.title).font(.headline)
             Text(item.detail ?? "")
-            if let count = item.attachments, count > 0 { Text("첨부 이미지 \(count)개 · 미리보기 미지원") }
+            if first, let count = item.attachments, count > 0 {
+                Attachment(api: api, token: token, post: item.id, count: count)
+            }
             if first { Button("게시글 신고") { report = true; target = nil; password = "" } }
             Button(first ? "게시글 삭제" : "댓글 삭제") { password = ""; target = item; report = false }
         } else if item.selected == true {
@@ -163,6 +165,14 @@ struct LibraryScreen: View {
             if let page {
                 if page.items.isEmpty { Text(tables ? "첫 시간표를 만들면 확정 시간표가 됩니다." : "아직 등록된 항목이 없습니다.") }
                 if tables { Text("확정 시간표가 내 수업과 공유 화면에 표시됩니다. 공개 설정은 유지됩니다.") }
+                if action == "boards" {
+                    Button("숨긴 게시글 모두 다시 표시") { save("mobileLibrary", ["action": "unhide"], "숨긴 글을 다시 표시합니다.") }
+                }
+                if let post {
+                    Button("내 목록에서 이 글 숨기기") {
+                        save("mobileLibrary", ["action": "hide", "id": post], "게시글을 숨겼습니다.")
+                    }
+                }
                 ForEach(page.items.indices, id: \.self) { i in row(page.items[i], first: i == 0) }
                 commands(page)
             }

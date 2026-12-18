@@ -48,6 +48,9 @@ precondition(page.items.first?.detail == "실습" && page.items.first?.attachmen
 precondition(validPublication("실습", "synthetic"))
 precondition(!validPublication("  ", "synthetic"))
 precondition(!validPublication("실습", "short"))
+let sectionJSON = #"{"table":"mine","items":[{"id":"sky_2026_1_2","title":"실습","course":{"courseCode":"sky","year":2026,"term":1,"sectionNo":2}}]}"#
+let sections = try JSONDecoder().decode(LibraryPage.self, from: Data(sectionJSON.utf8))
+precondition(sections.table == "mine" && sections.items.first?.course?.sectionNo == 2)
 let proof = String(repeating: "A", count: 32)
 precondition(validInput("sample", "synthetic", "synthetic", proof, join: false))
 precondition(!validInput("sample", "synthetic", "different", proof, join: true))

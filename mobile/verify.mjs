@@ -53,7 +53,7 @@ const manifest = read('android/src/release/AndroidManifest.xml')
 assert.match(manifest, /android\.permission\.POST_NOTIFICATIONS/)
 assert.match(manifest, /<receiver\s+android:name="\.ReminderReceiver"\s+android:exported="false"/)
 assert.doesNotMatch(manifest, /SCHEDULE_EXACT_ALARM|USE_EXACT_ALARM|ACCESS_BACKGROUND_LOCATION/)
-for (const path of ['ios/Sources/Access.swift', 'ios/Sources/Reminder.swift', 'ios/Sources/Library.swift']) {
+for (const path of ['ios/Sources/Access.swift', 'ios/Sources/Reminder.swift', 'ios/Sources/Library.swift', 'ios/Sources/Courses.swift', 'ios/Sources/Attachment.swift']) {
   assert.match(read(path), /^#if !DEBUG[\s\S]*#endif\s*$/)
 }
 assert.doesNotMatch(read('android/build.gradle'), /browserhelper/)
@@ -62,7 +62,7 @@ assert.match(read('ios/project.yml'), /release\.mjs" ios/)
 const exports = read('../firebase/functions/index.js')
 for (const fn of ['mobileLibrary', 'mobileToday', 'signup', 'recoverMobileAccount', 'issueMobileRecovery',
   'deleteMobileAccount', 'setMobileSharing', 'geoVerify', 'editMobileClass', 'createPost', 'createComment',
-  'boardReact', 'deletePost', 'deleteComment']) assert.ok(exports.includes(fn), 'Missing function ' + fn)
+  'boardReact', 'deletePost', 'deleteComment', 'createReview', 'deleteReview', 'reportReview']) assert.ok(exports.includes(fn), 'Missing function ' + fn)
 for (const path of ['ios/Sources/Member.swift', 'android/src/main/java/MemberApi.kt']) {
   const source = read(path)
   assert.match(source, /identitytoolkit\.googleapis\.com\/v1\/accounts:signInWithPassword/)
@@ -71,7 +71,7 @@ for (const path of ['ios/Sources/Member.swift', 'android/src/main/java/MemberApi
   for (const name of ['editMobileClass', 'setMobileSharing', 'deleteMobileAccount']) {
     assert.ok(source.includes('cloudfunctions.net/' + name), path + ' missing ' + name)
   }
-  for (const name of ['mobileLibrary', 'createPost', 'createComment', 'boardReact', 'deletePost', 'deleteComment', 'signup', 'issueMobileRecovery', 'recoverMobileAccount']) {
+  for (const name of ['mobileLibrary', 'createPost', 'createComment', 'boardReact', 'deletePost', 'deleteComment', 'createReview', 'deleteReview', 'reportReview', 'signup', 'issueMobileRecovery', 'recoverMobileAccount']) {
     assert.ok(source.includes('"' + name + '"'), path + ' missing ' + name)
   }
   assert.doesNotMatch(source, /refreshToken|console\.log|println\(|print\(/)

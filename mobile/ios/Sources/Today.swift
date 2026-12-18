@@ -1,14 +1,21 @@
 import Foundation
 
+struct CourseKey: Decodable {
+    let courseCode: String
+    let year, term, sectionNo: Int
+}
+
 struct LibraryItem: Decodable {
     let id, title: String
     let detail: String?
     let selected: Bool?
     let attachments: Int?
+    let course: CourseKey?
 }
 
 struct LibraryPage: Decodable {
     let semester: String?
+    let table: String?
     let items: [LibraryItem]
 }
 

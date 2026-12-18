@@ -88,9 +88,18 @@ struct MemberAPI {
         return result
     }
 
+    func image(_ token: String, id: String, index: Int) async throws -> Data {
+        guard (0..<10).contains(index) else { throw MemberFailure.restricted }
+        let result = try await access("mobileLibrary", ["action": "image", "id": id, "index": index], token: token)
+        guard let encoded = result["image"] as? String, encoded.utf8.count <= 2796204,
+              let bytes = Data(base64Encoded: encoded), (1...2097152).contains(bytes.count)
+        else { throw MemberFailure.network }
+        return bytes
+    }
+
     func library(_ token: String, action: String, id: String?) async throws -> LibraryPage {
         var input = ["action": action]
-        if let id { input["id"] = id }
+        if let id { input[action == "search" ? "name" : "id"] = id }
         let data = try await post("https://asia-northeast3-\(project).cloudfunctions.net/mobileLibrary", ["data": input], token: token)
         struct Response: Decodable { let result: LibraryPage }
         let page = try JSONDecoder().decode(Response.self, from: data).result
@@ -103,9 +112,9 @@ struct MemberAPI {
         let success: Bool
         switch route {
         case "mobileLibrary": success = result["ok"] as? Bool == true
-        case "createPost", "createComment": success = (result["id"] as? String)?.isEmpty == false
-        case "deletePost", "deleteComment": success = result["deleted"] as? Bool == true
-        case "boardReact": success = ["OK", "DELETED", "ALREADY"].contains(result["status"] as? String ?? "")
+        case "createPost", "createComment", "createReview": success = (result["id"] as? String)?.isEmpty == false
+        case "deletePost", "deleteComment", "deleteReview": success = result["deleted"] as? Bool == true
+        case "boardReact", "reportReview": success = ["OK", "DELETED", "ALREADY"].contains(result["status"] as? String ?? "")
         default: success = false
         }
         guard success else { throw MemberFailure.network }
@@ -232,6 +241,7 @@ struct MemberScreen: View {
     @State private var friend = ""
     @State private var member: Member?
     @State private var route: Route?
+    @State private var courses = false
     @State private var tables: Bool?
     @State private var editing: EditableDay?
     @State private var changing = false
@@ -247,6 +257,7 @@ struct MemberScreen: View {
 
     private func stop() {
         tables = nil
+        courses = false
         editing = nil
         changing = false
         task?.cancel()
@@ -321,7 +332,9 @@ struct MemberScreen: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                if let tables, let token {
+                if courses, let token {
+                    CourseScreen(api: api, token: token, changed: { alerts.clear() }) { load("") }
+                } else if let tables, let token {
                     LibraryScreen(api: api, token: token, tables: tables, switched: { alerts.clear() }) { load("") }
                 } else if let route {
                     AccessScreen(api: api, member: member, route: route) { message in
@@ -359,6 +372,7 @@ struct MemberScreen: View {
                         Button("공개 시간표 보기") { load(input.trimmingCharacters(in: .whitespacesAndNewlines)) }
                             .disabled(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         Button("시간표 만들기 · 전환") { stop(); tables = true }
+                        Button("정규 분반 · 강의평") { stop(); courses = true }
                         Button("익명 게시판") { stop(); tables = false }
                         Button("내 시간표 보기") { input = ""; load("") }
                         if !notice.isEmpty { Text(notice) }
@@ -399,7 +413,7 @@ struct MemberScreen: View {
         }
         .onChange(of: phase) { state in
             if state == .background { route = nil; closing = false; stop() }
-            else if state == .active && tables == nil && route == nil && !closing && editing == nil && token != nil && !changing && task == nil {
+            else if state == .active && !courses && tables == nil && route == nil && !closing && editing == nil && token != nil && !changing && task == nil {
                 load(friend)
             }
         }
