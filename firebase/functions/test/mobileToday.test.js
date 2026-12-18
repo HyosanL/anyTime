@@ -1,3 +1,4 @@
+import { library, mobileLibrary, validateLibrary } from '../src/mobileLibrary.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readToday, mobileToday, verifySession, writeSharing, setMobileSharing, editMobileClass } from '../src/mobileToday.js';
@@ -32,6 +33,11 @@ function fixture() {
         assert.equal(op, '==');
         return collection(path, [...filters, entry => entry[key] === value]);
       },
+      orderBy(field, direction) {
+        assert.equal(direction, 'desc');
+        assert.ok(['lastActivityAt', 'createdAt'].includes(field));
+        return this;
+      },
       limit(n) { return { path, filters, n }; },
     };
   }
@@ -51,7 +57,10 @@ function fixture() {
   tx.update = (ref, row) => { Object.assign(data[ref.path], row); };
   tx.create = (ref, row) => { data[ref.path] = row; };
   tx.delete = ref => { delete data[ref.path]; };
-  return { data, edit: input => readToday(tx, { doc, collection }, 'self', null, false, monday, input.day, input),
+  return { data, browse: input => {
+    validateLibrary(input);
+    return library(tx, { doc, collection }, 'self', false, input, monday);
+  }, edit: input => readToday(tx, { doc, collection }, 'self', null, false, monday, input.day, input),
     load: (friend, admin = false, now = monday, selectedDay) =>
     readToday(tx, { doc, collection }, 'self', friend, admin, now, selectedDay) };
 }
@@ -203,4 +212,58 @@ test('class mutations reject extra targets, forged ids and invalid intervals bef
     await assert.rejects(editMobileClass.run({ auth: { uid: 'self' }, data: { ...draft, ...patch } }),
       { code: 'invalid-argument' });
   }
+});
+
+test('library rejects impersonation, invalid paths and extra fields', async () => {
+  await assert.rejects(mobileLibrary.run({}), { code: 'unauthenticated' });
+  for (const data of [null, {}, { action: 'tables', uid: 'peer' }, { action: 'thread', id: '../a' },
+    { action: 'create', semester: '2026_1', name: ' ' }, { action: 'select', id: 'a', semester: 1 }]) {
+    await assert.rejects(mobileLibrary.run({ auth: { uid: 'self' }, data }), { code: 'invalid-argument' });
+  }
+});
+
+test('new member can create one primary then switch only among own current tables', async () => {
+  const { data, browse } = fixture();
+  const base = 'users/self/timetables/';
+  data[base + 'current'].year--;
+  const { semester, items } = await browse({ action: 'tables' });
+  assert.deepEqual(items, []);
+  const create = { action: 'create', semester, name: '월요일' };
+  await browse(create);
+  assert.equal(data[base + 'new'].isPrimary, true);
+  await assert.rejects(browse(create), { code: 'already-exists' });
+  const select = { action: 'select', semester, id: 'current' };
+  await assert.rejects(browse(select), { code: 'aborted' });
+  data[base + 'current'].year++;
+  await browse(select);
+  assert.equal(data[base + 'new'].isPrimary, false);
+  assert.equal(data[base + 'current'].isPrimary, true);
+  assert.equal(data['users/peer/timetables/current'].isPrimary, true);
+  for (const id of ['a', 'b', 'c']) data[base + id] = { year: 2026, term: 1 };
+  await assert.rejects(browse({ ...create, name: '초과' }), { code: 'already-exists' });
+  data['semesters/now'].term++;
+  await assert.rejects(browse(select), { code: 'aborted' });
+});
+
+test('community gate applies to every level and restricts output to public text', async () => {
+  const { data, browse } = fixture();
+  const boards = { action: 'boards' };
+  const posts = { action: 'posts', id: 'b' };
+  const thread = { action: 'thread', id: 'p' };
+  data['boards/b'] = { name: '실습' };
+  data['boardPosts/p'] = { boardId: 'b', title: '공지', content: '합성 본문', images: [{ objectKey: 'omit' }] };
+  data['boardPosts/p/comments/c'] = { content: '의견', internal: 'omit' };
+  for (const query of [boards, posts, thread]) await assert.rejects(browse(query), { code: 'permission-denied' });
+  data['users/self'].communityEnabled = true;
+  assert.equal((await browse(boards)).items[0].title, '실습');
+  assert.equal((await browse(posts)).items[0].title, '공지');
+  assert.deepEqual((await browse(thread)).items, [
+    { id: 'p', title: '공지', detail: '합성 본문', attachments: 1 },
+    { id: 'c', title: '댓글', detail: '의견' },
+  ]);
+  data['config/app'].boardOpen = false;
+  for (const query of [boards, posts, thread]) await assert.rejects(browse(query), { code: 'permission-denied' });
+  data['users/self'].geoVerifiedAt = expired;
+  await assert.rejects(browse(boards), { code: 'failed-precondition' });
+  await assert.rejects(browse({ action: 'tables' }), { code: 'failed-precondition' });
 });
