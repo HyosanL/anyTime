@@ -1,0 +1,100 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readToday, mobileToday } from '../src/mobileToday.js';
+
+const monday = Date.UTC(2026, 0, 5, 0, 10);
+function fixture() {
+  const data = {
+    'config/app': { geoValidDays: 30 },
+    'users/self': { username: 'self' },
+    'users/peer': { username: 'Peer', ttPublic: true },
+    'users/self/follows/peer': {},
+    'semesters/now': { isCurrent: true, year: 2026, term: 1 },
+    'periods/1': { startTime: '09:00:00', endTime: '09:50' },
+    'periods/2': { startTime: '10:00', endTime: '10:50' },
+    'courses/sky': { name: '별빛 관찰' },
+    'sections/a': { courseCode: 'sky', year: 2026, term: 1, sectionTimes: [
+      { dayOfWeek: '1', startPeriod: '1', endPeriod: '1' },
+      { dayOfWeek: 1, startPeriod: 2, endPeriod: 2, room: '달빛실' },
+    ] },
+  };
+  for (const id of ['self', 'peer']) {
+    const table = 'users/' + id + '/timetables/current';
+    data[table] = { isPrimary: true, year: 2026, term: 1 };
+    data[table + '/entries/a'] = {};
+    data[table + '/customClasses/b'] = { title: id, day: 1, startMin: 660, endMin: 720, private: 'omit' };
+  }
+  function collection(path, filters = []) {
+    return {
+      path, filters,
+      doc: id => doc(path + '/' + id),
+      where: (key, op, value) => {
+        assert.equal(op, '==');
+        return collection(path, [...filters, entry => entry[key] === value]);
+      },
+      limit(n) { return { path, filters, n }; },
+    };
+  }
+  function doc(path) {
+    return { path, collection: key => collection(path + '/' + key) };
+  }
+  function snapshot(path) {
+    return { id: path.split('/').pop(), ref: doc(path), exists: !!data[path],
+      get: k => data[path]?.[k], data: () => data[path] };
+  }
+  const tx = { get: async ({ path, filters, n }) => {
+    if (!filters) return snapshot(path);
+    const docs = Object.keys(data).filter(p => p.slice(0, p.lastIndexOf('/')) === path &&
+      filters.every(f => f(data[p]))).slice(0, n).map(snapshot);
+    return { docs, size: docs.length };
+  } };
+  return { data, load: (friend, admin = false, now = monday) =>
+    readToday(tx, { doc, collection }, 'self', friend, admin, now) };
+}
+
+test('anonymous and injected identities fail before database access', async () => {
+  await assert.rejects(mobileToday.run({}), { code: 'unauthenticated' });
+  for (const data of [{ uid: 'peer' }, { admin: true }, { friend: '../' }, { friend: ['Peer'] }]) {
+    await assert.rejects(mobileToday.run({ auth: { uid: 'self' }, data }), { code: 'invalid-argument' });
+  }
+});
+
+test('KST, current semester, primary, merged periods, no extra fields', async () => {
+  const { data, load } = fixture();
+  assert.deepEqual(await load(), { scope: 'owner', day: 1, minute: 550, blocks: [
+    { day: 1, startMin: 540, endMin: 650, subject: '별빛 관찰', room: '달빛실' },
+    { day: 1, startMin: 660, endMin: 720, subject: 'self', room: '' },
+  ] });
+  assert.deepEqual((await load(undefined, false, monday - 551 * 60000)).blocks, []);
+  data['users/self/timetables/current'].year--;
+  assert.deepEqual((await load()).blocks, []);
+});
+
+const expired = { toMillis: () => monday - 30 * 86400000 };
+test('missing account and exact expiry deny, admin exemption requires both checks', async () => {
+  const { data, load } = fixture();
+  data['users/self'].geoVerifiedAt = expired;
+  await assert.rejects(load(undefined, true), { code: 'failed-precondition' });
+  data['users/self'].isAdmin = true;
+  await assert.rejects(load(), { code: 'failed-precondition' });
+  assert.equal((await load(undefined, true)).scope, 'owner');
+  delete data['users/self'];
+  await assert.rejects(load(undefined, true), { code: 'permission-denied' });
+});
+
+test('withdrawn sharing, follow, primary, eligibility or account cannot reuse a previous grant', async () => {
+  for (const revoke of [
+    d => { d['users/peer'].ttPublic = false; },
+    d => { delete d['users/self/follows/peer']; },
+    d => { d['users/peer/timetables/current'].isPrimary = false; },
+    d => { d['users/peer'].geoVerifiedAt = expired; },
+    d => { delete d['users/peer']; },
+  ]) {
+    const { data, load } = fixture();
+    const plan = await load('Peer');
+    assert.equal(plan.scope, 'sharedPrimary');
+    assert.equal(plan.blocks[1].subject, 'peer');
+    revoke(data);
+    await assert.rejects(load('Peer'), { code: 'permission-denied' });
+  }
+});

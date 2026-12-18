@@ -10,6 +10,7 @@ const HOUR = 3600;
 const DAY = 86400;
 
 export const LIMITS = {
+  mobileToday: { limit: 150, windowSec: HOUR },
   createPost: { limit: 10, windowSec: HOUR },
   createReview: { limit: 10, windowSec: HOUR },
   createExam: { limit: 10, windowSec: HOUR },

@@ -1,0 +1,105 @@
+import { HttpsError, onCall } from 'firebase-functions/v2/https';
+import { auth, db, requireAuth, invalid } from './lib/context.js';
+import { requireActive, isGeoExpired } from './lib/geoGate.js';
+import { callable } from './lib/opts.js';
+import { assertUnderLimit } from './lib/rateLimit.js';
+
+function deny() {
+  throw new HttpsError('permission-denied', '시간표를 열 수 없습니다.');
+}
+
+function minutes(value) {
+  const match = /^(\d{1,2}):(\d{2})(?::\d{2})?$/.exec(value);
+  if (!match || +match[2] >= 60) return NaN;
+  return +match[1] * 60 + +match[2];
+}
+
+export function dailyBlocks(day, sections, periods, courses, customs) {
+  const rows = [];
+  function add(d, startMin, endMin, subject, room) {
+    if (Number(d) !== day) return;
+    if (!Number.isInteger(startMin) || !Number.isInteger(endMin) ||
+        startMin < 0 || endMin > 1440 || startMin >= endMin ||
+        typeof subject !== 'string' || !subject.trim()) {
+      throw new HttpsError('data-loss', '시간표 형식을 확인해 주세요.');
+    }
+    rows.push({ day, startMin, endMin, subject, room: typeof room === 'string' ? room : '' });
+  }
+  for (const section of sections) {
+    for (const slot of section.sectionTimes ?? []) {
+      add(slot.dayOfWeek, minutes(periods.get(+slot.startPeriod)?.startTime),
+        minutes(periods.get(+slot.endPeriod)?.endTime),
+        courses.get(section.courseCode) ?? section.courseCode, slot.room);
+    }
+  }
+  for (const row of customs) add(row.day, row.startMin, row.endMin, row.title, row.room);
+  const blocks = [];
+  for (const row of rows.sort((a, b) => a.startMin - b.startMin)) {
+    const last = blocks.at(-1);
+    // Keep the same inter-period break as src/lib/nextClass.js.
+    if (last && last.subject === row.subject && row.startMin - last.endMin <= 20) {
+      last.endMin = Math.max(last.endMin, row.endMin);
+      last.room ||= row.room;
+    } else blocks.push(row);
+  }
+  return blocks;
+}
+
+export async function readToday(tx, store, uid, friend, admin, now) {
+  const viewer = store.collection('users').doc(uid);
+  const profile = await tx.get(viewer);
+  if (!profile.exists) deny();
+  const days = Number((await tx.get(store.doc('config/app'))).get('geoValidDays')) || 90;
+  const expired = doc => isGeoExpired(doc.get('geoVerifiedAt')?.toMillis(), days, now);
+  if (!(admin && profile.get('isAdmin') === true) && expired(profile)) {
+    throw new HttpsError('failed-precondition', '자격 재확인이 필요합니다.');
+  }
+  let owner = viewer;
+  if (friend) {
+    const matches = await tx.get(store.collection('users').where('username', '==', friend).limit(2));
+    const target = matches.docs[0];
+    if (matches.size !== 1 || target.id === uid || target.get('ttPublic') !== true ||
+        (target.get('isAdmin') !== true && expired(target)) ||
+        !(await tx.get(viewer.collection('follows').doc(target.id))).exists) deny();
+    owner = target.ref;
+  }
+  const kst = new Date(now + 9 * 3600000);
+  const day = kst.getUTCDay() || 7;
+  const response = { scope: friend ? 'sharedPrimary' : 'owner', day,
+    minute: kst.getUTCHours() * 60 + kst.getUTCMinutes(), blocks: [] };
+  const current = await tx.get(store.collection('semesters').where('isCurrent', '==', true).limit(2));
+  if (current.size !== 1) throw new HttpsError('unavailable', '현재 학기를 확인할 수 없습니다.');
+  const { year, term } = current.docs[0].data();
+  const tables = await tx.get(owner.collection('timetables').where('year', '==', year)
+    .where('term', '==', term).where('isPrimary', '==', true).limit(2));
+  if (!tables.size && !friend) return response;
+  if (tables.size !== 1) deny();
+  const table = tables.docs[0].ref;
+  const [entries, customs, periods] = await Promise.all([
+    tx.get(table.collection('entries')), tx.get(table.collection('customClasses')), tx.get(store.collection('periods')),
+  ]);
+  const sections = await Promise.all(entries.docs.map(d => tx.get(store.collection('sections').doc(d.id))));
+  const active = sections.filter(s => s.exists && s.get('year') === year && s.get('term') === term).map(s => s.data());
+  const codes = [...new Set(active.map(s => s.courseCode))];
+  const courses = await Promise.all(codes.map(code => tx.get(store.collection('courses').doc(code))));
+  response.blocks = dailyBlocks(day, active, new Map(periods.docs.map(p => [+p.id, p.data()])),
+    new Map(courses.map(c => [c.id, c.get('name')])), customs.docs.map(c => c.data()));
+  return response;
+}
+
+export const mobileToday = onCall(callable(), async request => {
+  const uid = requireAuth(request);
+  const data = request.data ?? {};
+  if (typeof data !== 'object' || Array.isArray(data) || Object.keys(data).some(k => k !== 'friend') ||
+      ('friend' in data && !/^[a-zA-Z0-9_]{3,20}$/.test(typeof data.friend === 'string' ? data.friend : ''))) {
+    invalid('조회 대상이 올바르지 않습니다.');
+  }
+  await requireActive(request);
+  await assertUnderLimit(uid, 'mobileToday');
+  const token = request.rawRequest.headers.authorization?.match(/^Bearer (\S+)$/i)?.[1];
+  // Callable verifies the signature. Also check revocation and account disablement.
+  const verified = token && await auth.verifyIdToken(token, true).catch(() => null);
+  if (!verified || verified.uid !== uid) throw new HttpsError('unauthenticated', '다시 로그인해 주세요.');
+  return db.runTransaction(tx => readToday(tx, db, uid, data.friend, verified.admin === true, Date.now()),
+    { readOnly: true });
+});
