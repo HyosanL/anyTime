@@ -7,6 +7,46 @@ import org.junit.Test
 class MemberTest {
     private fun api(post: Post) = MemberApi("demo-local", "stub", post)
 
+    @Test fun libraryUsesOnlyOwnSessionAndValidatesThreadIdentity() {
+        val client = api { url, token, payload ->
+            assertTrue(url.endsWith("/mobileLibrary"))
+            assertEquals("self", token)
+            val data = payload.getJSONObject("data")
+            assertFalse(data.has("uid"))
+            val item = JSONObject().put("id", "p").put("title", "공지").put("detail", "실습")
+            val response = JSONObject().put("items", org.json.JSONArray().put(item)).put("ok", true)
+            200 to JSONObject().put("result", response)
+        }
+        assertEquals("실습", client.library("self", "thread", "p").items.single().detail)
+        assertThrows(IllegalArgumentException::class.java) { client.library("self", "thread", "other") }
+        client.changeTable("self", "2026_1", null, "시간표")
+        client.changeTable("self", "2026_1", "id", null)
+        assertThrows(IllegalArgumentException::class.java) { client.changeTable("self", "", "id", "name") }
+    }
+
+    @Test fun boardWriteContractsAndNoAutomaticRetry() {
+        val calls = mutableListOf<String>()
+        val client = api { url, _, payload ->
+            val route = url.substringAfterLast('/')
+            calls.add(route)
+            val input = payload.getJSONObject("data")
+            if (route == "boardReact") assertEquals("report", input.getString("kind"))
+            else assertEquals("synthetic", input.getString("postPassword"))
+            val result = JSONObject().put("id", "entry").put("status", "OK").put("deleted", true)
+            200 to JSONObject().put("result", result)
+        }
+        client.publish("self", "board", false, "합성", "synthetic")
+        client.publish("self", "post", true, "댓글", "synthetic")
+        client.reportPost("self", "post")
+        client.deleteText("self", "post", "entry", "synthetic")
+        client.deleteText("self", "post", null, "synthetic")
+        assertEquals(listOf("createPost", "createComment", "boardReact", "deleteComment", "deletePost"), calls)
+        var requests = 0
+        val denied = api { _, _, _ -> requests++; 403 to JSONObject() }
+        assertThrows(MemberError::class.java) { denied.publish("self", "board", false, "합성", "synthetic") }
+        assertEquals(1, requests)
+    }
+
     @Test fun ownerSession() {
         val client = api { url, token, payload ->
             if (token == null) {

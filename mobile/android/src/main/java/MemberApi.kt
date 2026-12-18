@@ -5,6 +5,7 @@ import java.net.URL
 import javax.net.ssl.HttpsURLConnection
 
 enum class Issue(val messageKo: String) {
+    RESTRICTED("이용 권한이 없거나 삭제된 항목입니다."),
     SIGNUP("가입 코드와 허용 구역, 아이디를 확인해 주세요."),
     EXISTS("이미 사용 중인 아이디입니다."),
     RECOVERY("아이디와 복구 코드를 확인해 주세요. 발급이 제한된 계정은 지원팀에 문의하세요."),
@@ -43,6 +44,8 @@ private fun postJson(endpoint: String, token: String?, body: JSONObject): Pair<I
     }
 }
 
+data class LibraryItem(val id: String, val title: String, val detail: String, val selected: Boolean, val attachments: Int)
+data class LibraryPage(val semester: String, val items: List<LibraryItem>)
 data class Custom(val id: String, val version: String, val title: String, val room: String,
                   val startMin: Int, val endMin: Int)
 data class Editor(val table: String, val day: Int, val items: List<Custom>)
@@ -120,6 +123,57 @@ class MemberApi(private val project: String, private val clientKey: String, priv
         val uid = body.getString("localId")
         require(token.isNotBlank() && uid.isNotBlank() && !body.isNull("localId") && !body.isNull("idToken"))
         return Member(token, uid, name)
+    }
+
+    private fun service(token: String, route: String, input: JSONObject): JSONObject {
+        val (status, body) = post("https://asia-northeast3-$project.cloudfunctions.net/$route",
+            token, JSONObject().put("data", input))
+        if (status != 200 || body.has("error")) throw MemberError(when (status) {
+            401 -> Issue.SESSION
+            429 -> Issue.BUSY
+            403, 404 -> Issue.RESTRICTED
+            else -> Issue.NETWORK
+        })
+        return body.getJSONObject("result")
+    }
+
+    fun library(token: String, action: String, id: String?): LibraryPage {
+        require(action in listOf("boards", "tables", "posts", "thread"))
+        require((id != null) == (action == "posts" || action == "thread"))
+        val result = service(token, "mobileLibrary", JSONObject().put("action", action).put("id", id))
+        val rows = result.getJSONArray("items")
+        val items = List(rows.length()) { index ->
+            val row = rows.getJSONObject(index)
+            LibraryItem(row.getString("id"), row.getString("title"), row.optString("detail"),
+                row.optBoolean("selected"), row.optInt("attachments"))
+        }
+        if (action == "thread") require(items.first().id == id)
+        return LibraryPage(result.optString("semester"), items)
+    }
+
+    fun changeTable(token: String, semester: String, id: String?, name: String?) {
+        require(semester.isNotBlank() && (id == null) != (name == null))
+        val input = JSONObject().put("action", if (id == null) "create" else "select")
+            .put("semester", semester).put("id", id).put("name", name)
+        check(service(token, "mobileLibrary", input).getBoolean("ok"))
+    }
+
+    fun publish(token: String, parent: String, comment: Boolean, content: String, password: String) {
+        require(content.isNotBlank() && content.length <= 3000 && password.length in 8..16)
+        val input = JSONObject().put(if (comment) "postId" else "boardId", parent)
+            .put("content", content).put("postPassword", password)
+        check(service(token, if (comment) "createComment" else "createPost", input).getString("id").isNotBlank())
+    }
+
+    fun reportPost(token: String, id: String) {
+        val input = JSONObject().put("postId", id).put("kind", "report")
+        check(service(token, "boardReact", input).getString("status") in listOf("OK", "DELETED", "ALREADY"))
+    }
+
+    fun deleteText(token: String, postId: String, commentId: String?, password: String) {
+        require(password.isNotBlank())
+        val input = JSONObject().put("postId", postId).put("commentId", commentId).put("postPassword", password)
+        check(service(token, if (commentId == null) "deletePost" else "deleteComment", input).getBoolean("deleted"))
     }
 
     fun reauthenticate(member: Member, password: String): Member {

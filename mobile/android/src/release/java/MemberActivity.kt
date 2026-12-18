@@ -69,6 +69,12 @@ private fun MemberScreen(api: MemberApi, member: Member?, session: (Member?) -> 
         friend = target
         attempt++
     }
+    var library by remember { mutableStateOf<Boolean?>(null) }
+    val tables = library
+    if (tables != null && token != null) {
+        LibraryScreen(api, token, tables, { Reminders.clear(context) }) { library = null; reload("") }
+        return
+    }
     val access = route
     if (access != null) {
         AccessScreen(api, member, access) { message ->
@@ -178,6 +184,8 @@ private fun MemberScreen(api: MemberApi, member: Member?, session: (Member?) -> 
             OutlinedTextField(input, { input = it }, label = { Text("팔로우한 친구 아이디") }, singleLine = true)
             Button(onClick = { reload(input.trim()) }, enabled = input.isNotBlank()) { Text("공개 시간표 보기") }
             OutlinedButton(onClick = { input = ""; reload("") }) { Text("내 시간표 보기") }
+            OutlinedButton(onClick = { plan = null; library = true }) { Text("시간표 만들기 · 전환") }
+            OutlinedButton(onClick = { plan = null; library = false }) { Text("익명 게시판") }
             if (notice.isNotEmpty()) Text(notice)
             WeekdayPicker(day) { day = it; reload(friend) }
             Text(if (friend.isEmpty()) "내 시간표" else "친구 시간표 · $friend")
