@@ -1,4 +1,8 @@
-plugins { id 'com.android.application' version '8.13.2' }
+plugins {
+    id 'com.android.application' version '8.13.2'
+    id 'org.jetbrains.kotlin.android' version '2.2.21'
+    id 'org.jetbrains.kotlin.plugin.compose' version '2.2.21'
+}
 android {
     namespace 'app.rokafa.anytime'
     compileSdk 36
@@ -9,5 +13,22 @@ android {
         versionCode 1
         versionName '1.0.0'
     }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = '17' }
+    buildFeatures { compose true }
+    buildTypes { debug { applicationIdSuffix '.preview' } }
+    sourceSets {
+        debug.assets.srcDir '../fixtures'
+        test.resources.srcDir '../fixtures'
+    }
 }
-dependencies { implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.7.2' }
+dependencies {
+    implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.7.2'
+    debugImplementation 'androidx.activity:activity-compose:1.10.1'
+    debugImplementation 'androidx.compose.material3:material3:1.3.2'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
+}
