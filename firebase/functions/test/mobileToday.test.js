@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readToday, mobileToday, verifySession, writeSharing, setMobileSharing } from '../src/mobileToday.js';
+import { readToday, mobileToday, verifySession, writeSharing, setMobileSharing, editMobileClass } from '../src/mobileToday.js';
 
 const monday = Date.UTC(2026, 0, 5, 0, 10);
 function fixture() {
@@ -27,7 +27,7 @@ function fixture() {
   function collection(path, filters = []) {
     return {
       path, filters,
-      doc: id => doc(path + '/' + id),
+      doc: (id = 'new') => doc(path + '/' + id),
       where: (key, op, value) => {
         assert.equal(op, '==');
         return collection(path, [...filters, entry => entry[key] === value]);
@@ -39,7 +39,7 @@ function fixture() {
     return { path, collection: key => collection(path + '/' + key) };
   }
   function snapshot(path) {
-    return { id: path.split('/').pop(), ref: doc(path), exists: !!data[path],
+    return { id: path.split('/').pop(), ref: doc(path), updateTime: { seconds: 42, nanoseconds: 3 }, exists: !!data[path],
       get: k => data[path]?.[k], data: () => data[path] };
   }
   const tx = { get: async ({ path, filters, n }) => {
@@ -48,7 +48,11 @@ function fixture() {
       filters.every(f => f(data[p]))).slice(0, n).map(snapshot);
     return { docs, size: docs.length };
   } };
-  return { data, load: (friend, admin = false, now = monday, selectedDay) =>
+  tx.update = (ref, row) => { Object.assign(data[ref.path], row); };
+  tx.create = (ref, row) => { data[ref.path] = row; };
+  tx.delete = ref => { delete data[ref.path]; };
+  return { data, edit: input => readToday(tx, { doc, collection }, 'self', null, false, monday, input.day, input),
+    load: (friend, admin = false, now = monday, selectedDay) =>
     readToday(tx, { doc, collection }, 'self', friend, admin, now, selectedDay) };
 }
 
@@ -61,7 +65,10 @@ test('anonymous and injected identities fail before database access', async () =
 
 test('KST, current semester, primary, merged periods, no extra fields', async () => {
   const { data, load } = fixture();
-  assert.deepEqual(await load(), { scope: 'owner', day: 1, sharing: false, minute: 550, blocks: [
+  assert.deepEqual(await load(), { scope: 'owner', day: 1, sharing: false,
+    editor: { table: 'current', day: 1, items: [
+      { id: 'b', version: '42.3', title: 'self', room: '', startMin: 660, endMin: 720 },
+    ] }, minute: 550, blocks: [
     { day: 1, startMin: 540, endMin: 650, subject: '별빛 관찰', room: '달빛실' },
     { day: 1, startMin: 660, endMin: 720, subject: 'self', room: '' },
   ] });
@@ -93,6 +100,7 @@ test('withdrawn sharing, follow, primary, eligibility or account cannot reuse a 
     const { data, load } = fixture();
     const plan = await load('Peer');
     assert.equal('sharing' in plan, false);
+    assert.equal('editor' in plan, false);
     assert.equal(plan.scope, 'sharedPrimary');
     assert.equal(plan.blocks[1].subject, 'peer');
     revoke(data);
@@ -157,4 +165,42 @@ test('only owner preference changes, and expired members can still stop sharing'
   profile.exists = false;
   await assert.rejects(change(false), { code: 'permission-denied' });
   assert.deepEqual(writes, [['users/self', { ttPublic: false }], ['users/self', { ttPublic: true }]]);
+});
+
+const draft = { operation: 'add', table: 'current', day: 1, title: ' 실습 ', room: '', startMin: 720, endMin: 780 };
+test('new, updated and removed class is confined to the current owner', async () => {
+  const { edit, load } = fixture();
+  await edit(draft);
+  assert.equal((await load()).blocks.at(-1).subject, '실습');
+  const target = { table: 'current', day: 1, id: 'new', version: '42.3' };
+  await edit({ ...draft, ...target, operation: 'update', title: '독서' });
+  assert.equal((await load()).blocks.at(-1).subject, '독서');
+  assert.equal((await load('Peer')).blocks.length, 2);
+  await edit({ ...target, operation: 'delete' });
+  assert.equal((await load()).blocks.length, 2);
+  await assert.rejects(edit({ ...target, operation: 'delete' }), { code: 'aborted' });
+});
+
+test('overlap, stale editor, changed primary, wrong day and expired membership block writes', async () => {
+  const { edit, data } = fixture();
+  for (const startMin of [540, 659, 700]) {
+    await assert.rejects(edit({ ...draft, startMin }), { code: 'already-exists' });
+  }
+  const remove = { operation: 'delete', table: 'current', id: 'b', day: 1, version: '42.3' };
+  for (const patch of [{ table: 'other' }, { version: 'old' }, { day: 2 }]) {
+    await assert.rejects(edit({ ...remove, ...patch }), { code: 'aborted' });
+  }
+  data['users/self'].geoVerifiedAt = expired;
+  await assert.rejects(edit(draft), { code: 'failed-precondition' });
+  assert.ok(data['users/self/timetables/current/customClasses/b']);
+});
+
+test('class mutations reject extra targets, forged ids and invalid intervals before database access', async () => {
+  await assert.rejects(editMobileClass.run({}), { code: 'unauthenticated' });
+  for (const patch of [{ friend: 'Peer' }, { uid: 'other' }, { id: 'x' }, { operation: 'delete' },
+    { operation: 'update', id: '../x', version: '42.3' }, { startMin: -1 }, { endMin: 1441 },
+    { endMin: 720 }, { title: ' ' }, { title: 'x'.repeat(61) }, { day: '1' }]) {
+    await assert.rejects(editMobileClass.run({ auth: { uid: 'self' }, data: { ...draft, ...patch } }),
+      { code: 'invalid-argument' });
+  }
 });

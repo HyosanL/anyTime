@@ -10,6 +10,7 @@ const HOUR = 3600;
 const DAY = 86400;
 
 export const LIMITS = {
+  editMobileClass: { limit: 60, windowSec: HOUR },
   setMobileSharing: { limit: 30, windowSec: HOUR },
   mobileToday: { limit: 150, windowSec: HOUR },
   createPost: { limit: 10, windowSec: HOUR },
