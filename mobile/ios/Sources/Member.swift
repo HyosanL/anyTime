@@ -101,11 +101,23 @@ struct MemberAPI {
         else { throw MemberFailure.eligibility }
     }
 
+    func setSharing(_ token: String, enabled: Bool) async throws {
+        struct Reply: Decodable {
+            struct Result: Decodable { let sharing: Bool }
+            let result: Result
+        }
+        let data = try await post("https://asia-northeast3-\(project).cloudfunctions.net/setMobileSharing",
+                                  ["data": ["enabled": enabled]], token: token)
+        guard try JSONDecoder().decode(Reply.self, from: data).result.sharing == enabled
+        else { throw MemberFailure.network }
+    }
+
     func fetch(_ token: String, friend: String, selected: Int) async throws -> Today {
         struct Schedule: Decodable {
             let scope: String
             let day, minute: Int
             let today: Int?
+            let sharing: Bool?
             let blocks: [Block]
         }
         struct Payload: Decodable { let result: Schedule }
@@ -121,7 +133,7 @@ struct MemberAPI {
               result.scope == (friend.isEmpty ? "owner" : "sharedPrimary"),
               result.blocks.allSatisfy({ $0.day == result.day }),
               let today = try Today(access: friend.isEmpty ? .owner : .sharedPrimary, isToday: result.day == current,
-                                    day: result.day, minute: result.minute, read: { result.blocks })
+                                    sharing: result.sharing, day: result.day, minute: result.minute, read: { result.blocks })
         else { throw MemberFailure.denied }
         return today
     }
@@ -135,6 +147,8 @@ struct MemberScreen: View {
     @State private var input = ""
     @State private var friend = ""
     @State private var member: Member?
+    @State private var changing = false
+    @State private var notice = ""
     @State private var closing = false
     @State private var deleted = false
     @State private var day = 0
@@ -145,6 +159,7 @@ struct MemberScreen: View {
     @State private var task: Task<Void, Never>?
 
     private func stop() {
+        changing = false
         task?.cancel()
         task = nil
         plan = nil
@@ -154,12 +169,31 @@ struct MemberScreen: View {
 
     private func logout() {
         stop()
+        notice = ""
         member = nil
         closing = false
         day = 0
         input = ""
         friend = ""
         name = ""
+    }
+
+    private func setSharing(_ enabled: Bool) {
+        guard let token, !changing else { return }
+        stop()
+        changing = true
+        notice = ""
+        task = Task { @MainActor in
+            do {
+                try await api.setSharing(token, enabled: enabled)
+                try Task.checkCancellation()
+                notice = enabled ? "공개했습니다." : "비공개로 전환했습니다."
+            } catch {
+                guard !Task.isCancelled else { return }
+                notice = "공개 설정 결과를 확인할 수 없습니다. 다시 확인해 주세요."
+            }
+            load("")
+        }
     }
 
     private func load(_ target: String, secret: String? = nil) {
@@ -194,7 +228,9 @@ struct MemberScreen: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                if closing, let member {
+                if changing {
+                    ProgressView("공개 설정 변경 중…")
+                } else if closing, let member {
                     CloseAccount(api: api, member: member, cancel: {
                         closing = false
                         load(friend)
@@ -216,6 +252,7 @@ struct MemberScreen: View {
                         Button("공개 시간표 보기") { load(input.trimmingCharacters(in: .whitespacesAndNewlines)) }
                             .disabled(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         Button("내 시간표 보기") { input = ""; load("") }
+                        if !notice.isEmpty { Text(notice) }
                         Menu("요일 선택 · " + labels[day]) {
                             ForEach(labels.indices, id: \.self) { index in
                                 Button(labels[index]) { day = index; load(friend) }
@@ -227,11 +264,15 @@ struct MemberScreen: View {
                         Text(failure.rawValue)
                         if failure == .eligibility, let token {
                             Reverify(api: api, token: token) { load(friend) }
+                            Sharing(enabled: nil, submit: setSharing)
                         }
                         if token != nil { Button("다시 시도") { load(friend) } }
                     } else if let plan, phase == .active {
                         if plan.isToday { Text("서울 · " + hm(plan.minute)) }
                         TodayContent(plan: plan)
+                        if friend.isEmpty, let enabled = plan.sharing {
+                            Sharing(enabled: enabled, submit: setSharing)
+                        }
                     } else if task != nil { ProgressView("확인 중…") }
                     if member != nil {
                         Button("회원 탈퇴", role: .destructive) { stop(); closing = true }

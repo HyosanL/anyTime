@@ -87,6 +87,16 @@ class MemberApi(private val project: String, private val clientKey: String, priv
             throw MemberError(Issue.LOCATION)
     }
 
+    fun setSharing(token: String, enabled: Boolean) {
+        val (status, body) = post("https://asia-northeast3-$project.cloudfunctions.net/setMobileSharing",
+            token, JSONObject().put("data", JSONObject().put("enabled", enabled)))
+        if (status == 401) throw MemberError(Issue.SESSION)
+        if (status == 429) throw MemberError(Issue.BUSY)
+        if (body.optJSONObject("error")?.optString("status") == "FAILED_PRECONDITION")
+            throw MemberError(Issue.ELIGIBILITY)
+        check(status == 200 && !body.has("error") && body.optJSONObject("result")?.opt("sharing") == enabled)
+    }
+
     fun fetch(token: String, friend: String, selected: Int? = null): Today {
         val data = JSONObject()
         if (selected != null) {
@@ -121,6 +131,7 @@ class MemberApi(private val project: String, private val clientKey: String, priv
                 require(r.getInt("day") == day)
                 Block(day, r.getInt("startMin"), r.getInt("endMin"), r.getString("subject"), r.getString("room"))
             }
-        }).copy(isToday = day == currentDay)
+        }).copy(isToday = day == currentDay,
+            sharing = if (access == Access.OWNER) result.opt("sharing") as? Boolean else null)
     }
 }

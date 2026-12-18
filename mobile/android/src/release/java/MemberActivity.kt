@@ -45,6 +45,8 @@ class MemberActivity : ComponentActivity() {
 @Composable
 private fun MemberScreen(api: MemberApi, member: Member?, session: (Member?) -> Unit) {
     val token = member?.token
+    var changing by remember { mutableStateOf(false) }
+    var notice by remember { mutableStateOf("") }
     var closing by remember { mutableStateOf(false) }
     var deleted by remember { mutableStateOf(false) }
     var day by remember { mutableStateOf<Int?>(null) }
@@ -72,6 +74,29 @@ private fun MemberScreen(api: MemberApi, member: Member?, session: (Member?) -> 
             session(null)
             deleted = true
         })
+        return
+    }
+    fun setSharing(enabled: Boolean) {
+        if (token == null || changing) return
+        notice = ""
+        plan = null
+        changing = true
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { api.setSharing(token, enabled) }
+                notice = if (enabled) "공개했습니다." else "비공개로 전환했습니다."
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                notice = "공개 설정 결과를 확인할 수 없습니다. 다시 확인해 주세요."
+            } finally {
+                changing = false
+                reload("")
+            }
+        }
+    }
+    if (changing) {
+        Text("공개 설정 변경 중…", Modifier.safeDrawingPadding().padding(20.dp))
         return
     }
     LaunchedEffect(token, friend, attempt, day) {
@@ -102,6 +127,7 @@ private fun MemberScreen(api: MemberApi, member: Member?, session: (Member?) -> 
             OutlinedTextField(password, { password = it }, label = { Text("비밀번호") },
                 singleLine = true, visualTransformation = PasswordVisualTransformation())
             Button(enabled = !loading && password.isNotEmpty(), onClick = {
+                notice = ""
                 deleted = false
                 day = null
                 val secret = password
@@ -127,6 +153,7 @@ private fun MemberScreen(api: MemberApi, member: Member?, session: (Member?) -> 
             OutlinedTextField(input, { input = it }, label = { Text("팔로우한 친구 아이디") }, singleLine = true)
             Button(onClick = { reload(input.trim()) }, enabled = input.isNotBlank()) { Text("공개 시간표 보기") }
             OutlinedButton(onClick = { input = ""; reload("") }) { Text("내 시간표 보기") }
+            if (notice.isNotEmpty()) Text(notice)
             WeekdayPicker(day) { day = it; reload(friend) }
             Text(if (friend.isEmpty()) "내 시간표" else "친구 시간표 · $friend")
         }
@@ -135,12 +162,16 @@ private fun MemberScreen(api: MemberApi, member: Member?, session: (Member?) -> 
         if (loading) Text("확인 중…", status)
         issue?.let {
             Text(it.messageKo, status)
-            if (token != null && it == Issue.ELIGIBILITY) Reverify(api, token) { reload(friend) }
+            if (token != null && it == Issue.ELIGIBILITY) {
+                Reverify(api, token) { reload(friend) }
+                Sharing(null, ::setSharing)
+            }
             if (token != null) Button(onClick = { reload(friend) }) { Text("다시 시도") }
         }
         plan?.let {
             if (it.isToday) Text("서울 · " + hm(it.minute))
             TodayContent(it)
+            if (friend.isEmpty() && it.sharing != null) Sharing(it.sharing, ::setSharing)
         }
         if (member != null) TextButton(onClick = { plan = null; closing = true }) { Text("회원 탈퇴") }
     }

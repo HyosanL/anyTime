@@ -22,3 +22,8 @@ do {
     _ = try Today(access: .owner, day: 1, minute: 550) { rows + rows }
     fatalError("overlap")
 } catch ScheduleError.invalid {}
+
+let other = try Today(access: .sharedPrimary, isToday: false, sharing: true, day: 1, minute: 550) { rows }
+precondition(other?.current == nil && other?.next == nil && other?.sharing == nil)
+let mine = try Today(access: .owner, sharing: false, day: 1, minute: 550) { rows }
+precondition(mine?.sharing == false)

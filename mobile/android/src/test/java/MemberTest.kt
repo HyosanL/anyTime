@@ -101,6 +101,31 @@ class MemberTest {
         }
     }
 
+    @Test fun sharingUsesNoTargetAndRequiresAnExactServerAcknowledgement() {
+        val client = api { url, token, body ->
+            assertTrue(url.endsWith("/setMobileSharing"))
+            assertEquals("synthetic", token)
+            val data = body.getJSONObject("data")
+            assertEquals(1, data.length())
+            assertTrue(data.get("enabled") is Boolean)
+            200 to JSONObject("""{"result":{"sharing":false}}""")
+        }
+        client.setSharing("synthetic", false)
+        assertThrows(IllegalStateException::class.java) { client.setSharing("synthetic", true) }
+    }
+
+    @Test fun friendResponseCannotChangeOwnerControls() {
+        val client = api { _, _, _ ->
+            200 to JSONObject("""{"result":{"scope":"sharedPrimary","sharing":true,"day":2,"today":1,"minute":540,
+                "blocks":[{"day":2,"startMin":540,"endMin":600,"subject":"실습","room":""}]}}""")
+        }
+        val result = client.fetch("synthetic", "Peer", 2)
+        assertNull(result.sharing)
+        assertNull(result.current)
+        assertNull(result.next)
+        assertEquals(1, result.rows.size)
+    }
+
     @Test fun failedAccessHasNoPlan() {
         for ((status, issue) in mapOf("UNAUTHENTICATED" to Issue.SESSION,
             "FAILED_PRECONDITION" to Issue.ELIGIBILITY, "PERMISSION_DENIED" to Issue.DENIED,
