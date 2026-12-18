@@ -55,6 +55,9 @@ for (const path of ['ios/Sources/Member.swift', 'android/src/main/java/MemberApi
   assert.match(source, /identitytoolkit\.googleapis\.com\/v1\/accounts:signInWithPassword/)
   assert.match(source, /cloudfunctions\.net\/mobileToday/)
   assert.match(source, /cloudfunctions\.net\/geoVerify/)
+  for (const name of ['editMobileClass', 'setMobileSharing', 'deleteAccount']) {
+    assert.ok(source.includes('cloudfunctions.net/' + name), path + ' missing ' + name)
+  }
   assert.doesNotMatch(source, /refreshToken|console\.log|println\(|print\(/)
 }
 console.log('Web block parity, native endpoints, preview and location isolation passed')
