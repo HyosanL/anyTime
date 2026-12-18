@@ -3,7 +3,7 @@ package app.rokafa.anytime
 data class Block(val day: Int, val startMin: Int, val endMin: Int, val subject: String, val room: String)
 enum class Access { OWNER, SHARED_PRIMARY, DENIED }
 
-data class Today(val rows: List<Block>, val minute: Int) {
+data class Today(val rows: List<Block>, val minute: Int, val isToday: Boolean = true) {
     val current = rows.firstOrNull { minute >= it.startMin && minute < it.endMin }
     val next = rows.firstOrNull { it.startMin > minute }
     val gaps = rows.zipWithNext().mapNotNull { (a, b) ->

@@ -11,6 +11,7 @@ enum ScheduleError: Error { case invalid }
 struct Today {
     let rows: [Block]
     let minute: Int
+    let isToday: Bool
     var current: Block? { rows.first { $0.startMin <= minute && minute < $0.endMin } }
     var next: Block? { rows.first { $0.startMin > minute } }
     var gaps: [Range<Int>] {
@@ -19,13 +20,14 @@ struct Today {
         }
     }
 
-    init?(access: Access?, day: Int, minute: Int, read: () throws -> [Block]) throws {
+    init?(access: Access?, isToday: Bool = true, day: Int, minute: Int, read: () throws -> [Block]) throws {
         guard access == .owner || access == .sharedPrimary else { return nil }
         let sorted = try read().filter { $0.day == day }.sorted { $0.startMin < $1.startMin }
         guard (1...7).contains(day), (0..<1440).contains(minute),
               sorted.allSatisfy({ 0 <= $0.startMin && $0.startMin < $0.endMin && $0.endMin <= 1440 }),
               zip(sorted, sorted.dropFirst()).allSatisfy({ $0.0.endMin <= $0.1.startMin })
         else { throw ScheduleError.invalid }
+        self.isToday = isToday
         self.rows = sorted
         self.minute = minute
     }

@@ -18,7 +18,7 @@ import kotlinx.coroutines.*
 class MemberActivity : ComponentActivity() {
     private var generation by mutableIntStateOf(0)
     private var active by mutableStateOf(false)
-    private var token by mutableStateOf<String?>(null)
+    private var member by mutableStateOf<Member?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -31,7 +31,7 @@ class MemberActivity : ComponentActivity() {
             MaterialTheme {
                 Surface {
                     if (api == null) Text("회원 서비스 연결 준비 중입니다.", Modifier.safeDrawingPadding().padding(20.dp))
-                    else if (active) key(generation) { MemberScreen(api, token) { token = it } }
+                    else if (active) key(generation) { MemberScreen(api, member) { member = it } }
                 }
             }
         }
@@ -39,11 +39,15 @@ class MemberActivity : ComponentActivity() {
 
     override fun onResume() { super.onResume(); generation++; active = true }
     override fun onPause() { active = false; super.onPause() }
-    override fun onDestroy() { token = null; super.onDestroy() }
+    override fun onDestroy() { member = null; super.onDestroy() }
 }
 
 @Composable
-private fun MemberScreen(api: MemberApi, token: String?, session: (String?) -> Unit) {
+private fun MemberScreen(api: MemberApi, member: Member?, session: (Member?) -> Unit) {
+    val token = member?.token
+    var closing by remember { mutableStateOf(false) }
+    var deleted by remember { mutableStateOf(false) }
+    var day by remember { mutableStateOf<Int?>(null) }
     var name by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var input by remember { mutableStateOf("") }
@@ -59,14 +63,25 @@ private fun MemberScreen(api: MemberApi, token: String?, session: (String?) -> U
         friend = target
         attempt++
     }
-    LaunchedEffect(token, friend, attempt) {
+    if (closing && member != null) {
+        CloseAccount(api, member, cancel = { closing = false }, done = {
+            closing = false
+            input = ""
+            day = null
+            reload("")
+            session(null)
+            deleted = true
+        })
+        return
+    }
+    LaunchedEffect(token, friend, attempt, day) {
         plan = null
         if (token == null) return@LaunchedEffect
         issue = null
         try {
             while (isActive) {
                 loading = true
-                plan = withContext(Dispatchers.IO) { api.fetch(token, friend) }
+                plan = withContext(Dispatchers.IO) { api.fetch(token, friend, day) }
                 loading = false
                 delay(60000)
                 plan = null
@@ -80,12 +95,15 @@ private fun MemberScreen(api: MemberApi, token: String?, session: (String?) -> U
     }
     Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState())
         .padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("오늘 시간표", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
+        Text(if (day == null) "오늘 시간표" else "요일별 시간표", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
         if (token == null) {
+            if (deleted) Text("회원 탈퇴가 완료되었습니다.")
             OutlinedTextField(name, { name = it }, label = { Text("회원 아이디") }, singleLine = true)
             OutlinedTextField(password, { password = it }, label = { Text("비밀번호") },
                 singleLine = true, visualTransformation = PasswordVisualTransformation())
             Button(enabled = !loading && password.isNotEmpty(), onClick = {
+                deleted = false
+                day = null
                 val secret = password
                 val username = name
                 password = ""
@@ -105,10 +123,11 @@ private fun MemberScreen(api: MemberApi, token: String?, session: (String?) -> U
                 }
             }) { Text("기존 회원 로그인") }
         } else {
-            TextButton(onClick = { input = ""; reload(""); session(null) }) { Text("로그아웃") }
+            TextButton(onClick = { day = null; input = ""; reload(""); session(null) }) { Text("로그아웃") }
             OutlinedTextField(input, { input = it }, label = { Text("팔로우한 친구 아이디") }, singleLine = true)
             Button(onClick = { reload(input.trim()) }, enabled = input.isNotBlank()) { Text("공개 시간표 보기") }
             OutlinedButton(onClick = { input = ""; reload("") }) { Text("내 시간표 보기") }
+            WeekdayPicker(day) { day = it; reload(friend) }
             Text(if (friend.isEmpty()) "내 시간표" else "친구 시간표 · $friend")
         }
 
@@ -120,8 +139,9 @@ private fun MemberScreen(api: MemberApi, token: String?, session: (String?) -> U
             if (token != null) Button(onClick = { reload(friend) }) { Text("다시 시도") }
         }
         plan?.let {
-            Text("서울 · " + hm(it.minute))
+            if (it.isToday) Text("서울 · " + hm(it.minute))
             TodayContent(it)
         }
+        if (member != null) TextButton(onClick = { plan = null; closing = true }) { Text("회원 탈퇴") }
     }
 }

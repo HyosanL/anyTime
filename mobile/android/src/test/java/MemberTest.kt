@@ -12,7 +12,7 @@ class MemberTest {
             if (token == null) {
                 assertTrue(url.startsWith("https://identitytoolkit.googleapis.com/"))
                 assertEquals("sample@anytime.app", payload.getString("email"))
-                200 to JSONObject().put("idToken", "synthetic")
+                200 to JSONObject().put("idToken", "synthetic").put("localId", "self")
             } else {
                 assertEquals("synthetic", token)
                 assertTrue(url.endsWith(".cloudfunctions.net/mobileToday"))
@@ -22,7 +22,7 @@ class MemberTest {
             }
         }
         val session = client.login(" Sample ", "synthetic")
-        assertEquals("별빛 관찰", client.fetch(session, "").current?.subject)
+        assertEquals("별빛 관찰", client.fetch(session.token, "").current?.subject)
     }
 
     @Test fun friendMustBeExplicitlyGranted() {
@@ -52,6 +52,53 @@ class MemberTest {
         assertEquals(1, calls)
         client.reverify("synthetic", 0.0, 0.0)
         assertEquals(2, calls)
+    }
+
+    @Test fun selectedDayMustMatchAndCannotShowLiveStatus() {
+        val client = api { _, _, body ->
+            assertEquals(2, body.getJSONObject("data").getInt("day"))
+            200 to JSONObject("""{"result":{"scope":"owner","day":2,"today":1,"minute":540,"blocks":[]}}""")
+        }
+        assertFalse(client.fetch("synthetic", "", 2).isToday)
+        assertThrows(IllegalArgumentException::class.java) { client.fetch("synthetic", "", 8) }
+        val mismatch = api { _, _, _ ->
+            200 to JSONObject("""{"result":{"scope":"owner","day":3,"today":1,"minute":540,"blocks":[]}}""")
+        }
+        assertThrows(IllegalArgumentException::class.java) { mismatch.fetch("synthetic", "", 2) }
+    }
+
+    @Test fun closeOnlyWithFreshSameAccount() {
+        val original = Member("previous", "self", "sample")
+        var closed = 0
+        val client = api { url, token, payload ->
+            if (token == null) {
+                assertEquals("sample@anytime.app", payload.getString("email"))
+                200 to JSONObject("""{"localId":"self","idToken":"fresh"}""")
+            } else {
+                assertEquals("fresh", token)
+                assertTrue(url.endsWith("/deleteAccount"))
+                assertEquals(0, payload.getJSONObject("data").length())
+                closed++
+                200 to JSONObject("""{"result":{"status":"OK"}}""")
+            }
+        }
+        assertThrows(MemberError::class.java) { client.closeAccount(original, original) }
+        val fresh = client.reauthenticate(original, "synthetic")
+        assertEquals(0, closed)
+        client.closeAccount(original, fresh)
+        assertEquals(1, closed)
+    }
+
+    @Test fun changedIdentityOrWrongPasswordNeverDeletes() {
+        val original = Member("previous", "self", "sample")
+        for (status in listOf(400, 200)) {
+            val client = api { url, token, _ ->
+                assertNull(token)
+                assertTrue(url.contains("signInWithPassword"))
+                status to JSONObject("""{"localId":"other","idToken":"fresh"}""")
+            }
+            assertThrows(MemberError::class.java) { client.reauthenticate(original, "synthetic") }
+        }
     }
 
     @Test fun failedAccessHasNoPlan() {

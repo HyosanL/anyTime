@@ -15,9 +15,9 @@ fun TodayContent(plan: Today) {
         androidx.compose.runtime.mutableStateOf(preferences.getBoolean("rooms", true))
     }
     val announce = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-    if (plan.rows.isEmpty()) Text("오늘 수업이 없습니다.", announce)
+    if (plan.rows.isEmpty()) Text(if (plan.isToday) "오늘 수업이 없습니다." else "이 요일에는 수업이 없습니다.", announce)
     else {
-        ElevatedCard(Modifier.fillMaxWidth()) {
+        if (plan.isToday) ElevatedCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp).semantics(mergeDescendants = true) {}) {
                 Text("현재 · " + (plan.current?.subject ?: if (plan.next == null) "수업 종료" else "빈 시간"),
                     style = MaterialTheme.typography.titleLarge)

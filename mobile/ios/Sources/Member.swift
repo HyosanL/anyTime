@@ -19,6 +19,10 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
     }
 }
 
+struct Member {
+    let token, uid, name: String
+}
+
 struct MemberAPI {
     let project, client: String
 
@@ -61,17 +65,31 @@ struct MemberAPI {
         return data
     }
 
-    func login(_ name: String, password: String) async throws -> String {
-        struct Session: Decodable { let idToken: String }
+    func login(_ name: String, password: String) async throws -> Member {
+        struct Session: Decodable { let idToken, localId: String }
         let id = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard id.range(of: "^[a-zA-Z0-9_]{3,20}$", options: .regularExpression) != nil else {
             throw MemberFailure.login
         }
         let data = try await post("https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=" + client,
                                   ["email": id.lowercased() + "@anytime.app", "password": password, "returnSecureToken": true])
-        let token = try JSONDecoder().decode(Session.self, from: data).idToken
-        guard !token.isEmpty else { throw MemberFailure.login }
-        return token
+        let session = try JSONDecoder().decode(Session.self, from: data)
+        guard !session.idToken.isEmpty, !session.localId.isEmpty else { throw MemberFailure.login }
+        return Member(token: session.idToken, uid: session.localId, name: id)
+    }
+
+    func closeAccount(_ member: Member, password: String) async throws {
+        struct Reply: Decodable {
+            struct Status: Decodable { let status: String }
+            let result: Status
+        }
+        let fresh = try await login(member.name, password: password)
+        guard fresh.uid == member.uid else { throw MemberFailure.session }
+        try Task.checkCancellation()
+        let data = try await post("https://asia-northeast3-\(project).cloudfunctions.net/deleteAccount",
+                                  ["data": [String: String]()], token: fresh.token)
+        guard try JSONDecoder().decode(Reply.self, from: data).result.status == "OK"
+        else { throw MemberFailure.network }
     }
 
     func reverify(_ token: String, lat: Double, lng: Double) async throws {
@@ -83,20 +101,26 @@ struct MemberAPI {
         else { throw MemberFailure.eligibility }
     }
 
-    func fetch(_ token: String, friend: String) async throws -> Today {
+    func fetch(_ token: String, friend: String, selected: Int) async throws -> Today {
         struct Schedule: Decodable {
             let scope: String
             let day, minute: Int
+            let today: Int?
             let blocks: [Block]
         }
         struct Payload: Decodable { let result: Schedule }
-        let input: [String: String] = friend.isEmpty ? [:] : ["friend": friend]
+        guard (0...7).contains(selected) else { throw MemberFailure.denied }
+        var input: [String: Any] = [:]
+        if !friend.isEmpty { input["friend"] = friend }
+        if selected != 0 { input["day"] = selected }
         let data = try await post("https://asia-northeast3-\(project).cloudfunctions.net/mobileToday",
                                   ["data": input], token: token)
         let result = try JSONDecoder().decode(Payload.self, from: data).result
-        guard result.scope == (friend.isEmpty ? "owner" : "sharedPrimary"),
+        let current = selected == 0 ? result.day : (result.today ?? 0)
+        guard (1...7).contains(current), selected == 0 || selected == result.day,
+              result.scope == (friend.isEmpty ? "owner" : "sharedPrimary"),
               result.blocks.allSatisfy({ $0.day == result.day }),
-              let today = try Today(access: friend.isEmpty ? .owner : .sharedPrimary,
+              let today = try Today(access: friend.isEmpty ? .owner : .sharedPrimary, isToday: result.day == current,
                                     day: result.day, minute: result.minute, read: { result.blocks })
         else { throw MemberFailure.denied }
         return today
@@ -110,7 +134,12 @@ struct MemberScreen: View {
     @State private var password = ""
     @State private var input = ""
     @State private var friend = ""
-    @State private var token: String?
+    @State private var member: Member?
+    @State private var closing = false
+    @State private var deleted = false
+    @State private var day = 0
+    private let labels = ["오늘", "월요일", "화요일", "수요일", "목요일", "금요일", "토요일", "일요일"]
+    private var token: String? { member?.token }
     @State private var plan: Today?
     @State private var failure: MemberFailure?
     @State private var task: Task<Void, Never>?
@@ -125,7 +154,9 @@ struct MemberScreen: View {
 
     private func logout() {
         stop()
-        token = nil
+        member = nil
+        closing = false
+        day = 0
         input = ""
         friend = ""
         name = ""
@@ -139,12 +170,12 @@ struct MemberScreen: View {
                 if let secret {
                     let session = try await api.login(name, password: secret)
                     try Task.checkCancellation()
-                    token = session
+                    member = session
                     name = ""
                 }
                 guard let token else { throw MemberFailure.session }
                 while !Task.isCancelled {
-                    let result = try await api.fetch(token, friend: target)
+                    let result = try await api.fetch(token, friend: target, selected: day)
                     try Task.checkCancellation()
                     plan = result
                     try await Task.sleep(nanoseconds: 60_000_000_000)
@@ -163,35 +194,54 @@ struct MemberScreen: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text("오늘 시간표").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
-                if token == nil {
-                    TextField("회원 아이디", text: $name)
-                    SecureField("비밀번호", text: $password)
-                    Button("기존 회원 로그인") { load("", secret: password) }
-                        .disabled(task != nil || password.isEmpty)
+                if closing, let member {
+                    CloseAccount(api: api, member: member, cancel: {
+                        closing = false
+                        load(friend)
+                    }, done: {
+                        logout()
+                        deleted = true
+                    })
                 } else {
-                    Button("로그아웃", action: logout)
-                    TextField("팔로우한 친구 아이디", text: $input)
-                    Button("공개 시간표 보기") { load(input.trimmingCharacters(in: .whitespacesAndNewlines)) }
-                        .disabled(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    Button("내 시간표 보기") { input = ""; load("") }
-                    Text(friend.isEmpty ? "내 시간표" : "친구 시간표 · " + friend)
-                }
-                if let failure {
-                    Text(failure.rawValue)
-                    if failure == .eligibility, let token {
-                        Reverify(api: api, token: token) { load(friend) }
+                    Text(day == 0 ? "오늘 시간표" : "요일별 시간표").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                    if token == nil {
+                        if deleted { Text("회원 탈퇴가 완료되었습니다.") }
+                        TextField("회원 아이디", text: $name)
+                        SecureField("비밀번호", text: $password)
+                        Button("기존 회원 로그인") { deleted = false; load("", secret: password) }
+                            .disabled(task != nil || password.isEmpty)
+                    } else {
+                        Button("로그아웃", action: logout)
+                        TextField("팔로우한 친구 아이디", text: $input)
+                        Button("공개 시간표 보기") { load(input.trimmingCharacters(in: .whitespacesAndNewlines)) }
+                            .disabled(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        Button("내 시간표 보기") { input = ""; load("") }
+                        Menu("요일 선택 · " + labels[day]) {
+                            ForEach(labels.indices, id: \.self) { index in
+                                Button(labels[index]) { day = index; load(friend) }
+                            }
+                        }
+                        Text(friend.isEmpty ? "내 시간표" : "친구 시간표 · " + friend)
                     }
-                    if token != nil { Button("다시 시도") { load(friend) } }
-                } else if let plan, phase == .active {
-                    Text("서울 · " + hm(plan.minute))
-                    TodayContent(plan: plan)
-                } else if task != nil { ProgressView("확인 중…") }
+                    if let failure {
+                        Text(failure.rawValue)
+                        if failure == .eligibility, let token {
+                            Reverify(api: api, token: token) { load(friend) }
+                        }
+                        if token != nil { Button("다시 시도") { load(friend) } }
+                    } else if let plan, phase == .active {
+                        if plan.isToday { Text("서울 · " + hm(plan.minute)) }
+                        TodayContent(plan: plan)
+                    } else if task != nil { ProgressView("확인 중…") }
+                    if member != nil {
+                        Button("회원 탈퇴", role: .destructive) { stop(); closing = true }
+                    }
+                }
             }.padding(20).textFieldStyle(.roundedBorder).buttonStyle(.bordered)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
         }
         .onChange(of: phase) { state in
-            if state != .active { stop() }
+            if state != .active { closing = false; stop() }
             else if token != nil { load(friend) }
         }
         .onDisappear { logout() }

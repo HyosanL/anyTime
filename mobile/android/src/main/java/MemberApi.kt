@@ -38,13 +38,15 @@ private fun postJson(endpoint: String, token: String?, body: JSONObject): Pair<I
     }
 }
 
+class Member(val token: String, val uid: String, val name: String)
+
 class MemberApi(private val project: String, private val clientKey: String, private val post: Post = ::postJson) {
     init {
         require(project.matches(Regex("[a-z][a-z0-9-]{4,28}[a-z0-9]")))
         require(clientKey.matches(Regex("[A-Za-z0-9_-]+")))
     }
 
-    fun login(username: String, password: String): String {
+    fun login(username: String, password: String): Member {
         val name = username.trim()
         if (!name.matches(Regex("[A-Za-z0-9_]{3,20}")) || password.isEmpty()) throw MemberError(Issue.LOGIN)
         val (status, body) = post("https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=$clientKey",
@@ -55,7 +57,24 @@ class MemberApi(private val project: String, private val clientKey: String, priv
             429 -> Issue.BUSY
             else -> Issue.NETWORK
         })
-        return body.getString("idToken").also { require(it.isNotBlank()) }
+        val token = body.getString("idToken")
+        val uid = body.getString("localId")
+        require(token.isNotBlank() && uid.isNotBlank() && !body.isNull("localId") && !body.isNull("idToken"))
+        return Member(token, uid, name)
+    }
+
+    fun reauthenticate(member: Member, password: String): Member {
+        val fresh = login(member.name, password)
+        if (member.uid != fresh.uid) throw MemberError(Issue.SESSION)
+        return fresh
+    }
+
+    fun closeAccount(member: Member, fresh: Member) {
+        if (member.uid != fresh.uid || member === fresh) throw MemberError(Issue.SESSION)
+        val (status, body) = post("https://asia-northeast3-$project.cloudfunctions.net/deleteAccount",
+            fresh.token, JSONObject().put("data", JSONObject()))
+        if (status == 401) throw MemberError(Issue.SESSION)
+        check(status == 200 && !body.has("error") && body.optJSONObject("result")?.optString("status") == "OK")
     }
 
     fun reverify(token: String, latitude: Double, longitude: Double) {
@@ -68,8 +87,12 @@ class MemberApi(private val project: String, private val clientKey: String, priv
             throw MemberError(Issue.LOCATION)
     }
 
-    fun fetch(token: String, friend: String): Today {
+    fun fetch(token: String, friend: String, selected: Int? = null): Today {
         val data = JSONObject()
+        if (selected != null) {
+            require(selected in 1..7)
+            data.put("day", selected)
+        }
         if (friend.isNotEmpty()) data.put("friend", friend)
         val (status, body) = post("https://asia-northeast3-$project.cloudfunctions.net/mobileToday",
             token, JSONObject().put("data", data))
@@ -89,6 +112,8 @@ class MemberApi(private val project: String, private val clientKey: String, priv
             else -> throw MemberError(Issue.DENIED)
         }
         val day = result.getInt("day")
+        val currentDay = if (selected == null) day else result.getInt("today")
+        require(currentDay in 1..7 && (selected == null || selected == day))
         return requireNotNull(today(access, day, result.getInt("minute")) {
             val rows = result.getJSONArray("blocks")
             List(rows.length()) { i ->
@@ -96,6 +121,6 @@ class MemberApi(private val project: String, private val clientKey: String, priv
                 require(r.getInt("day") == day)
                 Block(day, r.getInt("startMin"), r.getInt("endMin"), r.getString("subject"), r.getString("room"))
             }
-        })
+        }).copy(isToday = day == currentDay)
     }
 }
