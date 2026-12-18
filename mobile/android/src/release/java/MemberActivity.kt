@@ -69,6 +69,11 @@ private fun MemberScreen(api: MemberApi, member: Member?, session: (Member?) -> 
         friend = target
         attempt++
     }
+    var courses by remember { mutableStateOf(false) }
+    if (courses && token != null) {
+        CourseScreen(api, token, { Reminders.clear(context) }) { courses = false; reload("") }
+        return
+    }
     var library by remember { mutableStateOf<Boolean?>(null) }
     val tables = library
     if (tables != null && token != null) {
@@ -185,6 +190,7 @@ private fun MemberScreen(api: MemberApi, member: Member?, session: (Member?) -> 
             Button(onClick = { reload(input.trim()) }, enabled = input.isNotBlank()) { Text("공개 시간표 보기") }
             OutlinedButton(onClick = { input = ""; reload("") }) { Text("내 시간표 보기") }
             OutlinedButton(onClick = { plan = null; library = true }) { Text("시간표 만들기 · 전환") }
+            OutlinedButton(onClick = { plan = null; courses = true }) { Text("정규 분반 · 강의평") }
             OutlinedButton(onClick = { plan = null; library = false }) { Text("익명 게시판") }
             if (notice.isNotEmpty()) Text(notice)
             WeekdayPicker(day) { day = it; reload(friend) }

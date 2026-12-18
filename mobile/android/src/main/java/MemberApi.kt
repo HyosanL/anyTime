@@ -44,8 +44,9 @@ private fun postJson(endpoint: String, token: String?, body: JSONObject): Pair<I
     }
 }
 
-data class LibraryItem(val id: String, val title: String, val detail: String, val selected: Boolean, val attachments: Int)
-data class LibraryPage(val semester: String, val items: List<LibraryItem>)
+data class CourseKey(val code: String, val year: Int, val term: Int, val number: Int)
+data class LibraryItem(val id: String, val title: String, val detail: String, val selected: Boolean, val attachments: Int, val course: CourseKey? = null)
+data class LibraryPage(val semester: String, val items: List<LibraryItem>, val table: String = "")
 data class Custom(val id: String, val version: String, val title: String, val room: String,
                   val startMin: Int, val endMin: Int)
 data class Editor(val table: String, val day: Int, val items: List<Custom>)
@@ -138,17 +139,55 @@ class MemberApi(private val project: String, private val clientKey: String, priv
     }
 
     fun library(token: String, action: String, id: String?): LibraryPage {
-        require(action in listOf("boards", "tables", "posts", "thread"))
-        require((id != null) == (action == "posts" || action == "thread"))
-        val result = service(token, "mobileLibrary", JSONObject().put("action", action).put("id", id))
+        require(action in listOf("boards", "tables", "posts", "thread", "search", "sections", "reviews"))
+        require((id != null) == (action !in listOf("boards", "tables")))
+        val result = service(token, "mobileLibrary", JSONObject().put("action", action).put(if (action == "search") "name" else "id", id))
         val rows = result.getJSONArray("items")
         val items = List(rows.length()) { index ->
             val row = rows.getJSONObject(index)
             LibraryItem(row.getString("id"), row.getString("title"), row.optString("detail"),
-                row.optBoolean("selected"), row.optInt("attachments"))
+                row.optBoolean("selected"), row.optInt("attachments"), row.optJSONObject("course")?.let { c ->
+                    CourseKey(c.getString("courseCode"), c.getInt("year"), c.getInt("term"), c.getInt("sectionNo"))
+                })
         }
         if (action == "thread") require(items.first().id == id)
-        return LibraryPage(result.optString("semester"), items)
+        return LibraryPage(result.optString("semester"), items, result.optString("table"))
+    }
+
+    fun changeSection(token: String, table: String, item: LibraryItem) {
+        require(table.isNotBlank())
+        val input = JSONObject().put("action", if (item.selected) "drop" else "enroll")
+            .put("table", table).put("id", item.id)
+        check(service(token, "mobileLibrary", input).getBoolean("ok"))
+    }
+
+    fun review(token: String, course: CourseKey, stars: Int, text: String, password: String) {
+        require(stars in 1..5 && text.isNotBlank() && text.length <= 3000 && password.isNotBlank() && password.length in 8..16)
+        val input = JSONObject().put("courseCode", course.code).put("year", course.year).put("term", course.term)
+            .put("sectionNo", course.number).put("overall", stars).put("courseComment", text).put("postPassword", password)
+        check(service(token, "createReview", input).getString("id").isNotBlank())
+    }
+
+    fun moderateReview(token: String, id: String, password: String?) {
+        val input = JSONObject().put("id", id)
+        if (password == null) check(service(token, "reportReview", input).getString("status") in listOf("OK", "DELETED", "ALREADY"))
+        else {
+            require(password.isNotBlank())
+            check(service(token, "deleteReview", input.put("postPassword", password)).getBoolean("deleted"))
+        }
+    }
+
+    fun image(token: String, id: String, index: Int): ByteArray {
+        require(index in 0..9)
+        val input = JSONObject().put("action", "image").put("id", id).put("index", index)
+        val encoded = service(token, "mobileLibrary", input).getString("image")
+        require(encoded.length <= 2796204)
+        return java.util.Base64.getDecoder().decode(encoded).also { require(it.size in 1..2097152) }
+    }
+
+    fun hide(token: String, id: String?) {
+        val input = JSONObject().put("action", if (id == null) "unhide" else "hide").put("id", id)
+        check(service(token, "mobileLibrary", input).getBoolean("ok"))
     }
 
     fun changeTable(token: String, semester: String, id: String?, name: String?) {

@@ -47,6 +47,53 @@ class MemberTest {
         assertEquals(1, requests)
     }
 
+    @Test fun catalogAndReviewActionsKeepExactTermAndSection() {
+        val routes = mutableListOf<String>()
+        val client = api { url, _, raw ->
+            val route = url.substringAfterLast('/')
+            val input = raw.getJSONObject("data")
+            routes.add(input.optString("action", route))
+            assertFalse(input.has("uid"))
+            if (route == "createReview") {
+                assertEquals(2, input.getInt("sectionNo"))
+                assertEquals(4, input.getInt("overall"))
+                assertFalse(input.has("professorCode"))
+            }
+            val course = JSONObject().put("courseCode", "sky").put("year", 2026).put("term", 1).put("sectionNo", 2)
+            val row = JSONObject().put("id", "sky_2026_1_2").put("title", "실습").put("course", course)
+            val output = JSONObject().put("table", "mine").put("items", org.json.JSONArray().put(row))
+                .put("ok", true).put("id", "review").put("status", "OK").put("deleted", true)
+            200 to JSONObject().put("result", output)
+        }
+        client.library("self", "search", "실습")
+        val page = client.library("self", "sections", "sky")
+        val item = page.items.single()
+        client.changeSection("self", page.table, item)
+        client.changeSection("self", page.table, item.copy(selected = true))
+        val key = requireNotNull(item.course)
+        assertThrows(IllegalArgumentException::class.java) { client.review("self", key, 6, "실습", "synthetic") }
+        client.review("self", key, 4, "실습", "synthetic")
+        client.moderateReview("self", "r", null)
+        client.moderateReview("self", "r", "synthetic")
+        client.hide("self", "p")
+        client.hide("self", null)
+        assertEquals(listOf("search", "sections", "enroll", "drop", "createReview", "reportReview",
+            "deleteReview", "hide", "unhide"), routes)
+    }
+
+    @Test fun attachmentHasNoClientStoragePath() {
+        val client = api { _, _, raw ->
+            val input = raw.getJSONObject("data")
+            assertEquals(3, input.length())
+            assertEquals("image", input.getString("action"))
+            assertEquals("p", input.getString("id"))
+            assertEquals(0, input.getInt("index"))
+            200 to JSONObject().put("result", JSONObject().put("image", "AQID"))
+        }
+        assertArrayEquals(byteArrayOf(1, 2, 3), client.image("self", "p", 0))
+        assertThrows(IllegalArgumentException::class.java) { client.image("self", "p", 10) }
+    }
+
     @Test fun ownerSession() {
         val client = api { url, token, payload ->
             if (token == null) {

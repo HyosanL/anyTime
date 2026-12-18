@@ -36,7 +36,7 @@ foreach ($variant in 'debug','release') {
                 } finally { $stream.Dispose(); $buffer.Dispose() }
             }
             if ($found.ContainsKey('TodayActivity') -ne $preview) { throw "Unexpected preview entry in $name" }
-            foreach ($class in 'MemberActivity','ClassEditorKt','SharingKt','AccountKt','ReverifyKt','AccessKt','ReminderReceiver','ReminderKt','LibraryKt') {
+            foreach ($class in 'MemberActivity','ClassEditorKt','SharingKt','AccountKt','ReverifyKt','AccessKt','ReminderReceiver','ReminderKt','LibraryKt','CoursesKt','AttachmentKt') {
                 if ($found.ContainsKey($class) -eq $preview) { throw "Unexpected $class placement in $name" }
             }
             if ($found.ContainsKey('TodayTest') -or $found.ContainsKey('MemberTest')) { throw "Tests in $name" }

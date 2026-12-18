@@ -30,9 +30,9 @@ fun LibraryScreen(api: MemberApi, token: String, tables: Boolean, switched: () -
         list = null; error = ""; message = note; text = ""; password = ""; confirm = null; report = false
         attempt++
     }
-    fun save(note: String, write: () -> Unit) {
+    fun save(note: String, hiding: Boolean = false, write: () -> Unit) {
         if (busy) return
-        val returnToList = post != null && confirm != null && confirm == list?.items?.firstOrNull()
+        val returnToList = hiding || (post != null && confirm != null && confirm == list?.items?.firstOrNull())
         busy = true
         list = null
         password = ""
@@ -79,12 +79,19 @@ fun LibraryScreen(api: MemberApi, token: String, tables: Boolean, switched: () -
         val page = list ?: return@Column
         if (page.items.isEmpty()) Text(if (tables) "첫 시간표를 만들면 확정 시간표가 됩니다." else "아직 등록된 항목이 없습니다.")
         if (tables) Text("확정 시간표가 내 수업과 공유 화면에 표시됩니다. 공개 설정은 유지됩니다.")
+        if (action == "boards") TextButton(onClick = {
+            save("숨긴 글을 다시 표시합니다.") { api.hide(token, null) }
+        }) { Text("숨긴 게시글 모두 다시 표시") }
+        if (action == "thread") TextButton(onClick = {
+            val id = requireNotNull(post)
+            save("게시글을 숨겼습니다.", hiding = true) { api.hide(token, id) }
+        }) { Text("내 목록에서 이 글 숨기기") }
         page.items.forEachIndexed { index, item ->
             if (action == "thread") {
                 HorizontalDivider()
                 Text(item.title, style = MaterialTheme.typography.titleMedium)
                 Text(item.detail)
-                if (item.attachments > 0) Text("첨부 이미지 ${item.attachments}개 · 미리보기 미지원")
+                if (index == 0 && item.attachments > 0) Attachment(api, token, item.id, item.attachments)
                 if (index == 0) TextButton(onClick = { report = true }) { Text("게시글 신고") }
                 TextButton(onClick = { password = ""; confirm = item }) { Text(if (index == 0) "게시글 삭제" else "댓글 삭제") }
             } else if (item.selected) Text("확정 · " + item.title)
