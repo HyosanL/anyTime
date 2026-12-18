@@ -48,15 +48,25 @@ for (const root of ['android/src', 'ios/Sources']) {
   }
 }
 assert.doesNotMatch(read('android/src/debug/AndroidManifest.xml') + read('android/src/main/AndroidManifest.xml'),
-  /INTERNET|ACCESS_\w+_LOCATION/)
+  /INTERNET|ACCESS_\w+_LOCATION|POST_NOTIFICATIONS/)
+const manifest = read('android/src/release/AndroidManifest.xml')
+assert.match(manifest, /android\.permission\.POST_NOTIFICATIONS/)
+assert.match(manifest, /<receiver\s+android:name="\.ReminderReceiver"\s+android:exported="false"/)
+assert.doesNotMatch(manifest, /SCHEDULE_EXACT_ALARM|USE_EXACT_ALARM|ACCESS_BACKGROUND_LOCATION/)
+for (const path of ['ios/Sources/Access.swift', 'ios/Sources/Reminder.swift']) {
+  assert.match(read(path), /^#if !DEBUG[\s\S]*#endif\s*$/)
+}
 assert.doesNotMatch(read('android/build.gradle'), /browserhelper/)
 for (const path of ['ios/Sources/Member.swift', 'android/src/main/java/MemberApi.kt']) {
   const source = read(path)
   assert.match(source, /identitytoolkit\.googleapis\.com\/v1\/accounts:signInWithPassword/)
   assert.match(source, /cloudfunctions\.net\/mobileToday/)
   assert.match(source, /cloudfunctions\.net\/geoVerify/)
-  for (const name of ['editMobileClass', 'setMobileSharing', 'deleteAccount']) {
+  for (const name of ['editMobileClass', 'setMobileSharing', 'deleteMobileAccount']) {
     assert.ok(source.includes('cloudfunctions.net/' + name), path + ' missing ' + name)
+  }
+  for (const name of ['signup', 'issueMobileRecovery', 'recoverMobileAccount']) {
+    assert.ok(source.includes('"' + name + '"'), path + ' missing ' + name)
   }
   assert.doesNotMatch(source, /refreshToken|console\.log|println\(|print\(/)
 }

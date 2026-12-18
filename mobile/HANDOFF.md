@@ -30,7 +30,7 @@ Linux·macOS에서는 다음 명령을 실행한다.
 ./mobile/gradlew -p mobile/jvm check --no-daemon
 ```
 
-현재 기준은 서버 34개와 Kotlin 13개 통과다. 테스트 수가 달라지면 변경 이력과 실패·건너뜀을 확인한다. Git 작업 상태는 비어 있어야 한다. 브랜치 정리 후에는 인계 기록의 승인된 커밋이나 태그를 사용한다. 큰 변경을 시작하기 전에 해당 커밋과 도구 버전을 기록한다.
+현재 기준은 서버 39개와 Kotlin 17개 통과다. 테스트 수가 달라지면 변경 이력과 실패·건너뜀을 확인한다. Git 작업 상태는 비어 있어야 한다. 브랜치 정리 후에는 인계 기록의 승인된 커밋이나 태그를 사용한다. 큰 변경을 시작하기 전에 해당 커밋과 도구 버전을 기록한다.
 
 Gradle Wrapper 8.13이 배포 ZIP의 SHA-256을 확인한다. [Gradle 공식 체크섬](https://gradle.org/release-checksums/)과 mobile/gradle/wrapper/gradle-wrapper.properties를 대조한다. 이번 wrapper JAR의 SHA-256은 `81a82aaea5abcc8ff68b3dfcb58b3c3c429378efd98e7433460610fecd7ae45f`다. 해시가 다르면 실행을 중단하고 저장소 이력과 공식 배포본을 확인한다. 캐시가 준비된 뒤에는 Gradle에 --offline을 추가해 다시 검사할 수 있다.
 
@@ -75,7 +75,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Extraction failed' }
 
 - Debug는 합성 자료만 표시한다. Release는 회원 설정이 비면 준비 중 화면만 표시한다. 이 상태의 산출물은 회원 테스트에 배포하지 않는다.
 - 별도 시험 프로젝트의 프로젝트 ID와 공개 클라이언트 키를 각각 ANYTIME_MEMBER_PROJECT와 ANYTIME_MEMBER_CLIENT로 전달한다. Android는 프로세스 환경 변수, iOS는 Release 빌드 설정을 쓴다. iOS에서 비공개 xcconfig를 지정할 경우 빌드 시 -xcconfig로 주입하고 Git에 추가하지 않는다. 공개 클라이언트 설정은 앱에서 추출할 수 있으므로 API 제한 및 서버 검증을 유지한다.
-- 시험 환경의 Auth, Firestore 규칙·인덱스, 현재 학기·교시·분반과 합성 회원, 함수 리전 asia-northeast3를 대조한다. mobileToday, editMobileClass, setMobileSharing, geoVerify, deleteAccount가 같은 시험 프로젝트를 가리켜야 한다. 신규 함수는 이 작업에서 배포하지 않았다. 실제 계정, 가입 코드, 위치 기록과 실사진을 쓰지 않는다.
+- 시험 환경의 Auth, Firestore 규칙·인덱스, 현재 학기·교시·분반과 합성 회원, 함수 리전 asia-northeast3를 대조한다. mobileToday, editMobileClass, setMobileSharing, geoVerify, signup, issueMobileRecovery, recoverMobileAccount, deleteMobileAccount가 같은 시험 프로젝트를 가리켜야 한다. 신규 함수는 이 작업에서 배포하지 않았다. 실제 계정, 가입 코드, 위치 기록과 실사진을 쓰지 않는다.
 - 서버 관리자 키, 서명 파일, OAuth 토큰, 복구 코드와 비밀번호를 저장소·채팅·빌드 로그에 넣지 않는다. 필요한 권한은 각 콘솔에서 개인별로 부여한다. 인계 기록에는 조직 금고의 항목명과 담당 역할만 적는다.
 
 ## 3. 재현 빌드
@@ -110,7 +110,7 @@ bash mobile/check.sh ios
 2. Android Studio에서 mobile/android를 열고 Generate Signed Bundle / APK → Android App Bundle에서 올바른 모듈과 Release를 선택한다. 승인된 업로드 키를 조직 금고에서 연결한다. [Play 앱 서명](https://developer.android.com/studio/publish/app-signing) 인증서와 업로드 인증서를 구분한다. 업로드용 AAB를 jarsigner -verify로 검증하고 인증서 지문과 파일 SHA-256을 기록한다.
 3. [Play Console 내부 테스트](https://support.google.com/googleplay/android-developer/answer/9845334)에서 기존 앱과 내부 트랙, 테스터 그룹을 확인한다. 새 버전의 서명된 AAB와 변경 내역을 넣고 경고를 검토한 뒤 승인된 내부 테스트에만 배포한다. 참여 링크는 승인된 테스터에게만 전달한다.
 4. iOS는 생성된 AnyTime 프로젝트에서 팀과 서명, Release 구성, 실제 앱 식별자와 빌드 번호를 확인한다. Xcode에서 일반 iOS 기기를 대상으로 Product → Archive 후 Organizer에서 검증한다. 승인된 빌드만 App Store Connect에 업로드한다. 처리 완료 후 [TestFlight 내부 테스터](https://developer.apple.com/help/app-store-connect/test-a-beta-version/add-internal-testers/) 그룹과 대상 빌드를 선택하고 자동 배포 범위를 확인한다. 외부 테스트나 공개 심사로 넘어가지 않는다.
-5. 두 플랫폼에서 새 설치·기존 버전 업데이트·복귀·로그아웃·공유 철회·오프라인을 합성 회원으로 확인한다. 탈퇴 검사는 폐기 가능한 합성 회원에 한정한다. 기기 결과를 받기 전에는 설치 검증을 완료 표시하지 않는다.
+5. 두 플랫폼에서 새 설치·기존 버전 업데이트·복귀·로그아웃·공유 철회·오프라인을 합성 회원으로 확인한다. 탈퇴 검사는 폐기 가능한 합성 회원에 한정한다. 가입 위치 거부·재시도, 복구 코드 재발급·동시 사용과 만료, 비밀번호 변경 후 기존 토큰 거부, 탈퇴 취소·성공·응답 유실을 점검한다. 삭제 요청은 자동 재전송하지 않는다. 알림 권한 거부, 예약 교체, 로그아웃·계정 전환, 잠금 화면과 배터리 절약 상태를 확인한다. 기기 결과를 받기 전에는 설치 검증을 완료 표시하지 않는다.
 
 ## 5. 역할과 권한 인계
 
