@@ -1,5 +1,22 @@
 import Foundation
 
+struct LibraryItem: Decodable {
+    let id, title: String
+    let detail: String?
+    let selected: Bool?
+    let attachments: Int?
+}
+
+struct LibraryPage: Decodable {
+    let semester: String?
+    let items: [LibraryItem]
+}
+
+func validPublication(_ content: String, _ password: String) -> Bool {
+    !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && content.utf16.count <= 3000 &&
+        !password.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (8...16).contains(password.utf16.count)
+}
+
 struct Block: Decodable, Equatable {
     let day, startMin, endMin: Int
     let subject, room: String

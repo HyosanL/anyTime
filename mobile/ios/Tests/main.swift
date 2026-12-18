@@ -42,6 +42,12 @@ for text in ["24:01", "-1:00", "09:60", "12:00"] {
     precondition((try? editor.change(nil, draft: invalid)) == nil)
 }
 
+let libraryJSON = #"{"items":[{"id":"p","title":"공지","detail":"실습","attachments":1}]}"#
+let page = try JSONDecoder().decode(LibraryPage.self, from: Data(libraryJSON.utf8))
+precondition(page.items.first?.detail == "실습" && page.items.first?.attachments == 1)
+precondition(validPublication("실습", "synthetic"))
+precondition(!validPublication("  ", "synthetic"))
+precondition(!validPublication("실습", "short"))
 let proof = String(repeating: "A", count: 32)
 precondition(validInput("sample", "synthetic", "synthetic", proof, join: false))
 precondition(!validInput("sample", "synthetic", "different", proof, join: true))

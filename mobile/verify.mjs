@@ -53,7 +53,7 @@ const manifest = read('android/src/release/AndroidManifest.xml')
 assert.match(manifest, /android\.permission\.POST_NOTIFICATIONS/)
 assert.match(manifest, /<receiver\s+android:name="\.ReminderReceiver"\s+android:exported="false"/)
 assert.doesNotMatch(manifest, /SCHEDULE_EXACT_ALARM|USE_EXACT_ALARM|ACCESS_BACKGROUND_LOCATION/)
-for (const path of ['ios/Sources/Access.swift', 'ios/Sources/Reminder.swift']) {
+for (const path of ['ios/Sources/Access.swift', 'ios/Sources/Reminder.swift', 'ios/Sources/Library.swift']) {
   assert.match(read(path), /^#if !DEBUG[\s\S]*#endif\s*$/)
 }
 assert.doesNotMatch(read('android/build.gradle'), /browserhelper/)
@@ -65,7 +65,7 @@ for (const path of ['ios/Sources/Member.swift', 'android/src/main/java/MemberApi
   for (const name of ['editMobileClass', 'setMobileSharing', 'deleteMobileAccount']) {
     assert.ok(source.includes('cloudfunctions.net/' + name), path + ' missing ' + name)
   }
-  for (const name of ['signup', 'issueMobileRecovery', 'recoverMobileAccount']) {
+  for (const name of ['mobileLibrary', 'createPost', 'createComment', 'boardReact', 'deletePost', 'deleteComment', 'signup', 'issueMobileRecovery', 'recoverMobileAccount']) {
     assert.ok(source.includes('"' + name + '"'), path + ' missing ' + name)
   }
   assert.doesNotMatch(source, /refreshToken|console\.log|println\(|print\(/)

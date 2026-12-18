@@ -2,6 +2,7 @@
 import SwiftUI
 
 enum MemberFailure: String, Error {
+    case restricted = "이용 권한이 없거나 삭제된 항목입니다."
     case signup = "가입 코드와 허용 구역, 아이디를 확인해 주세요."
     case exists = "이미 사용 중인 아이디입니다."
     case recovery = "아이디와 복구 코드를 확인해 주세요. 발급이 제한된 계정은 지원팀에 문의하세요."
@@ -59,6 +60,7 @@ struct MemberAPI {
             if status == 429 { throw MemberFailure.busy }
             if status == 401 { throw MemberFailure.session }
             if let status, status >= 500 { throw MemberFailure.network }
+            if address.hasSuffix("/mobileLibrary") && (status == 403 || status == 404) { throw MemberFailure.restricted }
             if address.hasSuffix("/signup") { throw status == 409 ? MemberFailure.exists : MemberFailure.signup }
             if address.hasSuffix("/recoverMobileAccount") || address.hasSuffix("/issueMobileRecovery") {
                 throw MemberFailure.recovery
@@ -84,6 +86,29 @@ struct MemberAPI {
         guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               json["error"] == nil, let result = json["result"] as? [String: Any] else { throw MemberFailure.network }
         return result
+    }
+
+    func library(_ token: String, action: String, id: String?) async throws -> LibraryPage {
+        var input = ["action": action]
+        if let id { input["id"] = id }
+        let data = try await post("https://asia-northeast3-\(project).cloudfunctions.net/mobileLibrary", ["data": input], token: token)
+        struct Response: Decodable { let result: LibraryPage }
+        let page = try JSONDecoder().decode(Response.self, from: data).result
+        if action == "thread" && page.items.first?.id != id { throw MemberFailure.restricted }
+        return page
+    }
+
+    func libraryWrite(_ token: String, route: String, input: [String: Any]) async throws {
+        let result = try await access(route, input, token: token)
+        let success: Bool
+        switch route {
+        case "mobileLibrary": success = result["ok"] as? Bool == true
+        case "createPost", "createComment": success = (result["id"] as? String)?.isEmpty == false
+        case "deletePost", "deleteComment": success = result["deleted"] as? Bool == true
+        case "boardReact": success = ["OK", "DELETED", "ALREADY"].contains(result["status"] as? String ?? "")
+        default: success = false
+        }
+        guard success else { throw MemberFailure.network }
     }
 
     func signup(_ name: String, password: String, code: String, lat: Double, lng: Double) async throws {
@@ -207,6 +232,7 @@ struct MemberScreen: View {
     @State private var friend = ""
     @State private var member: Member?
     @State private var route: Route?
+    @State private var tables: Bool?
     @State private var editing: EditableDay?
     @State private var changing = false
     @State private var notice = ""
@@ -220,6 +246,7 @@ struct MemberScreen: View {
     @State private var task: Task<Void, Never>?
 
     private func stop() {
+        tables = nil
         editing = nil
         changing = false
         task?.cancel()
@@ -294,7 +321,9 @@ struct MemberScreen: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                if let route {
+                if let tables, let token {
+                    LibraryScreen(api: api, token: token, tables: tables, switched: { alerts.clear() }) { load("") }
+                } else if let route {
                     AccessScreen(api: api, member: member, route: route) { message in
                         self.route = nil
                         deleted = false
@@ -329,6 +358,8 @@ struct MemberScreen: View {
                         TextField("팔로우한 친구 아이디", text: $input)
                         Button("공개 시간표 보기") { load(input.trimmingCharacters(in: .whitespacesAndNewlines)) }
                             .disabled(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        Button("시간표 만들기 · 전환") { stop(); tables = true }
+                        Button("익명 게시판") { stop(); tables = false }
                         Button("내 시간표 보기") { input = ""; load("") }
                         if !notice.isEmpty { Text(notice) }
                         Menu("요일 선택 · " + labels[day]) {
@@ -368,7 +399,7 @@ struct MemberScreen: View {
         }
         .onChange(of: phase) { state in
             if state == .background { route = nil; closing = false; stop() }
-            else if state == .active && route == nil && !closing && editing == nil && token != nil && !changing && task == nil {
+            else if state == .active && tables == nil && route == nil && !closing && editing == nil && token != nil && !changing && task == nil {
                 load(friend)
             }
         }
