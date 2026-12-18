@@ -1,0 +1,135 @@
+# 애타 네이티브 앱 후임자 인계
+
+이 문서의 시작점은 GitHub의 공개 소스다. 전임자의 PC, 개인 계정, 빌드 캐시, 실제 회원 자료 없이 검사할 수 있다. 검토 중인 변경은 [PR #12](https://github.com/rokafaapp/anyTime/pull/12)에 있다. 한국에서 무료로 설치하며 기존 회원 자격은 서버가 확인한다. 스토어 등록 여부와 서명 주체는 콘솔에서 확인하기 전까지 미확정이다.
+
+## 1. 새로 받은 소스 확인
+
+Git, Node.js 22와 npm, JDK 17을 준비한다. 첫 실행은 GitHub와 공개 패키지 저장소에 인터넷으로 연결한다. Mac 없음, USB 연결 불가, 내부 동일 네트워크 접근 불가 조건에서도 다음 검사는 가능하다. 시크릿, Firebase 로그인, Android SDK, 휴대폰은 필요 없다.
+
+```sh
+git clone --single-branch --branch store-readiness https://github.com/rokafaapp/anyTime.git
+cd anyTime
+git rev-parse HEAD
+git status --short
+node --version
+java -version
+node mobile/verify.mjs
+npm ci --prefix firebase/functions --ignore-scripts --no-audit --no-fund
+npm test --prefix firebase/functions
+```
+
+Windows PowerShell에서 다음 명령을 실행한다.
+
+```powershell
+.\mobile\gradlew.bat -p mobile/jvm check --no-daemon
+```
+
+Linux·macOS에서는 다음 명령을 실행한다.
+
+```sh
+./mobile/gradlew -p mobile/jvm check --no-daemon
+```
+
+현재 기준은 서버 34개와 Kotlin 13개 통과다. 테스트 수가 달라지면 변경 이력과 실패·건너뜀을 확인한다. Git 작업 상태는 비어 있어야 한다. 브랜치 정리 후에는 인계 기록의 승인된 커밋이나 태그를 사용한다. 큰 변경을 시작하기 전에 해당 커밋과 도구 버전을 기록한다.
+
+Gradle Wrapper 8.13이 배포 ZIP의 SHA-256을 확인한다. [Gradle 공식 체크섬](https://gradle.org/release-checksums/)과 mobile/gradle/wrapper/gradle-wrapper.properties를 대조한다. 이번 wrapper JAR의 SHA-256은 `81a82aaea5abcc8ff68b3dfcb58b3c3c429378efd98e7433460610fecd7ae45f`다. 해시가 다르면 실행을 중단하고 저장소 이력과 공식 배포본을 확인한다. 캐시가 준비된 뒤에는 Gradle에 --offline을 추가해 다시 검사할 수 있다.
+
+### 첫 다운로드에 실패할 때
+
+Gradle 배포 서버 리디렉션에서 시간 초과가 나면 외부 연결을 확인한다. Windows의 새 복제본에서는 다음처럼 현재 검사 동안만 IPv4를 우선해 다시 실행하니 통과했다.
+
+```powershell
+$previous = $env:JAVA_OPTS
+try {
+    $env:JAVA_OPTS = "$previous -Djava.net.preferIPv4Stack=true"
+    .\mobile\gradlew.bat -p mobile/jvm check --no-daemon --max-workers 2
+    if ($LASTEXITCODE -ne 0) { throw 'JVM tests failed' }
+} finally {
+    $env:JAVA_OPTS = $previous
+}
+```
+
+Windows에서는 아래처럼 공식 배포 ZIP을 직접 받아 고정된 해시를 검증할 수도 있다. 빈 도구 디렉터리를 만들어 사용하므로 기존 캐시나 전임자의 설치 경로에 의존하지 않는다. Maven Central 연결은 여전히 필요하다.
+
+```powershell
+$tools = New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString()))
+$zip = Join-Path $tools.FullName 'gradle.zip'
+curl.exe -fL --retry 2 https://downloads.gradle.org/distributions/gradle-8.13-bin.zip -o $zip
+if ($LASTEXITCODE -ne 0) { throw 'Download failed' }
+if ((Get-FileHash $zip).Hash -ne '20f1b1176237254a6fc204d8434196fa11a4cfb387567519c61556e8710aed78') { throw 'Checksum mismatch' }
+tar.exe -xf $zip -C $tools.FullName
+if ($LASTEXITCODE -ne 0) { throw 'Extraction failed' }
+& (Join-Path $tools.FullName 'gradle-8.13/bin/gradle.bat') -p mobile/jvm check --no-daemon
+```
+
+## 2. 앱 식별자와 서버 연결
+
+| 구분 | Android | iPhone |
+|---|---|---|
+| 회원용 Release | app.rokafa.anytime | app.rokafa.anytime |
+| 합성 자료 Debug | app.rokafa.anytime.preview | app.rokafa.anytime.preview |
+| 설정 원본 | android/build.gradle | ios/project.yml 및 ios/Member.plist |
+| 최초 버전 설정 | versionCode 1, versionName 1.0.0 | CURRENT_PROJECT_VERSION 1, MARKETING_VERSION 1.0.0 |
+
+콘솔에 기존 앱이 있으면 등록된 식별자, 팀과 서명 이력을 먼저 대조한다. 값이 다르면 신규 앱을 만들거나 식별자를 바꾸지 말고 소유자와 기존 앱 업데이트 경로부터 확인한다. 테스트 빌드도 이전 업로드보다 높은 빌드 번호를 두 플랫폼 원본에 반영한다.
+
+- Debug는 합성 자료만 표시한다. Release는 회원 설정이 비면 준비 중 화면만 표시한다. 이 상태의 산출물은 회원 테스트에 배포하지 않는다.
+- 별도 시험 프로젝트의 프로젝트 ID와 공개 클라이언트 키를 각각 ANYTIME_MEMBER_PROJECT와 ANYTIME_MEMBER_CLIENT로 전달한다. Android는 프로세스 환경 변수, iOS는 Release 빌드 설정을 쓴다. iOS에서 비공개 xcconfig를 지정할 경우 빌드 시 -xcconfig로 주입하고 Git에 추가하지 않는다. 공개 클라이언트 설정은 앱에서 추출할 수 있으므로 API 제한 및 서버 검증을 유지한다.
+- 시험 환경의 Auth, Firestore 규칙·인덱스, 현재 학기·교시·분반과 합성 회원, 함수 리전 asia-northeast3를 대조한다. mobileToday, editMobileClass, setMobileSharing, geoVerify, deleteAccount가 같은 시험 프로젝트를 가리켜야 한다. 신규 함수는 이 작업에서 배포하지 않았다. 실제 계정, 가입 코드, 위치 기록과 실사진을 쓰지 않는다.
+- 서버 관리자 키, 서명 파일, OAuth 토큰, 복구 코드와 비밀번호를 저장소·채팅·빌드 로그에 넣지 않는다. 필요한 권한은 각 콘솔에서 개인별로 부여한다. 인계 기록에는 조직 금고의 항목명과 담당 역할만 적는다.
+
+## 3. 재현 빌드
+
+### Android
+
+승인된 Android SDK 36 환경에서 JDK 17과 저장소의 Wrapper를 사용한다. SDK 경로는 환경의 ANDROID_HOME 또는 추적하지 않는 local.properties로 지정한다. PowerShell에서는 루트에서 아래 명령을 실행한다.
+
+```powershell
+.\mobile\gradlew.bat -p mobile/android testDebugUnitTest assembleDebug bundleRelease --no-daemon
+```
+
+Bash와 unzip이 있으면 `bash mobile/check.sh android`로 테스트·빌드와 합성 자료 분리를 함께 검사한다. 산출물은 mobile/android/build/outputs/apk/debug 및 mobile/android/build/outputs/bundle/release에 생긴다. Debug에만 assets/today.json이 있어야 한다. 새로 만든 Release 번들은 서명 전 상태다. [로컬 검사 기록](ROADMAP.md)에 있는 수동 조립 APK·AAB는 스토어에 올리지 않는다.
+
+### iPhone
+
+현재 환경에서는 Xcode 빌드를 검증할 수 없다. 조직이 승인한 macOS 환경에서 Xcode 26 이상과 XcodeGen 버전을 기록하고 루트에서 아래 명령을 실행한다.
+
+```sh
+xcodebuild -version
+xcodegen --version
+bash mobile/check.sh ios
+```
+
+이 스크립트는 Swift 모델 테스트, Xcode 프로젝트 생성, Debug·Release 무서명 빌드와 합성 자료 분리를 검사한다. Release만 확인하려면 bash mobile/ios/compile.sh를 사용한다. 생성된 xcodeproj는 커밋하지 않는다. 설정 변경은 project.yml에 남긴다. 앱 식별자와 권한 설명, Release의 today.json 부재 및 시험용 프로젝트 연결을 미리 확인한다.
+
+## 4. 승인 후 수동 시험 배포
+
+아래는 향후 담당자가 별도로 승인받은 경우의 절차다. 빌드 검사 명령은 업로드하지 않는다. 심사 제출·공개 출시·가격 설정·계약 동의·결제는 인계 검증에서 제외한다.
+
+1. 소스 커밋, 앱 식별자, 버전, 서명 인증서 지문, 대상 시험 서버, 제한된 테스터 목록, 중단 담당자와 직전 정상 빌드를 비공개 기록에 남긴다. 변경 내역과 [시험 절차](README.md)를 대조한다. 관리 권한이나 시험 서버가 확인되지 않으면 여기서 중지한다.
+2. Android Studio에서 mobile/android를 열고 Generate Signed Bundle / APK → Android App Bundle에서 올바른 모듈과 Release를 선택한다. 승인된 업로드 키를 조직 금고에서 연결한다. [Play 앱 서명](https://developer.android.com/studio/publish/app-signing) 인증서와 업로드 인증서를 구분한다. 업로드용 AAB를 jarsigner -verify로 검증하고 인증서 지문과 파일 SHA-256을 기록한다.
+3. [Play Console 내부 테스트](https://support.google.com/googleplay/android-developer/answer/9845334)에서 기존 앱과 내부 트랙, 테스터 그룹을 확인한다. 새 버전의 서명된 AAB와 변경 내역을 넣고 경고를 검토한 뒤 승인된 내부 테스트에만 배포한다. 참여 링크는 승인된 테스터에게만 전달한다.
+4. iOS는 생성된 AnyTime 프로젝트에서 팀과 서명, Release 구성, 실제 앱 식별자와 빌드 번호를 확인한다. Xcode에서 일반 iOS 기기를 대상으로 Product → Archive 후 Organizer에서 검증한다. 승인된 빌드만 App Store Connect에 업로드한다. 처리 완료 후 [TestFlight 내부 테스터](https://developer.apple.com/help/app-store-connect/test-a-beta-version/add-internal-testers/) 그룹과 대상 빌드를 선택하고 자동 배포 범위를 확인한다. 외부 테스트나 공개 심사로 넘어가지 않는다.
+5. 두 플랫폼에서 새 설치·기존 버전 업데이트·복귀·로그아웃·공유 철회·오프라인을 합성 회원으로 확인한다. 탈퇴 검사는 폐기 가능한 합성 회원에 한정한다. 기기 결과를 받기 전에는 설치 검증을 완료 표시하지 않는다.
+
+## 5. 역할과 권한 인계
+
+| 범위 | 기존 책임자와 후임자가 함께 할 일 | 후임자가 독립적으로 확인할 증거 |
+|---|---|---|
+| GitHub | 조직 소유자와 복구 담당자를 확인하고 필요한 저장소 역할만 초대한다. 보호 브랜치, 리뷰, Actions 환경과 배포 승인자를 대조한다. | 새 clone의 커밋, 테스트 결과와 비공개 설정을 제외한 검토 PR |
+| Google Play | 계정 소유자 또는 관리자가 [사용자와 권한](https://support.google.com/googleplay/android-developer/answer/9844686)에서 해당 앱의 테스트 트랙 출시·테스터 관리 범위만 지정한다. 소유권·결제·프로덕션 권한은 분리한다. | 기존 앱과 내부 트랙 열람, Play 앱·업로드 인증서 지문 대조 |
+| Apple | Account Holder가 팀 유형과 법적 책임자를 확인한다. Admin은 [역할 권한표](https://developer.apple.com/help/app-store-connect/reference/account-management/role-permissions/)에 따라 Developer 또는 App Manager를 앱 범위로 초대하고 서명 리소스 접근은 별도 확인한다. | 올바른 Team ID, Bundle ID, 인증서·프로파일과 TestFlight 그룹 접근 |
+| Firebase·Google Cloud | Auth·Firestore·Functions·로그·Secret Manager·배포 계정·과금 권한을 분리한다. 시험 프로젝트 읽기와 배포 역할을 구분하고 서비스 계정 및 App Check 의존성을 목록화한다. | 합성 계정의 허용·거부 결과와 프로젝트·리전, 규칙·인덱스·함수 버전 기록 |
+| 운영 지원 | DNS·웹 호스팅·파일 저장소·문의·삭제 접수함·알림 발송과 비상 복구 담당자를 확인한다. | 도메인 이전 전 점검표, 접수 채널과 복원 훈련 기록 |
+
+개인의 로그인, 개인 이메일 계정이나 2단계 인증 수단은 공유하지 않는다. Apple 조직 멤버십은 [Account Holder 이전 절차](https://developer.apple.com/help/account/access/transfer-the-account-holder-role/)와 자격을 확인한다. 개인 계정이면 역할 초대로 소유권이 승계된다고 가정하지 않는다. 콘솔의 공식 이전 가능 여부와 연동 서비스 이전 조건을 먼저 확인한다.
+
+**배포 주의** 이 저장소는 main에서 firebase/** 또는 Firebase 배포 워크플로 파일을 변경하면 [배포 워크플로](../.github/workflows/deploy-firebase.yml)가 작동할 수 있다. 인계 확인을 위해 main에 병합하거나 수동 실행하지 않는다. PR 검토와 운영 배포 승인을 분리한다.
+
+## 6. 복구와 전임자 권한 회수
+
+1. 졸업 전에 후임자가 본인 계정과 독립적인 복구 수단으로 접근한다. 기존 소유자 한 명만 남은 상태에서 그 계정을 먼저 제거하지 않는다. 비공개 기록에 역할·권한 만료일·대체 담당자·검증 날짜를 남긴다.
+2. 업로드 키 분실 시 Play 앱 서명 사용 여부를 확인한다. 해당되는 경우 권한 있는 담당자가 공식 업로드 키 재설정 절차를 진행한다. 자체 보관 앱 서명 키 분실은 별도 사고로 취급하고 임의로 새 키를 생성해 업데이트하지 않는다. Apple 서명 문제는 팀에서 인증서·프로파일 의존성 및 이전 빌드 영향부터 확인한다.
+3. 시험 배포 장애는 추가 배포를 멈추고 테스터 접근을 제한한다. 이미 설치된 앱은 즉시 회수되지 않는다. 직전 정상 커밋을 더 높은 빌드 번호로 재빌드해 같은 시험 트랙에서 확인한다. 서버는 호환되는 함수·규칙·인덱스 버전을 함께 검토하고, 실제 복원은 별도 승인 후 진행한다.
+4. 후임자 검증이 끝나면 전임자의 GitHub 팀·배포 환경·클라우드 IAM·스토어·호스팅·금고·지원함 권한을 회수한다. 개인 토큰·세션을 철회하고 노출 가능성이 있는 자격 증명은 새 값 적용과 검증 후 이전 값을 폐기한다. 공용 서명 키·서비스 계정을 일괄 삭제하지 않는다.
+5. 권한 회수 후 후임자가 다시 검사하고 감사 로그와 비상 접근을 확인한다. 인계 완료 기록에는 커밋, 도구 버전, 테스트 수, 앱 식별자, 승인자 역할, 복구 점검일과 미해결 항목을 남긴다. 개인 정보나 비밀값은 기록하지 않는다.

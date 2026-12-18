@@ -1,5 +1,7 @@
 # 애타 · AnyTime 네이티브 앱
 
+[후임자 인계와 새 clone 검증, 시험 배포 및 복구](HANDOFF.md)
+
 한국에서 무료 공개를 준비한다. 설치로 회원 자격이나 관리자 권한을 부여하지 않는다. 식별자 후보는 app.rokafa.anytime이다. 기존 웹은 전환 검증 동안 유지한다. Android는 Kotlin과 Compose, iPhone은 Swift와 SwiftUI로 직접 실행한다. 가입·계정 복구 등 남은 범위는 [작업표](ROADMAP.md)에 기록한다.
 
 ## 빌드와 연결
@@ -29,11 +31,11 @@ ID 토큰은 현재 앱 세션의 메모리에서만 사용한다. 비밀번호�
 
 ## 현재 환경에서 가능한 검사
 
-Mac 없음, USB 연결 불가, 내부 동일 네트워크 접근 불가 조건에서 저장소 루트의 다음 명령을 사용한다. JDK 17과 Gradle 8.13으로 Kotlin 모델, 회원 API 및 합성 응답 테스트를 실행한다. Android SDK·기기·실제 로그인은 필요 없다. 의존성은 최초에 공개 저장소에서 받고 캐시가 있으면 Gradle에 --offline을 추가할 수 있다.
+Mac 없음, USB 연결 불가, 내부 동일 네트워크 접근 불가 조건에서 저장소 루트의 다음 명령을 사용한다. JDK 17과 저장소의 Gradle 8.13 Wrapper로 Kotlin 모델, 회원 API 및 합성 응답 테스트를 실행한다. Android SDK·기기·실제 로그인은 필요 없다. 의존성은 최초에 공개 저장소에서 받고 캐시가 있으면 Gradle에 --offline을 추가할 수 있다.
 
 ```sh
 node mobile/verify.mjs
-gradle -p mobile/jvm check
+./mobile/gradlew -p mobile/jvm check
 ```
 
 검사용 패키지 네 개가 있는 경우 PowerShell에서 ./mobile/check-packages.ps1로 Debug·Release의 APK와 AAB를 검사한다. 기본 경로는 mobile/android/build/verification이다. 각 파일 이름은 debug-check-unsigned.apk처럼 구성한다. 합성 자료 해시, 화면별 클래스 분리와 웹 의존 여부를 확인한다. 이 검사는 축소하지 않은 로컬 검사본 전용이다.
@@ -42,7 +44,7 @@ gradle -p mobile/jvm check
 
 저장소 루트에서 node mobile/verify.mjs로 웹 형식과 네이티브 소스 분리를 확인한다. firebase/functions에서 의존성을 설치하고 node --test로 합성 서버 테스트를 실행한다.
 
-- Android는 Gradle 8.13, JDK 17, Android SDK 36, Bash와 unzip이 필요한 bash mobile/check.sh android로 검사한다. testDebugUnitTest, assembleDebug, bundleRelease 및 패키지 내 자료 분리를 검사한다.
+- Android는 저장소의 Wrapper와 JDK 17, Android SDK 36, Bash와 unzip이 필요한 bash mobile/check.sh android로 검사한다. testDebugUnitTest, assembleDebug, bundleRelease 및 패키지 내 자료 분리를 검사한다.
 - iPhone은 Mac의 Xcode 26 이상과 XcodeGen으로 bash mobile/check.sh ios를 실행한다. 모델 테스트와 두 구성의 무서명 빌드, 합성 파일 제외 여부를 검사한다.
 - Debug에서 월요일 09시 10분 수업 중, 10시 공강 70분, 12시 40분 종료, 빈 일요일을 확인한다. 서울 현재 시각, 오류 후 재시도, 친구 공개 후 철회도 확인한다. 최대 글자 크기와 TalkBack·VoiceOver로 긴 과목명, 버튼과 읽기 순서를 확인한다.
 - 시험용 Release에서 잘못된 로그인, 만료와 재확인, 위치 거부, 팔로우 해제와 비공개 전환, 계정 삭제·정지, 로그아웃 뒤 다른 계정, 오프라인·복귀를 검증한다. 웹을 차단한 기기에서도 실행·로그인·저장·시간표 조회가 독립적으로 되는지 확인한다. 실제 회원 계정은 사용하지 않는다.
