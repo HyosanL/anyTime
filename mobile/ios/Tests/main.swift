@@ -41,3 +41,14 @@ for text in ["24:01", "-1:00", "09:60", "12:00"] {
     let invalid = ClassDraft(title: "실습", room: "", start: text, end: "12:00")
     precondition((try? editor.change(nil, draft: invalid)) == nil)
 }
+
+let proof = String(repeating: "A", count: 32)
+precondition(validInput("sample", "synthetic", "synthetic", proof, join: false))
+precondition(!validInput("sample", "synthetic", "different", proof, join: true))
+precondition(!validInput("sample", "synthetic", "synthetic", "bad", join: false))
+let monday = ISO8601DateFormatter().date(from: "2026-01-05T00:00:00Z")!
+let scheduled = try Today(access: .owner, editor: editor, day: 1, minute: 540) { rows }
+let alarm = scheduled?.reminder(lead: 10, now: monday)
+precondition(alarm?.fire == monday.addingTimeInterval(110 * 60))
+precondition(peer?.reminder(lead: 10, now: monday) == nil)
+precondition(scheduled?.reminder(lead: 10, now: monday.addingTimeInterval(110 * 60)) == nil)

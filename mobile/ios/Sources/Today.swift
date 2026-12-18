@@ -86,3 +86,42 @@ struct Today {
 }
 
 func hm(_ m: Int) -> String { String(format: "%02d:%02d", m / 60, m % 60) }
+
+func cleanCode(_ code: String) -> String {
+    code.replacingOccurrences(of: "-", with: "").replacingOccurrences(of: " ", with: "").uppercased()
+}
+
+func validInput(_ name: String, _ password: String, _ confirm: String, _ code: String, join: Bool) -> Bool {
+    let username = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    return username.range(of: "^[A-Za-z0-9_]{3,20}$", options: .regularExpression) != nil &&
+        (8...128).contains(password.utf16.count) && password == confirm &&
+        cleanCode(code).range(of: join ? "^[A-Z0-9]+$" : "^[A-F0-9]{32}$", options: .regularExpression) != nil
+}
+
+struct ClassReminder {
+    let fire, start: Date
+}
+
+var seoulCalendar: Calendar {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(identifier: "Asia/Seoul")!
+    return calendar
+}
+
+extension Today {
+    func containsStart(_ start: Date, now: Date) -> Bool {
+        let calendar = seoulCalendar
+        let day = (calendar.component(.weekday, from: now) + 5) % 7 + 1
+        let midnight = calendar.startOfDay(for: now)
+        return isToday && editor?.day == day &&
+            rows.contains { midnight.addingTimeInterval(Double($0.startMin * 60)) == start }
+    }
+
+    func reminder(lead: Int, now: Date) -> ClassReminder? {
+        guard [5, 10, 15].contains(lead), let next, next.startMin - lead > minute else { return nil }
+        let start = seoulCalendar.startOfDay(for: now).addingTimeInterval(Double(next.startMin * 60))
+        let fire = start.addingTimeInterval(Double(-lead * 60))
+        guard fire > now, containsStart(start, now: now) else { return nil }
+        return ClassReminder(fire: fire, start: start)
+    }
+}

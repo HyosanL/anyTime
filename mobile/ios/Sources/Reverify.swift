@@ -17,7 +17,7 @@ final class Reverification: NSObject, ObservableObject, CLLocationManagerDelegat
         switch manager.authorizationStatus {
         case .notDetermined:
             manager.requestWhenInUseAuthorization()
-            message = "허용한 뒤 재확인을 다시 눌러 주세요."
+            message = "위치 권한을 허용한 뒤 다시 눌러 주세요."
         case .authorizedAlways, .authorizedWhenInUse:
             guard manager.accuracyAuthorization == .fullAccuracy else { fail(); return }
             busy = true

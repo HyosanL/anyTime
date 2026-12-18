@@ -2,6 +2,9 @@
 import SwiftUI
 
 enum MemberFailure: String, Error {
+    case signup = "가입 코드와 허용 구역, 아이디를 확인해 주세요."
+    case exists = "이미 사용 중인 아이디입니다."
+    case recovery = "아이디와 복구 코드를 확인해 주세요. 발급이 제한된 계정은 지원팀에 문의하세요."
     case login = "아이디와 비밀번호를 확인해 주세요."
     case session = "로그인이 만료되었습니다. 다시 로그인해 주세요."
     case eligibility = "회원 자격 재확인이 필요합니다."
@@ -54,6 +57,12 @@ struct MemberAPI {
         let status = (response as? HTTPURLResponse)?.statusCode
         guard status == 200 else {
             if status == 429 { throw MemberFailure.busy }
+            if status == 401 { throw MemberFailure.session }
+            if let status, status >= 500 { throw MemberFailure.network }
+            if address.hasSuffix("/signup") { throw status == 409 ? MemberFailure.exists : MemberFailure.signup }
+            if address.hasSuffix("/recoverMobileAccount") || address.hasSuffix("/issueMobileRecovery") {
+                throw MemberFailure.recovery
+            }
             if token == nil && status == 400 { throw MemberFailure.login }
             let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
             let error = json?["error"] as? [String: Any]
@@ -67,6 +76,40 @@ struct MemberAPI {
             }
         }
         return data
+    }
+
+    private func access(_ action: String, _ input: [String: Any], token: String? = nil) async throws -> [String: Any] {
+        let data = try await post("https://asia-northeast3-\(project).cloudfunctions.net/\(action)",
+                                  ["data": input], token: token)
+        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              json["error"] == nil, let result = json["result"] as? [String: Any] else { throw MemberFailure.network }
+        return result
+    }
+
+    func signup(_ name: String, password: String, code: String, lat: Double, lng: Double) async throws {
+        guard validInput(name, password, password, code, join: true),
+              (-90...90).contains(lat), (-180...180).contains(lng) else { throw MemberFailure.signup }
+        let result = try await access("signup", ["username": name.trimmingCharacters(in: .whitespacesAndNewlines),
+            "password": password, "code": cleanCode(code), "lat": lat, "lng": lng])
+        guard result["status"] as? String == "OK" else { throw MemberFailure.signup }
+    }
+
+    func issue(_ member: Member, password: String) async throws -> String {
+        let fresh = try await login(member.name, password: password)
+        guard fresh.uid == member.uid else { throw MemberFailure.session }
+        try Task.checkCancellation()
+        let result = try await access("issueMobileRecovery", [:], token: fresh.token)
+        guard let code = result["code"] as? String,
+              code.range(of: "^[A-F0-9]{32}$", options: .regularExpression) != nil else { throw MemberFailure.recovery }
+        return code
+    }
+
+    func reset(_ name: String, password: String, code: String) async throws {
+        guard validInput(name, password, password, code, join: false) else { throw MemberFailure.recovery }
+        let result = try await access("recoverMobileAccount", [
+            "username": name.trimmingCharacters(in: .whitespacesAndNewlines),
+            "password": password, "code": cleanCode(code)])
+        guard result["status"] as? String == "OK" else { throw MemberFailure.recovery }
     }
 
     func login(_ name: String, password: String) async throws -> Member {
@@ -90,7 +133,7 @@ struct MemberAPI {
         let fresh = try await login(member.name, password: password)
         guard fresh.uid == member.uid else { throw MemberFailure.session }
         try Task.checkCancellation()
-        let data = try await post("https://asia-northeast3-\(project).cloudfunctions.net/deleteAccount",
+        let data = try await post("https://asia-northeast3-\(project).cloudfunctions.net/deleteMobileAccount",
                                   ["data": [String: String]()], token: fresh.token)
         guard try JSONDecoder().decode(Reply.self, from: data).result.status == "OK"
         else { throw MemberFailure.network }
@@ -157,11 +200,13 @@ struct MemberAPI {
 struct MemberScreen: View {
     let api: MemberAPI
     @Environment(\.scenePhase) private var phase
+    @StateObject private var alerts = Reminders()
     @State private var name = ""
     @State private var password = ""
     @State private var input = ""
     @State private var friend = ""
     @State private var member: Member?
+    @State private var route: Route?
     @State private var editing: EditableDay?
     @State private var changing = false
     @State private var notice = ""
@@ -185,6 +230,7 @@ struct MemberScreen: View {
     }
 
     private func logout() {
+        alerts.clear()
         stop()
         notice = ""
         member = nil
@@ -221,6 +267,7 @@ struct MemberScreen: View {
                 if let secret {
                     let session = try await api.login(name, password: secret)
                     try Task.checkCancellation()
+                    alerts.clear()
                     member = session
                     name = ""
                 }
@@ -228,6 +275,7 @@ struct MemberScreen: View {
                 while !Task.isCancelled {
                     let result = try await api.fetch(token, friend: target, selected: day)
                     try Task.checkCancellation()
+                    if target.isEmpty { alerts.reconcile(result) }
                     plan = result
                     try await Task.sleep(nanoseconds: 60_000_000_000)
                     plan = nil
@@ -235,6 +283,7 @@ struct MemberScreen: View {
             } catch {
                 guard !Task.isCancelled else { return }
                 let issue = error as? MemberFailure ?? .network
+                if target.isEmpty || issue == .eligibility { alerts.clear() }
                 if issue == .session { logout() }
                 failure = issue
                 task = nil
@@ -245,7 +294,14 @@ struct MemberScreen: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                if let editing, let token {
+                if let route {
+                    AccessScreen(api: api, member: member, route: route) { message in
+                        self.route = nil
+                        deleted = false
+                        notice = message
+                        if member != nil { load("") }
+                    }
+                } else if let editing, let token {
                     ClassEditor(api: api, token: token, editor: editing) { load("") }
                 } else if changing {
                     ProgressView("공개 설정 변경 중…")
@@ -260,11 +316,14 @@ struct MemberScreen: View {
                 } else {
                     Text(day == 0 ? "오늘 시간표" : "요일별 시간표").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
                     if token == nil {
+                        if !notice.isEmpty { Text(notice) }
                         if deleted { Text("회원 탈퇴가 완료되었습니다.") }
                         TextField("회원 아이디", text: $name)
                         SecureField("비밀번호", text: $password)
-                        Button("기존 회원 로그인") { deleted = false; load("", secret: password) }
+                        Button("기존 회원 로그인") { notice = ""; deleted = false; load("", secret: password) }
                             .disabled(task != nil || password.isEmpty)
+                        Button("회원가입") { stop(); route = .join }.disabled(task != nil)
+                        Button("계정 복구") { stop(); route = .reset }.disabled(task != nil)
                     } else {
                         Button("로그아웃", action: logout)
                         TextField("팔로우한 친구 아이디", text: $input)
@@ -289,23 +348,29 @@ struct MemberScreen: View {
                     } else if let plan, phase == .active {
                         if plan.isToday { Text("서울 · " + hm(plan.minute)) }
                         TodayContent(plan: plan)
+                        if friend.isEmpty && plan.isToday && plan.editor != nil {
+                            ReminderControls(plan: plan, alerts: alerts)
+                        }
                         if friend.isEmpty, let editor = plan.editor {
-                            Button("직접 추가 수업 관리") { stop(); editing = editor }
+                            Button("직접 추가 수업 관리") { alerts.clear(); stop(); editing = editor }
                         }
                         if friend.isEmpty, let enabled = plan.sharing {
                             Sharing(enabled: enabled, submit: setSharing)
                         }
                     } else if task != nil { ProgressView("확인 중…") }
                     if member != nil {
-                        Button("회원 탈퇴", role: .destructive) { stop(); closing = true }
+                        Button("복구 코드 발급") { stop(); route = .issue }
+                        Button("회원 탈퇴", role: .destructive) { alerts.clear(); stop(); closing = true }
                     }
                 }
             }.padding(20).textFieldStyle(.roundedBorder).buttonStyle(.bordered)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
         }
         .onChange(of: phase) { state in
-            if state != .active { closing = false; stop() }
-            else if token != nil { load(friend) }
+            if state == .background { route = nil; closing = false; stop() }
+            else if state == .active && route == nil && !closing && editing == nil && token != nil && !changing && task == nil {
+                load(friend)
+            }
         }
         .onDisappear { logout() }
     }
