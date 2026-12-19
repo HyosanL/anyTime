@@ -23,6 +23,55 @@ fun today(access: Access?, day: Int, minute: Int, read: () -> List<Block>): Toda
 
 fun hm(m: Int) = "%02d:%02d".format(java.util.Locale.ROOT, m / 60, m % 60)
 
+data class DayCopy(val saved: Long, val rows: List<Block>) {
+    fun at(now: Long): Today? {
+        val clock = seoul(now)
+        if (now < saved || clock.toLocalDate() != seoul(saved).toLocalDate()) return null
+        if (rows.any { it.day != clock.dayOfWeek.value }) return null
+        return today(Access.OWNER, clock.dayOfWeek.value, clock.hour * 60 + clock.minute) { rows }
+    }
+
+    fun nextBoundary(now: Long): Long? {
+        val plan = at(now) ?: return null
+        val clock = seoul(now)
+        val midnight = clock.toLocalDate().atStartOfDay(clock.zone).toInstant().toEpochMilli()
+        val minute = plan.current?.endMin ?: plan.next?.startMin ?: 1440
+        return midnight + minute * 60000L
+    }
+
+    fun encode(timesOnly: Boolean): String {
+        val entries = org.json.JSONArray()
+        for (row in rows) {
+            val value = org.json.JSONArray().put(row.day).put(row.startMin).put(row.endMin)
+            if (!timesOnly) value.put(row.subject)
+            entries.put(value)
+        }
+        return org.json.JSONArray().put(saved).put(entries).toString()
+    }
+
+    companion object {
+        fun from(plan: Today, now: Long): DayCopy? {
+            if (!plan.isToday || plan.editor?.day != seoul(now).dayOfWeek.value) return null
+            val copy = DayCopy(now, plan.rows.map { it.copy(room = "") })
+            return copy.takeIf { it.at(now) != null }
+        }
+        fun decode(value: String): DayCopy {
+            val data = org.json.JSONArray(value)
+            val rows = data.getJSONArray(1)
+            return DayCopy(data.getLong(0), List(rows.length()) { index ->
+                val row = rows.getJSONArray(index)
+                Block(row.getInt(0), row.getInt(1), row.getInt(2), row.optString(3, ""), "")
+            })
+        }
+    }
+}
+
+fun Today.widgetLines(): Pair<String, String> {
+    val currentLine = current?.let { "수업 중 · " + hm(it.endMin) + " 종료" }
+        ?: if (rows.isEmpty()) "수업 없음" else if (next == null) "수업 종료" else "빈 시간"
+    return currentLine to (next?.let { "다음 " + hm(it.startMin) } ?: "남은 수업 없음")
+}
+
 data class Reminder(val fire: Long, val start: Long)
 
 fun shouldDeliver(saved: Long, fire: Long, start: Long, now: Long) =

@@ -20,9 +20,30 @@ class MemberActivity : ComponentActivity() {
     private var active by mutableStateOf(false)
     private var member by mutableStateOf<Member?>(null)
 
+    private var offline by mutableStateOf<DayCopy?>(null)
+    private val unlock = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) {
+        if (it.resultCode == RESULT_OK) {
+            val scope = MainScope()
+            val version = generation
+            scope.launch {
+                try {
+                    val copy = withContext(Dispatchers.IO) { Quick.read(applicationContext) }
+                    if (active && version == generation && Quick.available(applicationContext)) offline = copy
+                } catch (_: Exception) { if (active && version == generation) Quick.clear(applicationContext) }
+                finally { scope.cancel() }
+            }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    fun openCopy() {
+        val manager = getSystemService(android.app.KeyguardManager::class.java)
+        manager?.createConfirmDeviceCredentialIntent("오프라인 시간표", "기기 잠금을 확인해 주세요.")?.let { unlock.launch(it) }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        Reminders.clear(this)
+        Quick.prune(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         val config = packageManager.getApplicationInfo(packageName, android.content.pm.PackageManager.GET_META_DATA).metaData
         val api = runCatching {
@@ -32,21 +53,30 @@ class MemberActivity : ComponentActivity() {
             MaterialTheme {
                 Surface {
                     if (api == null) Text("회원 서비스 연결 준비 중입니다.", Modifier.safeDrawingPadding().padding(20.dp))
-                    else if (active) key(generation) { MemberScreen(api, member) { Reminders.clear(this@MemberActivity); member = it } }
+                    else if (active) key(generation) {
+                        val copy = offline
+                        if (copy != null) OfflineView(copy) { offline = null }
+                        else MemberScreen(api, member, ::openCopy) {
+                            Quick.clear(this@MemberActivity)
+                            Reminders.clear(this@MemberActivity)
+                            member = it
+                        }
+                    }
                 }
             }
         }
     }
 
     override fun onStart() { super.onStart(); generation++; active = true }
-    override fun onStop() { active = false; super.onStop() }
+    override fun onStop() { offline = null; active = false; super.onStop() }
     override fun onDestroy() { member = null; super.onDestroy() }
 }
 
 @Composable
-private fun MemberScreen(api: MemberApi, member: Member?, session: (Member?) -> Unit) {
+private fun MemberScreen(api: MemberApi, member: Member?, openCopy: () -> Unit, session: (Member?) -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val token = member?.token
+    val view = androidx.compose.ui.platform.LocalView.current
     var route by remember { mutableStateOf<Route?>(null) }
     var editing by remember { mutableStateOf<Editor?>(null) }
     var changing by remember { mutableStateOf(false) }
@@ -71,13 +101,13 @@ private fun MemberScreen(api: MemberApi, member: Member?, session: (Member?) -> 
     }
     var courses by remember { mutableStateOf(false) }
     if (courses && token != null) {
-        CourseScreen(api, token, { Reminders.clear(context) }) { courses = false; reload("") }
+        CourseScreen(api, token, { Quick.clear(context); Reminders.clear(context) }) { courses = false; reload("") }
         return
     }
     var library by remember { mutableStateOf<Boolean?>(null) }
     val tables = library
     if (tables != null && token != null) {
-        LibraryScreen(api, token, tables, { Reminders.clear(context) }) { library = null; reload("") }
+        LibraryScreen(api, token, tables, { Quick.clear(context); Reminders.clear(context) }) { library = null; reload("") }
         return
     }
     val access = route
@@ -147,7 +177,11 @@ private fun MemberScreen(api: MemberApi, member: Member?, session: (Member?) -> 
             throw e
         } catch (e: Exception) {
             issue = (e as? MemberError)?.issue ?: Issue.NETWORK
-            if (friend.isEmpty() || issue == Issue.SESSION || issue == Issue.ELIGIBILITY) Reminders.clear(context)
+            if (issue == Issue.SESSION || issue == Issue.ELIGIBILITY ||
+                (friend.isEmpty() && issue == Issue.DENIED)) {
+                Quick.clear(context)
+                Reminders.clear(context)
+            }
             if (issue == Issue.SESSION) { input = ""; friend = ""; session(null) }
         } finally { loading = false }
     }
@@ -193,10 +227,25 @@ private fun MemberScreen(api: MemberApi, member: Member?, session: (Member?) -> 
             OutlinedButton(onClick = { plan = null; courses = true }) { Text("정규 분반 · 강의평") }
             OutlinedButton(onClick = { plan = null; library = false }) { Text("익명 게시판") }
             if (notice.isNotEmpty()) Text(notice)
-            WeekdayPicker(day) { day = it; reload(friend) }
+            WeekdayPicker(day) {
+                if (day != it) view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+                day = it
+                reload(friend)
+            }
             Text(if (friend.isEmpty()) "내 시간표" else "친구 시간표 · $friend")
         }
 
+        if ((token == null || issue == Issue.NETWORK) && !loading) {
+            if (Reminders.pending(context) > 0) TextButton(onClick = {
+                Reminders.clear(context); notice = "예약을 취소했습니다."; attempt++
+            }) { Text("예약한 수업 알림 취소") }
+            if (Quick.available(context)) OutlinedButton(onClick = openCopy) {
+                Text("저장한 오늘 시간표 열기")
+            }
+            if (Quick.available(context) || Quick.available(context, true)) TextButton(onClick = {
+                Quick.clear(context); notice = "저장한 시간표와 위젯을 비웠습니다."; attempt++
+            }) { Text("오프라인 자료와 위젯 지우기") }
+        }
         val status = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
         if (loading) Text("확인 중…", status)
         issue?.let {
@@ -210,8 +259,12 @@ private fun MemberScreen(api: MemberApi, member: Member?, session: (Member?) -> 
         plan?.let {
             if (it.isToday) Text("서울 · " + hm(it.minute))
             TodayContent(it)
-            if (friend.isEmpty() && it.isToday && it.editor != null) ReminderControls(it)
+            if (friend.isEmpty() && it.isToday && it.editor != null) {
+                QuickControls(it)
+                ReminderControls(it)
+            }
             if (friend.isEmpty() && it.editor != null) OutlinedButton(onClick = {
+                Quick.clear(context)
                 Reminders.clear(context)
                 editing = it.editor
                 plan = null
@@ -219,6 +272,6 @@ private fun MemberScreen(api: MemberApi, member: Member?, session: (Member?) -> 
             if (friend.isEmpty() && it.sharing != null) Sharing(it.sharing, ::setSharing)
         }
         if (member != null) TextButton(onClick = { plan = null; route = Route.ISSUE }) { Text("복구 코드 발급") }
-        if (member != null) TextButton(onClick = { Reminders.clear(context); plan = null; closing = true }) { Text("회원 탈퇴") }
+        if (member != null) TextButton(onClick = { Quick.clear(context); Reminders.clear(context); plan = null; closing = true }) { Text("회원 탈퇴") }
     }
 }

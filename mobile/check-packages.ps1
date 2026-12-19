@@ -9,6 +9,11 @@ foreach ($variant in 'debug','release') {
         $path = (Resolve-Path -LiteralPath (Join-Path $Directory $name)).Path
         $zip = [IO.Compression.ZipFile]::OpenRead($path)
         try {
+            foreach ($resource in 'layout/today_widget.xml','xml/today_provider.xml','drawable/widget_background.xml') {
+                $prefix = if ($format -eq 'aab') { 'base/res/' } else { 'res/' }
+                $entry = $zip.GetEntry($prefix + $resource)
+                if (($null -ne $entry) -eq $preview) { throw "Widget resource placement error in $name" }
+            }
             $assets = @($zip.Entries | Where-Object Name -eq 'today.json')
             if ($preview) {
                 $expected = if ($format -eq 'aab') { 'base/assets/today.json' } else { 'assets/today.json' }
@@ -36,7 +41,7 @@ foreach ($variant in 'debug','release') {
                 } finally { $stream.Dispose(); $buffer.Dispose() }
             }
             if ($found.ContainsKey('TodayActivity') -ne $preview) { throw "Unexpected preview entry in $name" }
-            foreach ($class in 'MemberActivity','ClassEditorKt','SharingKt','AccountKt','ReverifyKt','AccessKt','ReminderReceiver','ReminderKt','LibraryKt','CoursesKt','AttachmentKt') {
+            foreach ($class in 'MemberActivity','ClassEditorKt','SharingKt','AccountKt','ReverifyKt','AccessKt','ReminderReceiver','ReminderKt','LibraryKt','CoursesKt','AttachmentKt','TimeWidget','QuickKt') {
                 if ($found.ContainsKey($class) -eq $preview) { throw "Unexpected $class placement in $name" }
             }
             if ($found.ContainsKey('TodayTest') -or $found.ContainsKey('MemberTest')) { throw "Tests in $name" }

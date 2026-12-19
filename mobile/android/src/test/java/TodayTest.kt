@@ -12,6 +12,40 @@ class TodayTest {
     }
     private fun at(minute: Int, day: Int = 1) = today(Access.OWNER, day, minute) { rows }!!
 
+    @Test fun copiesAreOwnerOnlyAndWidgetContainsTimesOnly() {
+        val now = java.time.Instant.parse("2026-01-05T00:10:00Z").toEpochMilli()
+        val mine = at(550).copy(editor = Editor("secret", 1, emptyList()))
+        assertNull(DayCopy.from(at(550), now))
+        assertNull(DayCopy.from(mine.copy(isToday = false), now))
+        val copy = requireNotNull(DayCopy.from(mine, now))
+        val offline = DayCopy.decode(copy.encode(false)).at(now)!!
+        assertEquals(mine.current?.subject, offline.current?.subject)
+        assertTrue(offline.rows.all { it.room.isEmpty() })
+        assertNull(offline.editor)
+        val widget = DayCopy.decode(copy.encode(true)).at(now)!!
+        assertTrue(widget.rows.all { it.subject.isEmpty() && it.room.isEmpty() })
+        assertEquals("수업 중 · 09:50 종료" to "다음 11:00", widget.widgetLines())
+    }
+
+    @Test fun copyExpiresAtSeoulMidnightAndRejectsRollback() {
+        val now = java.time.Instant.parse("2026-01-05T00:10:00Z").toEpochMilli()
+        val copy = DayCopy.from(at(550).copy(editor = Editor("primary", 1, emptyList())), now)!!
+        assertNull(copy.at(now - 1))
+        assertEquals("빈 시간", copy.at(now + 40 * 60000)!!.widgetLines().first)
+        assertNull(copy.at(java.time.Instant.parse("2026-01-05T15:00:00Z").toEpochMilli()))
+        assertNull(copy.at(now + 7 * 86400000L))
+    }
+
+    @Test fun widgetRefreshesAtEndThenNextStartThenMidnight() {
+        val now = java.time.Instant.parse("2026-01-05T00:10:00Z").toEpochMilli()
+        val copy = DayCopy.from(at(550).copy(editor = Editor("primary", 1, emptyList())), now)!!
+        assertEquals(now + 40 * 60000L, copy.nextBoundary(now))
+        assertEquals(now + 110 * 60000L, copy.nextBoundary(now + 40 * 60000L))
+        val midnight = java.time.Instant.parse("2026-01-05T15:00:00Z").toEpochMilli()
+        assertEquals(midnight, copy.nextBoundary(midnight - 1))
+        assertNull(copy.nextBoundary(midnight))
+    }
+
     @Test fun timing() {
         assertEquals(540, at(539).next?.startMin)
         assertEquals(540, at(540).current?.startMin)

@@ -43,6 +43,9 @@ object Reminders {
             notifications.getNotificationChannel(CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE) {
             return "기기 설정에서 수업 알림을 허용해 주세요."
         }
+        if (pending(context) == alarm.fire && store(context).getLong("start", 0L) == alarm.start &&
+            PendingIntent.getBroadcast(context, ID, intent(context), PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE) != null)
+            return "이미 같은 알림이 예약되어 있습니다."
         val manager = context.getSystemService(AlarmManager::class.java) ?: return "예약을 사용할 수 없습니다."
         clear(context)
         val request = PendingIntent.getBroadcast(context, ID, intent(context, alarm.fire),
@@ -59,14 +62,17 @@ object Reminders {
 
     fun reconcile(context: Context, plan: Today) {
         val start = store(context).getLong("start", 0L)
-        if (start != 0L && plan.isToday && !plan.containsStart(start, System.currentTimeMillis())) clear(context)
+        val now = System.currentTimeMillis()
+        if (start != 0L && (start <= now || (plan.isToday && !plan.containsStart(start, now)))) clear(context)
     }
 
     fun deliver(context: Context, fire: Long) {
         val prefs = store(context)
         val saved = pending(context)
         val start = prefs.getLong("start", 0L)
-        if (!shouldDeliver(saved, fire, start, System.currentTimeMillis())) return
+        val now = System.currentTimeMillis()
+        if (saved == fire && start <= now) prefs.edit().clear().apply()
+        if (!shouldDeliver(saved, fire, start, now)) return
         prefs.edit().clear().apply()
         if (Build.VERSION.SDK_INT >= 33 &&
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
@@ -91,6 +97,7 @@ class ReminderReceiver : BroadcastReceiver() {
 @Composable
 fun ReminderControls(plan: Today) {
     val context = LocalContext.current
+    val view = androidx.compose.ui.platform.LocalView.current
     var status by remember { mutableStateOf("") }
     var pending by remember(plan.minute) { mutableLongStateOf(Reminders.pending(context)) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -105,13 +112,15 @@ fun ReminderControls(plan: Today) {
                     context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                     permission.launch(Manifest.permission.POST_NOTIFICATIONS)
                 } else {
+                    val previous = pending
                     status = Reminders.schedule(context, plan, minutes)
                     pending = Reminders.pending(context)
+                    if (pending > 0 && pending != previous) view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
                 }
             }) { Text("${minutes}분 전 예약") }
         }
     }
-    if (pending > System.currentTimeMillis()) {
+    if (pending > 0) {
         val time = Instant.ofEpochMilli(pending).atZone(ZoneId.of("Asia/Seoul"))
         TextButton(onClick = { Reminders.clear(context); pending = 0; status = "예약을 취소했습니다." }) {
             Text("서울 " + hm(time.hour * 60 + time.minute) + " 알림 취소")

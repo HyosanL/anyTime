@@ -24,7 +24,7 @@ fun TodayContent(plan: Today) {
                 Text("다음 · " + (plan.next?.let { hm(it.startMin) + " " + it.subject } ?: "없음"))
             }
         }
-        TextButton(onClick = {
+        if (plan.rows.any { it.room.isNotBlank() }) TextButton(onClick = {
             showRooms.value = !showRooms.value
             preferences.edit().putBoolean("rooms", showRooms.value).apply()
         }) { Text(if (showRooms.value) "강의실 숨기기" else "강의실 표시하기") }
