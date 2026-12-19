@@ -31,7 +31,7 @@ Linux·macOS에서는 다음 명령을 실행한다.
 ./mobile/gradlew -p mobile/jvm check --no-daemon
 ```
 
-현재 기준은 서버 49개, Kotlin 21개, 출시 설정 4개 통과다. 테스트 수가 달라지면 변경 이력과 실패·건너뜀을 확인한다. Git 작업 상태는 비어 있어야 한다. 브랜치 정리 후에는 인계 기록의 승인된 커밋이나 태그를 사용한다. 큰 변경을 시작하기 전에 해당 커밋과 도구 버전을 기록한다.
+현재 기준은 서버 52개, Kotlin 24개, 출시 설정 4개 통과다. 테스트 수가 달라지면 변경 이력과 실패·건너뜀을 확인한다. Git 작업 상태는 비어 있어야 한다. 브랜치 정리 후에는 인계 기록의 승인된 커밋이나 태그를 사용한다. 큰 변경을 시작하기 전에 해당 커밋과 도구 버전을 기록한다.
 
 Gradle Wrapper 8.13이 배포 ZIP의 SHA-256을 확인한다. [Gradle 공식 체크섬](https://gradle.org/release-checksums/)과 mobile/gradle/wrapper/gradle-wrapper.properties를 대조한다. 이번 wrapper JAR의 SHA-256은 `81a82aaea5abcc8ff68b3dfcb58b3c3c429378efd98e7433460610fecd7ae45f`다. 해시가 다르면 실행을 중단하고 저장소 이력과 공식 배포본을 확인한다. 캐시가 준비된 뒤에는 Gradle에 --offline을 추가해 다시 검사할 수 있다.
 
@@ -81,6 +81,12 @@ if ($LASTEXITCODE -ne 0) { throw 'Extraction failed' }
 - 시험 환경의 Auth, Firestore 규칙·인덱스, 현재 학기·교시·분반과 합성 회원, 함수 리전 asia-northeast3를 대조한다. mobileToday, mobileLibrary, editMobileClass, setMobileSharing, geoVerify, signup, issueMobileRecovery, recoverMobileAccount, deleteMobileAccount, createPost, createComment, deletePost, deleteComment, boardReact, createReview, reportReview, deleteReview가 같은 시험 프로젝트를 가리켜야 한다. 신규 함수는 이 작업에서 배포하지 않았다. 실제 계정, 가입 코드, 위치 기록과 실사진을 쓰지 않는다.
 - 첨부 이미지는 서버 설정 ANYTIME_FILE_ORIGIN에 호스팅 소유권과 배포 코드를 확인한 앱 전용 HTTPS pages.dev 원본만 지정한다. 이 서버는 회원의 인증 헤더를 전달받으므로 외부 프로젝트·임시 미리보기·임의 도메인을 지정하지 않는다. 운영값은 미확인이다. 미설정 시 요청이 차단된다. 앱에서 URL이나 파일 키를 받지 않는다. 같은 Firebase 프로젝트의 기존 미들웨어와 /api/board-image 권한, 인증 누락·만료·다른 게시글·숨김·리디렉션·크기 초과를 합성 자료로 확인한다.
 - 서버 관리자 키, 서명 파일, OAuth 토큰, 복구 코드와 비밀번호를 저장소·채팅·빌드 로그에 넣지 않는다. 필요한 권한은 각 콘솔에서 개인별로 부여한다. 인계 기록에는 프로젝트 전용 보안 저장소의 항목명과 담당 역할만 적는다.
+
+### 위젯과 기기 저장 인계
+
+- Android는 Android Keystore의 AES-GCM 키와 앱 전용 저장소를 사용한다. 위젯은 별도 시간 자료를 사용하고 수업 경계에 기기를 깨우지 않는 예약을 설정한다. [Android 위젯 갱신 안내](https://developer.android.com/develop/ui/views/appwidgets/advanced)에 따라 정기 갱신 주기는 30분으로 설정했다. 실제 전달 지연은 기기에서 확인한다.
+- iPhone은 파일 보호를 적용한 앱 캐시에 오프라인 과목을 보관한다. WidgetKit에는 시간만 공유한다. 확장 식별자 후보는 app.rokafa.anytime.schedule, 공유 그룹 후보는 group.app.rokafa.anytime이다. 기존 등록 여부는 미확인이다. [App Groups 설정](https://developer.apple.com/documentation/xcode/configuring-app-groups)을 참고해 Release 앱과 확장의 프로파일, Shared.entitlements와 Today.swift의 그룹이 같은지 확인한다. Debug 확장은 그룹에 접근하지 않는다.
+- 위젯 전환 시각과 오프라인 만료는 서울 시각 기준이다. 원격 권한 철회 직후에도 오프라인 사본은 다음 서버 확인 또는 당일 만료까지 남을 수 있다. 실제 기기의 로그아웃·재로그인·시간표 변경 시 위젯 잔상과 알림 취소를 확인한다.
 
 ## 3. 재현 빌드
 
