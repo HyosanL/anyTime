@@ -1,5 +1,6 @@
 #if !DEBUG
 import SwiftUI
+import UIKit
 
 enum MemberFailure: String, Error {
     case restricted = "이용 권한이 없거나 삭제된 항목입니다."
@@ -268,6 +269,7 @@ struct MemberScreen: View {
     }
 
     private func logout() {
+        Quick.clear()
         alerts.clear()
         stop()
         notice = ""
@@ -305,6 +307,7 @@ struct MemberScreen: View {
                 if let secret {
                     let session = try await api.login(name, password: secret)
                     try Task.checkCancellation()
+                    Quick.clear()
                     alerts.clear()
                     member = session
                     name = ""
@@ -321,7 +324,10 @@ struct MemberScreen: View {
             } catch {
                 guard !Task.isCancelled else { return }
                 let issue = error as? MemberFailure ?? .network
-                if target.isEmpty || issue == .eligibility { alerts.clear() }
+                if (target.isEmpty && issue == .denied) || issue == .eligibility {
+                    Quick.clear()
+                    alerts.clear()
+                }
                 if issue == .session { logout() }
                 failure = issue
                 task = nil
@@ -333,9 +339,9 @@ struct MemberScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if courses, let token {
-                    CourseScreen(api: api, token: token, changed: { alerts.clear() }) { load("") }
+                    CourseScreen(api: api, token: token, changed: { Quick.clear(); alerts.clear() }) { load("") }
                 } else if let tables, let token {
-                    LibraryScreen(api: api, token: token, tables: tables, switched: { alerts.clear() }) { load("") }
+                    LibraryScreen(api: api, token: token, tables: tables, switched: { Quick.clear(); alerts.clear() }) { load("") }
                 } else if let route {
                     AccessScreen(api: api, member: member, route: route) { message in
                         self.route = nil
@@ -378,10 +384,20 @@ struct MemberScreen: View {
                         if !notice.isEmpty { Text(notice) }
                         Menu("요일 선택 · " + labels[day]) {
                             ForEach(labels.indices, id: \.self) { index in
-                                Button(labels[index]) { day = index; load(friend) }
+                                Button(labels[index]) {
+                                    if day != index { UISelectionFeedbackGenerator().selectionChanged() }
+                                    day = index
+                                    load(friend)
+                                }
                             }
                         }
                         Text(friend.isEmpty ? "내 시간표" : "친구 시간표 · " + friend)
+                    }
+                    if (token == nil && task == nil) || failure == .network {
+                        OfflineAccess()
+                        if alerts.pending != nil {
+                            Button("예약한 수업 알림 취소") { alerts.clear() }
+                        }
                     }
                     if let failure {
                         Text(failure.rawValue)
@@ -394,10 +410,11 @@ struct MemberScreen: View {
                         if plan.isToday { Text("서울 · " + hm(plan.minute)) }
                         TodayContent(plan: plan)
                         if friend.isEmpty && plan.isToday && plan.editor != nil {
+                            QuickControls(plan: plan)
                             ReminderControls(plan: plan, alerts: alerts)
                         }
                         if friend.isEmpty, let editor = plan.editor {
-                            Button("직접 추가 수업 관리") { alerts.clear(); stop(); editing = editor }
+                            Button("직접 추가 수업 관리") { Quick.clear(); alerts.clear(); stop(); editing = editor }
                         }
                         if friend.isEmpty, let enabled = plan.sharing {
                             Sharing(enabled: enabled, submit: setSharing)
@@ -405,13 +422,15 @@ struct MemberScreen: View {
                     } else if task != nil { ProgressView("확인 중…") }
                     if member != nil {
                         Button("복구 코드 발급") { stop(); route = .issue }
-                        Button("회원 탈퇴", role: .destructive) { alerts.clear(); stop(); closing = true }
+                        Button("회원 탈퇴", role: .destructive) { Quick.clear(); alerts.clear(); stop(); closing = true }
                     }
                 }
             }.padding(20).textFieldStyle(.roundedBorder).buttonStyle(.bordered)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
         }
+        .onAppear { Quick.prune() }
         .onChange(of: phase) { state in
+            if state == .active { Quick.prune() }
             if state == .background { route = nil; closing = false; stop() }
             else if state == .active && !courses && tables == nil && route == nil && !closing && editing == nil && token != nil && !changing && task == nil {
                 load(friend)

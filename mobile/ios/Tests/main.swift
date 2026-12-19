@@ -57,6 +57,15 @@ precondition(!validInput("sample", "synthetic", "different", proof, join: true))
 precondition(!validInput("sample", "synthetic", "synthetic", "bad", join: false))
 let monday = ISO8601DateFormatter().date(from: "2026-01-05T00:00:00Z")!
 let scheduled = try Today(access: .owner, editor: editor, day: 1, minute: 540) { rows }
+let local = DayCopy(scheduled!, now: monday, timesOnly: false)!
+let hours = DayCopy(scheduled!, now: monday, timesOnly: true)!
+precondition(local.at(monday)?.current?.subject == scheduled?.current?.subject)
+precondition(local.at(monday)?.editor == nil && local.at(monday)!.rows.allSatisfy { $0.room.isEmpty })
+precondition(hours.rows.allSatisfy { $0.subject == nil })
+precondition(DayCopy(peer!, now: monday, timesOnly: false) == nil)
+precondition(hours.at(monday.addingTimeInterval(-1)) == nil)
+precondition(hours.changes(after: monday).first == monday.addingTimeInterval(50 * 60))
+precondition(hours.at(monday.addingTimeInterval(15 * 3600)) == nil)
 let alarm = scheduled?.reminder(lead: 10, now: monday)
 precondition(alarm?.fire == monday.addingTimeInterval(110 * 60))
 precondition(peer?.reminder(lead: 10, now: monday) == nil)

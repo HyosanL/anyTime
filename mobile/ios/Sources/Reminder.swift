@@ -1,6 +1,7 @@
 #if !DEBUG
 import SwiftUI
 import UserNotifications
+import UIKit
 
 @MainActor
 final class Reminders: NSObject, ObservableObject, UNUserNotificationCenterDelegate {
@@ -14,7 +15,17 @@ final class Reminders: NSObject, ObservableObject, UNUserNotificationCenterDeleg
     override init() {
         super.init()
         center.delegate = self
-        clear()
+        Task { [weak self] in
+            guard let self else { return }
+            let requests = await center.pendingNotificationRequests()
+            guard generation == 0, !busy, pending == nil,
+                  let request = requests.first(where: { $0.identifier == identifier }),
+                  let seconds = request.content.userInfo["start"] as? Double,
+                  let trigger = request.trigger as? UNCalendarNotificationTrigger,
+                  let fire = trigger.nextTriggerDate() else { return }
+            let start = Date(timeIntervalSince1970: seconds)
+            if start > fire { pending = ClassReminder(fire: fire, start: start) }
+        }
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
@@ -39,6 +50,10 @@ final class Reminders: NSObject, ObservableObject, UNUserNotificationCenterDeleg
 
     func schedule(_ plan: Today, lead: Int) {
         guard !busy else { return }
+        if let pending, let request = plan.reminder(lead: lead, now: Date()), request.fire == pending.fire && request.start == pending.start {
+            message = "이미 같은 알림이 예약되어 있습니다."
+            return
+        }
         let version = generation
         busy = true
         Task {
@@ -55,11 +70,13 @@ final class Reminders: NSObject, ObservableObject, UNUserNotificationCenterDeleg
                 content.title = "애타 · 수업 알림"
                 content.body = "다음 수업이 곧 시작됩니다."
                 content.sound = .default
+                content.userInfo = ["start": alarm.start.timeIntervalSince1970]
                 let parts = seoulCalendar.dateComponents([.timeZone, .year, .month, .day, .hour, .minute, .second], from: alarm.fire)
                 let trigger = UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)
                 try await center.add(UNNotificationRequest(identifier: identifier, content: content, trigger: trigger))
                 guard generation == version else { clear(); return }
                 pending = alarm
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
                 message = "다음 수업 알림을 예약했습니다."
             } catch {
                 if generation == version { message = "알림 설정을 확인해 주세요." }

@@ -21,7 +21,7 @@ case "${1:-}" in
     done
     cd "$tmp/build/Build/Products"
     test -f Debug-iphoneos/AnyTime.app/today.json
-    test -d Release-iphoneos/AnyTime.app
+    test -d Release-iphoneos/AnyTime.app/PlugIns/ScheduleWidget.appex
     test ! -e Release-iphoneos/AnyTime.app/today.json
     ;;
   *) echo 'bash mobile/check.sh android|ios'; exit 2 ;;

@@ -29,6 +29,52 @@ struct Block: Decodable, Equatable {
     let subject, room: String
 }
 
+struct DayCopy: Codable {
+    struct Row: Codable {
+        let start, end: Int
+        let subject: String?
+    }
+
+    let saved: Date
+    let rows: [Row]
+
+    init?(_ plan: Today, now: Date, timesOnly: Bool) {
+        let day = (seoulCalendar.component(.weekday, from: now) + 5) % 7 + 1
+        guard plan.isToday, plan.editor?.day == day, plan.rows.allSatisfy({ $0.day == day }) else { return nil }
+        saved = now
+        rows = plan.rows.map { Row(start: $0.startMin, end: $0.endMin, subject: timesOnly ? nil : $0.subject) }
+    }
+
+    func at(_ now: Date) -> Today? {
+        let clock = seoulCalendar
+        guard saved <= now, clock.isDate(saved, inSameDayAs: now) else { return nil }
+        let day = (clock.component(.weekday, from: now) + 5) % 7 + 1
+        let minute = clock.component(.hour, from: now) * 60 + clock.component(.minute, from: now)
+        return try? Today(access: .owner, day: day, minute: minute) {
+            rows.map { Block(day: day, startMin: $0.start, endMin: $0.end, subject: $0.subject ?? "", room: "") }
+        }
+    }
+
+    func changes(after now: Date) -> [Date] {
+        guard at(now) != nil else { return [] }
+        let start = seoulCalendar.startOfDay(for: saved)
+        return Set(rows.flatMap { [$0.start, $0.end] } + [1440]).sorted()
+            .map { start.addingTimeInterval(Double($0 * 60)) }.filter { $0 > now }
+    }
+}
+
+enum WidgetCopy {
+    static let kind = "AnyTimeSchedule"
+    static var url: URL? {
+        #if os(iOS) && !DEBUG
+        return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.app.rokafa.anytime")?
+            .appendingPathComponent("Library/Caches/anytime-hours.json")
+        #else
+        return nil
+        #endif
+    }
+}
+
 enum Access { case owner, sharedPrimary, denied }
 enum ScheduleError: Error { case invalid }
 

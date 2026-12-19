@@ -16,7 +16,7 @@ struct TodayContent: View {
                     .background(Color.indigo.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
                     .accessibilityElement(children: .combine)
             }
-            Toggle("강의실 표시", isOn: $showRooms)
+            if plan.rows.contains(where: { !$0.room.isEmpty }) { Toggle("강의실 표시", isOn: $showRooms) }
             ForEach(plan.rows, id: \.startMin) { row in
                 VStack(alignment: .leading) {
                     Text(hm(row.startMin) + " – " + hm(row.endMin))

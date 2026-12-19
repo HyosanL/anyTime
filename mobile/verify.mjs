@@ -36,7 +36,7 @@ assert.match(read('ios/Sources/Preview.swift'), /^#if DEBUG[\s\S]*#endif\s*$/)
 assert.match(read('ios/project.yml'), /Release:\s+EXCLUDED_SOURCE_FILE_NAMES: today\.json/)
 assert.match(read('android/build.gradle'), /debug\.assets\.srcDir '\.\.\/fixtures'/)
 
-for (const root of ['android/src', 'ios/Sources']) {
+for (const root of ['android/src', 'ios/Sources', 'ios/Widget']) {
   const { readdirSync } = await import('node:fs')
   const files = readdirSync(new URL(root + '/', import.meta.url), { recursive: true })
   for (const file of files.filter(path => /\.(kt|swift|xml)$/.test(path))) {
@@ -51,6 +51,14 @@ assert.doesNotMatch(read('android/src/debug/AndroidManifest.xml') + read('androi
   /INTERNET|ACCESS_\w+_LOCATION|POST_NOTIFICATIONS/)
 const manifest = read('android/src/release/AndroidManifest.xml')
 assert.match(manifest, /android\.permission\.POST_NOTIFICATIONS/)
+assert.match(manifest, /android:name="\.TimeWidget" android:exported="false"/)
+assert.match(read('android/src/release/res/xml/today_provider.xml'), /@layout\/today_widget/)
+assert.match(read('android/src/release/java/Quick.kt'), /copy\.encode\(true\)/)
+assert.match(read('ios/project.yml'), /target: ScheduleWidget\s+embed: true/)
+assert.match(read('ios/Shared.entitlements'), /group\.app\.rokafa\.anytime/)
+assert.match(read('ios/Sources/Quick.swift'), /\.completeFileProtection/)
+assert.doesNotMatch(read('ios/Widget/ScheduleWidget.swift'), /\.subject|\.room|URLSession|MemberAPI|\.token/)
+assert.doesNotMatch(read('android/src/release/java/Quick.kt').split('class TimeWidget')[1], /\.subject|\.room|MemberApi|\.token/)
 assert.match(manifest, /<receiver\s+android:name="\.ReminderReceiver"\s+android:exported="false"/)
 assert.doesNotMatch(manifest, /SCHEDULE_EXACT_ALARM|USE_EXACT_ALARM|ACCESS_BACKGROUND_LOCATION/)
 for (const path of ['ios/Sources/Access.swift', 'ios/Sources/Reminder.swift', 'ios/Sources/Library.swift', 'ios/Sources/Courses.swift', 'ios/Sources/Attachment.swift']) {
