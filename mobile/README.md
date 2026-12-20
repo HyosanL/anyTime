@@ -72,6 +72,8 @@ node --test mobile/release.test.mjs
 
 ## 별도 환경의 빌드와 기기 점검
 
+Android는 로컬 검사를 우선한다. 두 플랫폼의 [수동 GitHub Actions와 인계 절차](HANDOFF.md#수동-github-actions)는 같은 check.sh를 사용한다. 검사 모드에서는 Android Debug APK와 Release AAB 모두 서명을 끄며 iOS 앱과 위젯도 무서명으로 검사한다. 이 검사본은 설치·배포용으로 쓰지 않는다.
+
 저장소 루트에서 node mobile/verify.mjs로 웹 형식과 네이티브 소스 분리를 확인한다. firebase/functions에서 의존성을 설치하고 node --test로 합성 서버 테스트를 실행한다.
 
 - Android는 저장소의 Wrapper와 JDK 17, Android SDK 36, Bash와 unzip이 필요한 bash mobile/check.sh android로 검사한다. testDebugUnitTest, assembleDebug, bundleRelease 및 패키지 내 자료 분리를 검사한다.

@@ -1,0 +1,59 @@
+name: Native unsigned verification
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: "검사 대상 하나 선택 (Android는 로컬 검사 우선)"
+        type: choice
+        required: true
+        default: android
+        options:
+          - android
+          - ios
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-check-${{ inputs.platform }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    if: inputs.platform == 'android'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Verify Android SDK and run unsigned checks
+        shell: bash
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          test -f "$ANDROID_HOME/platforms/android-36/android.jar"
+          java -version
+          node --version
+          bash mobile/check.sh android
+
+  ios:
+    if: inputs.platform == 'ios'
+    runs-on: macos-26
+    timeout-minutes: 15
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_ANALYTICS: "1"
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Verify Xcode and run unsigned checks
+        shell: bash
+        run: |
+          xcodebuild -version
+          xcodebuild -version | grep -E '^Xcode (2[6-9]|[3-9][0-9])([.]|$)'
+          if ! command -v xcodegen >/dev/null; then brew install xcodegen; fi
+          xcodegen version
+          node --version
+          bash mobile/check.sh ios

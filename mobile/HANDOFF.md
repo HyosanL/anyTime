@@ -90,12 +90,23 @@ if ($LASTEXITCODE -ne 0) { throw 'Extraction failed' }
 
 ## 3. 재현 빌드
 
+### 수동 GitHub Actions
+
+Android는 로컬에서 먼저 검사한다. Node.js 22와 플랫폼 도구를 준비한 뒤 Android는 `bash mobile/check.sh android`, Mac에서는 `bash mobile/check.sh ios`를 사용한다. 아래 두 검사에는 회원 연결 설정이 필요 없다.
+
+[Native unsigned verification](../.github/workflows/native-check.yml)은 workflow_dispatch 전용이다. push와 PR에서 자동 실행하지 않는다. 실제 실행 권한과 비용 승인을 받은 뒤에만 사용한다. 현재 anyTime 클라우드 실행은 보류 상태다. [GitHub 수동 실행 조건](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)에 따라 워크플로 파일이 기본 브랜치에 포함된 뒤에 실행할 수 있다.
+
+1. Actions에서 Native unsigned verification → Run workflow를 열고 검토한 브랜치와 커밋을 대조한다. platform은 android 또는 ios 하나만 고른다. 같은 브랜치·플랫폼에서 재실행하면 앞선 검사를 취소한다.
+2. Android는 Ubuntu 24.04, JDK 17, 사전 설치된 SDK 36을 사용한다. SDK가 없으면 중단한다. iOS는 macos-26에서 Xcode 26 이상과 XcodeGen을 사용한다. 각 작업의 제한은 15분이다.
+3. 실행 로그에서 커밋, 도구 버전, 테스트와 빌드 결과를 기록한다. 권한은 contents 읽기만 허용하며 checkout 자격 증명을 보관하지 않는다. 시크릿·서명·산출물 업로드·배포는 포함하지 않는다. 실패 시 로컬에서 같은 스크립트로 재현한다. 별도의 기존 Firebase 배포 워크플로는 실행하지 않는다.
+
+
 ### Android
 
 승인된 Android SDK 36 환경에서 JDK 17과 저장소의 Wrapper를 사용한다. SDK 경로는 환경의 ANDROID_HOME 또는 추적하지 않는 local.properties로 지정한다. PowerShell에서는 루트에서 아래 명령을 실행한다.
 
 ```powershell
-.\mobile\gradlew.bat -p mobile/android -PinspectOnly=true testDebugUnitTest assembleDebug bundleRelease --no-daemon
+.\mobile\gradlew.bat -p mobile/android '-Pandroid.builder.sdkDownload=false' -PinspectOnly=true testDebugUnitTest assembleDebug bundleRelease --no-daemon
 ```
 
 Bash와 unzip이 있으면 `bash mobile/check.sh android`로 테스트·빌드와 합성 자료 분리를 함께 검사한다. 산출물은 mobile/android/build/outputs/apk/debug 및 mobile/android/build/outputs/bundle/release에 생긴다. Debug에만 assets/today.json이 있어야 한다. 새로 만든 Release 번들은 서명 전 상태다. [로컬 검사 기록](ROADMAP.md)에 있는 수동 조립 APK·AAB는 스토어에 올리지 않는다.
@@ -106,7 +117,7 @@ Bash와 unzip이 있으면 `bash mobile/check.sh android`로 테스트·빌드�
 
 ```sh
 xcodebuild -version
-xcodegen --version
+xcodegen version
 bash mobile/check.sh ios
 ```
 
