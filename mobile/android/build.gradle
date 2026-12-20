@@ -21,7 +21,14 @@ android {
     }
     kotlinOptions { jvmTarget = '17' }
     buildFeatures { compose true }
-    buildTypes { debug { applicationIdSuffix '.preview' } }
+    buildTypes {
+        debug {
+            applicationIdSuffix '.preview'
+            if (providers.gradleProperty('inspectOnly').getOrElse('false') == 'true') {
+                signingConfig = null
+            }
+        }
+    }
     sourceSets {
         debug.assets.srcDir '../fixtures'
         test.resources.srcDir '../fixtures'
