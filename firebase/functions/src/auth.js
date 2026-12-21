@@ -64,18 +64,15 @@ function assertGeoConfigured(secrets) {
 // partway, the account is already unable to log back in, which is the
 // security invariant that matters most; a stray Firestore doc can be cleaned
 // up by an admin. Shared by deleteAccount and purgeExpiredAccounts.
-async function deleteUserFully(uid) {
+export async function deleteUserFully(uid) {
   await auth.deleteUser(uid).catch((e) => {
     if (e.code !== 'auth/user-not-found') throw e;
   });
   await db.recursiveDelete(db.collection('users').doc(uid));
 }
 
-// signup is the ONE deliberately-public function in this codebase — no
-// requireAuth()/requireAdmin() call. It's the join-code+geofence gate itself,
-// so by definition it must be callable while signed out. App Check is
-// recommended at the Firebase project level (design doc §2) since this is
-// the only unauthenticated entry point left after the migration.
+// Signup is a signed-out join-code and geofence gate. Review App Check
+// alongside the other signed-out routes before enabling native access.
 export const signup = onCall(callable({ region: REGION, secrets: [turnstileSecret] }), async (request) => {
   const data = request.data ?? {};
   const username = String(data.username ?? '').trim();

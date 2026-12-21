@@ -1,0 +1,142 @@
+package app.rokafa.anytime
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.*
+
+@Composable
+fun LibraryScreen(api: MemberApi, token: String, tables: Boolean, switched: () -> Unit, close: () -> Unit) {
+    var board by remember { mutableStateOf<String?>(null) }
+    var post by remember { mutableStateOf<String?>(null) }
+    var list by remember { mutableStateOf<LibraryPage?>(null) }
+    var error by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf("") }
+    var text by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var confirm by remember { mutableStateOf<LibraryItem?>(null) }
+    var report by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var attempt by remember { mutableIntStateOf(0) }
+    val scope = rememberCoroutineScope()
+    val action = when { tables -> "tables"; post != null -> "thread"; board != null -> "posts"; else -> "boards" }
+    fun reload(note: String = "") {
+        list = null; error = ""; message = note; text = ""; password = ""; confirm = null; report = false
+        attempt++
+    }
+    fun save(note: String, hiding: Boolean = false, write: () -> Unit) {
+        if (busy) return
+        val returnToList = hiding || (post != null && confirm != null && confirm == list?.items?.firstOrNull())
+        busy = true
+        list = null
+        password = ""
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { write() }
+                if (tables) switched()
+                if (returnToList) post = null
+                reload(note)
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { reload("결과를 확인할 수 없습니다. 다시 보내기 전에 목록을 확인해 주세요.") }
+            finally { busy = false }
+        }
+    }
+    LaunchedEffect(attempt, busy) {
+        if (busy) return@LaunchedEffect
+        while (isActive) {
+            try {
+                list = withContext(Dispatchers.IO) { api.library(token, action, post ?: board) }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                list = null; text = ""; password = ""; confirm = null; message = ""
+                error = if (e is MemberError) e.issue.messageKo else Issue.NETWORK.messageKo
+                return@LaunchedEffect
+            }
+            delay(60000)
+            if (busy) return@LaunchedEffect
+            list = null
+        }
+    }
+    Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().verticalScroll(rememberScrollState())
+        .padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(when (action) { "tables" -> "이번 학기 시간표"; "boards" -> "익명 게시판"; "posts" -> "최근 글 30개"; else -> "게시글과 최근 댓글 30개" },
+            style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
+        TextButton(enabled = !busy, onClick = close) { Text("내 시간표로 돌아가기") }
+        if (board != null) TextButton(enabled = !busy, onClick = {
+            if (post != null) post = null else board = null
+            reload()
+        }) { Text(if (post != null) "글 목록" else "게시판 목록") }
+        if (message.isNotEmpty()) Text(message, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        if (error.isNotEmpty()) Text(error)
+        if (busy || (error.isEmpty() && list == null)) Text("확인 중…")
+        else OutlinedButton(onClick = { reload() }) { Text("새로고침") }
+        val page = list ?: return@Column
+        if (page.items.isEmpty()) Text(if (tables) "첫 시간표를 만들면 확정 시간표가 됩니다." else "아직 등록된 항목이 없습니다.")
+        if (tables) Text("확정 시간표가 내 수업과 공유 화면에 표시됩니다. 공개 설정은 유지됩니다.")
+        if (action == "boards") TextButton(onClick = {
+            save("숨긴 글을 다시 표시합니다.") { api.hide(token, null) }
+        }) { Text("숨긴 게시글 모두 다시 표시") }
+        if (action == "thread") TextButton(onClick = {
+            val id = requireNotNull(post)
+            save("게시글을 숨겼습니다.", hiding = true) { api.hide(token, id) }
+        }) { Text("내 목록에서 이 글 숨기기") }
+        page.items.forEachIndexed { index, item ->
+            if (action == "thread") {
+                HorizontalDivider()
+                Text(item.title, style = MaterialTheme.typography.titleMedium)
+                Text(item.detail)
+                if (index == 0 && item.attachments > 0) Attachment(api, token, item.id, item.attachments)
+                if (index == 0) TextButton(onClick = { report = true }) { Text("게시글 신고") }
+                TextButton(onClick = { password = ""; confirm = item }) { Text(if (index == 0) "게시글 삭제" else "댓글 삭제") }
+            } else if (item.selected) Text("확정 · " + item.title)
+            else OutlinedButton(onClick = {
+                if (tables) confirm = item
+                else { if (board == null) board = item.id else post = item.id; reload() }
+            }) { Text((if (tables) "확정하기 · " else "") + item.title + " " + item.detail) }
+        }
+        if (report && confirm == null) {
+            Text("이 게시글을 신고할까요?")
+            Button(onClick = {
+                val id = requireNotNull(post)
+                save("신고를 처리했습니다.") { api.reportPost(token, id) }
+            }) { Text("신고 확인") }
+            TextButton(onClick = { report = false }) { Text("취소") }
+        }
+        val target = confirm
+        if (target != null) {
+            Text(if (tables) target.title + " 시간표로 전환할까요?" else "선택한 항목을 영구 삭제할까요? " + target.detail.take(40))
+            if (!tables) OutlinedTextField(password, { password = it }, label = { Text("작성 시 설정한 삭제 암호") },
+                singleLine = true, visualTransformation = PasswordVisualTransformation())
+            Button(enabled = tables || password.isNotBlank(), onClick = {
+                val secret = password
+                val id = post
+                save(if (tables) "확정 시간표를 변경했습니다." else "삭제했습니다.") {
+                    if (tables) api.changeTable(token, page.semester, target.id, null)
+                    else api.deleteText(token, requireNotNull(id), if (target == page.items.first()) null else target.id, secret)
+                }
+            }) { Text(if (tables) "전환 확인" else "삭제 확인") }
+            TextButton(onClick = { confirm = null; password = "" }) { Text("취소") }
+        } else if (!report && action != "boards" && (!tables || page.items.size < 5)) {
+            val label = when (action) { "tables" -> "시간표 이름"; "posts" -> "새 글"; else -> "새 댓글" }
+            if (!tables) Text("개인정보·비방·불법 게시물을 올리지 마세요. 계정과 다른 삭제 암호를 따로 보관하세요.")
+            OutlinedTextField(text, { if (it.length <= (if (tables) 20 else 3000)) text = it }, label = { Text(label) })
+            if (!tables) OutlinedTextField(password, { if (it.length <= 16) password = it },
+                label = { Text("삭제 암호 8~16자") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+            Button(enabled = text.isNotBlank() && (tables || (password.isNotBlank() && password.length >= 8)), onClick = {
+                val content = text.trim()
+                val secret = password
+                val parent = post ?: board
+                save("등록했습니다.") {
+                    if (tables) api.changeTable(token, page.semester, null, content)
+                    else api.publish(token, requireNotNull(parent), action == "thread", content, secret)
+                }
+            }) { Text(if (tables) "시간표 만들기" else "익명으로 등록") }
+        }
+    }
+}

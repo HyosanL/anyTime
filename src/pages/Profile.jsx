@@ -405,6 +405,7 @@ export default function Profile() {
         </section>
 
         <section className="card account-sec danger">
+          <p className="account-note"><a href="/privacy">개인정보 처리방침</a> · <a href="/support">앱 지원</a></p>
           <h3 className="account-sec-title">회원 탈퇴</h3>
           <p className="account-note">프로필·시간표·레벨이 삭제됩니다. 익명으로 남긴 강의평·메모·족보·글은 그대로 유지돼요.</p>
           {!confirming ? (

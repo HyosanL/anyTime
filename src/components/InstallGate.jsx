@@ -22,6 +22,9 @@ export function isIos() {
 // 이미 홈 화면 앱(standalone)으로 실행 중인가.
 export function isStandalone() {
   return (
+    // Native WKWebView. This only hides install instructions. Authentication
+    // and server-side membership checks apply to every client.
+    /\bAnyTimeIOS\/1\b/.test(window.navigator.userAgent) ||
     window.navigator.standalone === true ||
     window.matchMedia('(display-mode: standalone)').matches
   );

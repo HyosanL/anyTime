@@ -1,0 +1,442 @@
+#if !DEBUG
+import SwiftUI
+import UIKit
+
+enum MemberFailure: String, Error {
+    case restricted = "이용 권한이 없거나 삭제된 항목입니다."
+    case signup = "가입 코드와 허용 구역, 아이디를 확인해 주세요."
+    case exists = "이미 사용 중인 아이디입니다."
+    case recovery = "아이디와 복구 코드를 확인해 주세요. 발급이 제한된 계정은 지원팀에 문의하세요."
+    case login = "아이디와 비밀번호를 확인해 주세요."
+    case session = "로그인이 만료되었습니다. 다시 로그인해 주세요."
+    case eligibility = "회원 자격 재확인이 필요합니다."
+    case denied = "시간표를 볼 권한이 없습니다."
+    case conflict = "다른 수업과 시간이 겹칩니다."
+    case stale = "시간표가 바뀌었습니다. 돌아가서 다시 선택해 주세요."
+    case busy = "요청이 많습니다. 잠시 후 다시 시도해 주세요."
+    case network = "연결을 확인하고 다시 시도해 주세요."
+}
+
+private final class NoRedirect: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest,
+                    completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
+
+struct Member {
+    let token, uid, name: String
+}
+
+struct MemberAPI {
+    let project, client: String
+
+    init?() {
+        let info = Bundle.main.infoDictionary
+        guard let project = info?["MemberProject"] as? String,
+              let client = info?["MemberClient"] as? String,
+              project.range(of: "^[a-z][a-z0-9-]{4,28}[a-z0-9]$", options: .regularExpression) != nil,
+              client.range(of: "^[A-Za-z0-9_-]+$", options: .regularExpression) != nil else { return nil }
+        self.project = project
+        self.client = client
+    }
+
+    private func post(_ address: String, _ body: [String: Any], token: String? = nil) async throws -> Data {
+        guard let url = URL(string: address) else { throw MemberFailure.network }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if let token { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let config = URLSessionConfiguration.ephemeral
+        config.urlCache = nil
+        config.httpCookieStorage = nil
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let (data, response) = try await session.data(for: request, delegate: NoRedirect())
+        let status = (response as? HTTPURLResponse)?.statusCode
+        guard status == 200 else {
+            if status == 429 { throw MemberFailure.busy }
+            if status == 401 { throw MemberFailure.session }
+            if let status, status >= 500 { throw MemberFailure.network }
+            if address.hasSuffix("/mobileLibrary") && (status == 403 || status == 404) { throw MemberFailure.restricted }
+            if address.hasSuffix("/signup") { throw status == 409 ? MemberFailure.exists : MemberFailure.signup }
+            if address.hasSuffix("/recoverMobileAccount") || address.hasSuffix("/issueMobileRecovery") {
+                throw MemberFailure.recovery
+            }
+            if token == nil && status == 400 { throw MemberFailure.login }
+            let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+            let error = json?["error"] as? [String: Any]
+            switch error?["status"] as? String {
+            case "ALREADY_EXISTS": throw MemberFailure.conflict
+            case "ABORTED": throw MemberFailure.stale
+            case "UNAUTHENTICATED": throw MemberFailure.session
+            case "FAILED_PRECONDITION": throw MemberFailure.eligibility
+            case "PERMISSION_DENIED", "INVALID_ARGUMENT": throw MemberFailure.denied
+            default: throw MemberFailure.network
+            }
+        }
+        return data
+    }
+
+    private func access(_ action: String, _ input: [String: Any], token: String? = nil) async throws -> [String: Any] {
+        let data = try await post("https://asia-northeast3-\(project).cloudfunctions.net/\(action)",
+                                  ["data": input], token: token)
+        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              json["error"] == nil, let result = json["result"] as? [String: Any] else { throw MemberFailure.network }
+        return result
+    }
+
+    func image(_ token: String, id: String, index: Int) async throws -> Data {
+        guard (0..<10).contains(index) else { throw MemberFailure.restricted }
+        let result = try await access("mobileLibrary", ["action": "image", "id": id, "index": index], token: token)
+        guard let encoded = result["image"] as? String, encoded.utf8.count <= 2796204,
+              let bytes = Data(base64Encoded: encoded), (1...2097152).contains(bytes.count)
+        else { throw MemberFailure.network }
+        return bytes
+    }
+
+    func library(_ token: String, action: String, id: String?) async throws -> LibraryPage {
+        var input = ["action": action]
+        if let id { input[action == "search" ? "name" : "id"] = id }
+        let data = try await post("https://asia-northeast3-\(project).cloudfunctions.net/mobileLibrary", ["data": input], token: token)
+        struct Response: Decodable { let result: LibraryPage }
+        let page = try JSONDecoder().decode(Response.self, from: data).result
+        if action == "thread" && page.items.first?.id != id { throw MemberFailure.restricted }
+        return page
+    }
+
+    func libraryWrite(_ token: String, route: String, input: [String: Any]) async throws {
+        let result = try await access(route, input, token: token)
+        let success: Bool
+        switch route {
+        case "mobileLibrary": success = result["ok"] as? Bool == true
+        case "createPost", "createComment", "createReview": success = (result["id"] as? String)?.isEmpty == false
+        case "deletePost", "deleteComment", "deleteReview": success = result["deleted"] as? Bool == true
+        case "boardReact", "reportReview": success = ["OK", "DELETED", "ALREADY"].contains(result["status"] as? String ?? "")
+        default: success = false
+        }
+        guard success else { throw MemberFailure.network }
+    }
+
+    func signup(_ name: String, password: String, code: String, lat: Double, lng: Double) async throws {
+        guard validInput(name, password, password, code, join: true),
+              (-90...90).contains(lat), (-180...180).contains(lng) else { throw MemberFailure.signup }
+        let result = try await access("signup", ["username": name.trimmingCharacters(in: .whitespacesAndNewlines),
+            "password": password, "code": cleanCode(code), "lat": lat, "lng": lng])
+        guard result["status"] as? String == "OK" else { throw MemberFailure.signup }
+    }
+
+    func issue(_ member: Member, password: String) async throws -> String {
+        let fresh = try await login(member.name, password: password)
+        guard fresh.uid == member.uid else { throw MemberFailure.session }
+        try Task.checkCancellation()
+        let result = try await access("issueMobileRecovery", [:], token: fresh.token)
+        guard let code = result["code"] as? String,
+              code.range(of: "^[A-F0-9]{32}$", options: .regularExpression) != nil else { throw MemberFailure.recovery }
+        return code
+    }
+
+    func reset(_ name: String, password: String, code: String) async throws {
+        guard validInput(name, password, password, code, join: false) else { throw MemberFailure.recovery }
+        let result = try await access("recoverMobileAccount", [
+            "username": name.trimmingCharacters(in: .whitespacesAndNewlines),
+            "password": password, "code": cleanCode(code)])
+        guard result["status"] as? String == "OK" else { throw MemberFailure.recovery }
+    }
+
+    func login(_ name: String, password: String) async throws -> Member {
+        struct Session: Decodable { let idToken, localId: String }
+        let id = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard id.range(of: "^[a-zA-Z0-9_]{3,20}$", options: .regularExpression) != nil else {
+            throw MemberFailure.login
+        }
+        let data = try await post("https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=" + client,
+                                  ["email": id.lowercased() + "@anytime.app", "password": password, "returnSecureToken": true])
+        let session = try JSONDecoder().decode(Session.self, from: data)
+        guard !session.idToken.isEmpty, !session.localId.isEmpty else { throw MemberFailure.login }
+        return Member(token: session.idToken, uid: session.localId, name: id)
+    }
+
+    func closeAccount(_ member: Member, password: String) async throws {
+        struct Reply: Decodable {
+            struct Status: Decodable { let status: String }
+            let result: Status
+        }
+        let fresh = try await login(member.name, password: password)
+        guard fresh.uid == member.uid else { throw MemberFailure.session }
+        try Task.checkCancellation()
+        let data = try await post("https://asia-northeast3-\(project).cloudfunctions.net/deleteMobileAccount",
+                                  ["data": [String: String]()], token: fresh.token)
+        guard try JSONDecoder().decode(Reply.self, from: data).result.status == "OK"
+        else { throw MemberFailure.network }
+    }
+
+    func reverify(_ token: String, lat: Double, lng: Double) async throws {
+        struct Result: Decodable { let status: String }
+        struct Response: Decodable { let result: Result }
+        let data = try await post("https://asia-northeast3-\(project).cloudfunctions.net/geoVerify",
+                                  ["data": ["lat": lat, "lng": lng]], token: token)
+        guard try JSONDecoder().decode(Response.self, from: data).result.status == "OK"
+        else { throw MemberFailure.eligibility }
+    }
+
+    func edit(_ token: String, change: [String: Any]) async throws {
+        struct Reply: Decodable {
+            struct Status: Decodable { let ok: Bool }
+            let result: Status
+        }
+        let data = try await post("https://asia-northeast3-\(project).cloudfunctions.net/editMobileClass",
+                                  ["data": change], token: token)
+        guard try JSONDecoder().decode(Reply.self, from: data).result.ok else { throw MemberFailure.network }
+    }
+
+    func setSharing(_ token: String, enabled: Bool) async throws {
+        struct Reply: Decodable {
+            struct Result: Decodable { let sharing: Bool }
+            let result: Result
+        }
+        let data = try await post("https://asia-northeast3-\(project).cloudfunctions.net/setMobileSharing",
+                                  ["data": ["enabled": enabled]], token: token)
+        guard try JSONDecoder().decode(Reply.self, from: data).result.sharing == enabled
+        else { throw MemberFailure.network }
+    }
+
+    func fetch(_ token: String, friend: String, selected: Int) async throws -> Today {
+        struct Schedule: Decodable {
+            let scope: String
+            let day, minute: Int
+            let today: Int?
+            let sharing: Bool?
+            let editor: EditableDay?
+            let blocks: [Block]
+        }
+        struct Payload: Decodable { let result: Schedule }
+        guard (0...7).contains(selected) else { throw MemberFailure.denied }
+        var input: [String: Any] = [:]
+        if !friend.isEmpty { input["friend"] = friend }
+        if selected != 0 { input["day"] = selected }
+        let data = try await post("https://asia-northeast3-\(project).cloudfunctions.net/mobileToday",
+                                  ["data": input], token: token)
+        let result = try JSONDecoder().decode(Payload.self, from: data).result
+        let current = selected == 0 ? result.day : (result.today ?? 0)
+        guard (1...7).contains(current), selected == 0 || selected == result.day,
+              result.scope == (friend.isEmpty ? "owner" : "sharedPrimary"),
+              result.blocks.allSatisfy({ $0.day == result.day }),
+              let today = try Today(access: friend.isEmpty ? .owner : .sharedPrimary, isToday: result.day == current,
+                                    sharing: result.sharing, editor: result.editor, day: result.day, minute: result.minute, read: { result.blocks })
+        else { throw MemberFailure.denied }
+        return today
+    }
+}
+
+struct MemberScreen: View {
+    let api: MemberAPI
+    @Environment(\.scenePhase) private var phase
+    @StateObject private var alerts = Reminders()
+    @State private var name = ""
+    @State private var password = ""
+    @State private var input = ""
+    @State private var friend = ""
+    @State private var member: Member?
+    @State private var route: Route?
+    @State private var courses = false
+    @State private var tables: Bool?
+    @State private var editing: EditableDay?
+    @State private var changing = false
+    @State private var notice = ""
+    @State private var closing = false
+    @State private var deleted = false
+    @State private var day = 0
+    private let labels = ["오늘", "월요일", "화요일", "수요일", "목요일", "금요일", "토요일", "일요일"]
+    private var token: String? { member?.token }
+    @State private var plan: Today?
+    @State private var failure: MemberFailure?
+    @State private var task: Task<Void, Never>?
+
+    private func stop() {
+        tables = nil
+        courses = false
+        editing = nil
+        changing = false
+        task?.cancel()
+        task = nil
+        plan = nil
+        failure = nil
+        password = ""
+    }
+
+    private func logout() {
+        Quick.clear()
+        alerts.clear()
+        stop()
+        notice = ""
+        member = nil
+        closing = false
+        day = 0
+        input = ""
+        friend = ""
+        name = ""
+    }
+
+    private func setSharing(_ enabled: Bool) {
+        guard let token, !changing else { return }
+        stop()
+        changing = true
+        notice = ""
+        task = Task { @MainActor in
+            do {
+                try await api.setSharing(token, enabled: enabled)
+                try Task.checkCancellation()
+                notice = enabled ? "공개했습니다." : "비공개로 전환했습니다."
+            } catch {
+                guard !Task.isCancelled else { return }
+                notice = "공개 설정 결과를 확인할 수 없습니다. 다시 확인해 주세요."
+            }
+            load("")
+        }
+    }
+
+    private func load(_ target: String, secret: String? = nil) {
+        stop()
+        friend = target
+        task = Task { @MainActor in
+            do {
+                if let secret {
+                    let session = try await api.login(name, password: secret)
+                    try Task.checkCancellation()
+                    Quick.clear()
+                    alerts.clear()
+                    member = session
+                    name = ""
+                }
+                guard let token else { throw MemberFailure.session }
+                while !Task.isCancelled {
+                    let result = try await api.fetch(token, friend: target, selected: day)
+                    try Task.checkCancellation()
+                    if target.isEmpty { alerts.reconcile(result) }
+                    plan = result
+                    try await Task.sleep(nanoseconds: 60_000_000_000)
+                    plan = nil
+                }
+            } catch {
+                guard !Task.isCancelled else { return }
+                let issue = error as? MemberFailure ?? .network
+                if (target.isEmpty && issue == .denied) || issue == .eligibility {
+                    Quick.clear()
+                    alerts.clear()
+                }
+                if issue == .session { logout() }
+                failure = issue
+                task = nil
+            }
+        }
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                if courses, let token {
+                    CourseScreen(api: api, token: token, changed: { Quick.clear(); alerts.clear() }) { load("") }
+                } else if let tables, let token {
+                    LibraryScreen(api: api, token: token, tables: tables, switched: { Quick.clear(); alerts.clear() }) { load("") }
+                } else if let route {
+                    AccessScreen(api: api, member: member, route: route) { message in
+                        self.route = nil
+                        deleted = false
+                        notice = message
+                        if member != nil { load("") }
+                    }
+                } else if let editing, let token {
+                    ClassEditor(api: api, token: token, editor: editing) { load("") }
+                } else if changing {
+                    ProgressView("공개 설정 변경 중…")
+                } else if closing, let member {
+                    CloseAccount(api: api, member: member, cancel: {
+                        closing = false
+                        load(friend)
+                    }, done: {
+                        logout()
+                        deleted = true
+                    })
+                } else {
+                    Text(day == 0 ? "오늘 시간표" : "요일별 시간표").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                    if token == nil {
+                        if !notice.isEmpty { Text(notice) }
+                        if deleted { Text("회원 탈퇴가 완료되었습니다.") }
+                        TextField("회원 아이디", text: $name)
+                        SecureField("비밀번호", text: $password)
+                        Button("기존 회원 로그인") { notice = ""; deleted = false; load("", secret: password) }
+                            .disabled(task != nil || password.isEmpty)
+                        Button("회원가입") { stop(); route = .join }.disabled(task != nil)
+                        Button("계정 복구") { stop(); route = .reset }.disabled(task != nil)
+                    } else {
+                        Button("로그아웃", action: logout)
+                        TextField("팔로우한 친구 아이디", text: $input)
+                        Button("공개 시간표 보기") { load(input.trimmingCharacters(in: .whitespacesAndNewlines)) }
+                            .disabled(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        Button("시간표 만들기 · 전환") { stop(); tables = true }
+                        Button("정규 분반 · 강의평") { stop(); courses = true }
+                        Button("익명 게시판") { stop(); tables = false }
+                        Button("내 시간표 보기") { input = ""; load("") }
+                        if !notice.isEmpty { Text(notice) }
+                        Menu("요일 선택 · " + labels[day]) {
+                            ForEach(labels.indices, id: \.self) { index in
+                                Button(labels[index]) {
+                                    if day != index { UISelectionFeedbackGenerator().selectionChanged() }
+                                    day = index
+                                    load(friend)
+                                }
+                            }
+                        }
+                        Text(friend.isEmpty ? "내 시간표" : "친구 시간표 · " + friend)
+                    }
+                    if (token == nil && task == nil) || failure == .network {
+                        OfflineAccess()
+                        if alerts.pending != nil {
+                            Button("예약한 수업 알림 취소") { alerts.clear() }
+                        }
+                    }
+                    if let failure {
+                        Text(failure.rawValue)
+                        if failure == .eligibility, let token {
+                            Reverify(api: api, token: token) { load(friend) }
+                            Sharing(enabled: nil, submit: setSharing)
+                        }
+                        if token != nil { Button("다시 시도") { load(friend) } }
+                    } else if let plan, phase == .active {
+                        if plan.isToday { Text("서울 · " + hm(plan.minute)) }
+                        TodayContent(plan: plan)
+                        if friend.isEmpty && plan.isToday && plan.editor != nil {
+                            QuickControls(plan: plan)
+                            ReminderControls(plan: plan, alerts: alerts)
+                        }
+                        if friend.isEmpty, let editor = plan.editor {
+                            Button("직접 추가 수업 관리") { Quick.clear(); alerts.clear(); stop(); editing = editor }
+                        }
+                        if friend.isEmpty, let enabled = plan.sharing {
+                            Sharing(enabled: enabled, submit: setSharing)
+                        }
+                    } else if task != nil { ProgressView("확인 중…") }
+                    if member != nil {
+                        Button("복구 코드 발급") { stop(); route = .issue }
+                        Button("회원 탈퇴", role: .destructive) { Quick.clear(); alerts.clear(); stop(); closing = true }
+                    }
+                }
+            }.padding(20).textFieldStyle(.roundedBorder).buttonStyle(.bordered)
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+        }
+        .onAppear { Quick.prune() }
+        .onChange(of: phase) { state in
+            if state == .active { Quick.prune() }
+            if state == .background { route = nil; closing = false; stop() }
+            else if state == .active && !courses && tables == nil && route == nil && !closing && editing == nil && token != nil && !changing && task == nil {
+                load(friend)
+            }
+        }
+        .onDisappear { logout() }
+    }
+}
+#endif

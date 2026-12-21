@@ -1,5 +1,9 @@
 # 애타 (AnyTime)
 
+[후임자 인계 · 새 clone 검사 · 빌드와 내부 시험 배포 · 권한 회수](mobile/HANDOFF.md)
+
+[Android·iOS 앱 개발과 스토어 출시 준비](mobile/README.md) · [네이티브 전환 작업표](mobile/ROADMAP.md)
+
 > **공군사관학교 강의정보 공유 PWA** — 생도가 **완전 익명**으로 강의평·확정시간표·족보·수업메모·익명게시판을 이용하는 모바일 우선 웹앱.
 
 [![PWA](https://img.shields.io/badge/PWA-installable-5A0FC8)](https://web.dev/progressive-web-apps/)

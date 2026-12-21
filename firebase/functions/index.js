@@ -84,3 +84,6 @@ export {
 export { setNextClassAlerts, setTodaySummaryAlert, nextClassNotify } from './src/nextClass.js';
 export { rolloverSemester } from './src/semester.js';
 export { capBilling } from './src/ops.js';
+export { mobileLibrary } from './src/mobileLibrary.js';
+export { mobileToday, setMobileSharing, editMobileClass } from './src/mobileToday.js';
+export { issueMobileRecovery, recoverMobileAccount, deleteMobileAccount } from './src/mobileRecovery.js';

@@ -134,6 +134,7 @@ export default function Onboarding() {
           </button>
         </div>
       </form>
+      <p className="auth-switch"><a href="/privacy">개인정보 처리방침</a> · <a href="/support">지원 및 계정 삭제</a></p>
 
       {showGeoHelp && <LocationHelp onClose={() => setShowGeoHelp(false)} />}
 

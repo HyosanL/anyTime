@@ -1,18 +1,24 @@
-import { StrictMode } from 'react';
+import { StrictMode, Suspense, lazy } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
-import App from './App';
+import StoreInfo, { isInfo } from './StoreInfo';
 import './index.css';
 import { initTheme } from './lib/theme';
 import { initSheetDrag } from './lib/sheetDrag';
 
+// Keep auth, App Check and push out of public support and deletion pages.
+const App = lazy(() => import('./App'));
 initTheme();
 initSheetDrag();
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <BrowserRouter>
-      <App />
+      {isInfo ? <StoreInfo /> : (
+        <Suspense fallback={<div className="page-center">불러오는 중…</div>}>
+          <App />
+        </Suspense>
+      )}
     </BrowserRouter>
   </StrictMode>
 );

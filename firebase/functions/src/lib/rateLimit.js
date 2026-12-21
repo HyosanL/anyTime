@@ -10,6 +10,12 @@ const HOUR = 3600;
 const DAY = 86400;
 
 export const LIMITS = {
+  issueMobileRecovery: { limit: 5, windowSec: HOUR },
+  recoverMobileAccount: { limit: 15, windowSec: HOUR },
+  editMobileClass: { limit: 60, windowSec: HOUR },
+  setMobileSharing: { limit: 30, windowSec: HOUR },
+  mobileLibrary: { limit: 180, windowSec: HOUR },
+  mobileToday: { limit: 150, windowSec: HOUR },
   createPost: { limit: 10, windowSec: HOUR },
   createReview: { limit: 10, windowSec: HOUR },
   createExam: { limit: 10, windowSec: HOUR },
