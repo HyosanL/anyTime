@@ -27,7 +27,8 @@
 - [x] Android SDK 36에서 일반 및 단독 시험용 무서명 번들 각각 Release 테스트 26개 통과. 일반 번들의 진단 주소 제외와 시험 번들의 포함을 확인했다. 단독 시험용 진단 집계와 자동 만료, 회원용과 예시용 SwiftUI 시작 화면의 소스 분리를 검사했다. 시험자 확대 전 HANDOFF.md에 따라 진단을 뺀 새 빌드로 교체한다.
 - [ ] iOS 27 임시 시뮬레이터 실행 검사를 추가했다. 실제 Xcode에서 검사 실행 후 iOS 27 SDK 결과물에서 장면 설정, 새 설치 첫 실행과 재시작을 실기기에서 확인한다. iOS 진단 집계 실행과 임시 서버의 만료·7일 삭제는 미확인이다.
 - [ ] Mac·USB·동일 내부망 접근이 없는 환경이다. iOS Swift 패키지 해석·Xcode 빌드, 실기기 전환과 원격 알림, 서버 배포 및 스토어용 서명은 미검증이다. HANDOFF.md의 수신·삭제 조건 확인 전 출시하지 않는다.
-- [x] Windows에서 서버 테스트 55개, 설정 검사 4개와 Android JVM 테스트 25개 통과. 웹 시간표 형식, 소스 분리 및 Gradle 작업 구성을 확인했다. Kotlin 2.2.21과 Compose 컴파일러로 Debug·Release 소스를 컴파일했다.
+- [ ] [개인정보·정책 점검](AUDIT.md)의 미확인 근거와 운영 설정을 검증하기 전 일반 공개 보류.
+- [x] Windows에서 서버 테스트 59개, 설정 검사 4개와 Android JVM 테스트 25개 통과. 웹 시간표 형식, 소스 분리 및 Gradle 작업 구성을 확인했다. Kotlin 2.2.21과 Compose 컴파일러로 Debug·Release 소스를 컴파일했다.
 - [x] SDK 없이 Robolectric Android 16 클래스, Maven AAPT2와 D8을 사용해 검사용 무서명 APK와 AAB를 각각 두 개 조립했다. bundletool 1.18.1 validate로 두 AAB의 구조를 확인하고, 네 패키지에서 진입점과 편집·인증 화면 분리, Debug 전용 today.json 해시를 확인했다. 수동 패키징은 의존성 매니페스트 병합·서명·설치·실행을 검증하지 않는다. 배포에 사용하지 않는다.
 - [x] Windows의 ast-grep Swift 파서로 Swift 소스·확장·테스트 18개 파일의 구문을 점검했다. 타입 검사와 테스트 실행은 포함하지 않는다.
 - [ ] 정식 Android SDK 환경에서 mobile/check.sh android로 전체 빌드와 AAB를 확인한다. iOS의 mobile/check.sh ios 검증은 별도 빌드 환경 확보 전까지 보류한다. 기기 접근성·로그인·권한·복귀 테스트는 [시험 절차](README.md)를 따른다.

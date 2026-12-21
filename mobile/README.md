@@ -1,5 +1,7 @@
 # 애타 · AnyTime 네이티브 앱
 
+[개인정보·스토어·리소스 점검 및 공개 전 결정 사항](AUDIT.md)
+
 [후임자 인계와 새 clone 검증, 시험 배포 및 복구](HANDOFF.md)
 
 ## 회원용 스토어 빌드
@@ -71,7 +73,7 @@ Mac 없음, USB 연결 불가, 내부 동일 네트워크 접근 불가 조건�
 
 ```sh
 node mobile/verify.mjs
-node --test mobile/release.test.mjs
+node --test mobile/release.test.mjs mobile/privacy.test.mjs
 ./mobile/gradlew -p mobile/jvm check
 ```
 

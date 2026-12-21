@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 node verify.mjs
-node --test release.test.mjs
+node --test release.test.mjs privacy.test.mjs
 tmp=$(mktemp -d)
 case "${1:-}" in
   android)
@@ -35,6 +35,7 @@ case "${1:-}" in
     for config in Debug Release; do
       app="$config-iphoneos/AnyTime.app"
       test -x "$app/AnyTime"
+      plutil -lint "$app/PrivacyInfo.xcprivacy"
       /usr/libexec/PlistBuddy -c 'Print :UIApplicationSceneManifest' "$app/Info.plist" >/dev/null
       if LC_ALL=C grep -aFq '/api/solo-diagnostics' "$app/AnyTime"; then exit 1; fi
       test -x "$app/PlugIns/ScheduleWidget.appex/ScheduleWidget"
