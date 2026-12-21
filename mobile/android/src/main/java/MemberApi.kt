@@ -69,7 +69,26 @@ fun acceptChange(data: Map<String, String>, session: String, now: Long): Boolean
     session.isNotBlank() && data["session"] == session && data["kind"] == "scheduleChanged" &&
         (data["until"]?.toLongOrNull() ?: 0) in (now + 1)..(now + 120000)
 
-class MemberApi(private val project: String, private val clientKey: String, private val post: Post = ::postJson) {
+internal enum class RequestKind { API, AUTH, FILE, PUSH }
+
+class MemberApi(private val project: String, private val clientKey: String, private val transport: Post = ::postJson) {
+    internal var measure: ((RequestKind, Boolean, Long) -> Unit)? = null
+    private fun post(url: String, token: String?, body: JSONObject): Pair<Int, JSONObject> {
+        val report = measure ?: return transport(url, token, body)
+        val kind = when {
+            url.startsWith("https://identitytoolkit.googleapis.com/") -> RequestKind.AUTH
+            url.endsWith("/setNativePush") -> RequestKind.PUSH
+            body.optJSONObject("data")?.optString("action") == "image" -> RequestKind.FILE
+            else -> RequestKind.API
+        }
+        val start = System.nanoTime()
+        var ok = false
+        try {
+            return transport(url, token, body).also { ok = it.first == 200 && !it.second.has("error") }
+        } finally {
+            report(kind, ok, (System.nanoTime() - start) / 1000000)
+        }
+    }
     init {
         require(project.matches(Regex("[a-z][a-z0-9-]{4,28}[a-z0-9]")))
         require(clientKey.matches(Regex("[A-Za-z0-9_-]+")))

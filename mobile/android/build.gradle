@@ -3,6 +3,7 @@ plugins {
     id 'org.jetbrains.kotlin.android' version '2.2.21'
     id 'org.jetbrains.kotlin.plugin.compose' version '2.2.21'
 }
+def solo = providers.gradleProperty('anytimeSolo').getOrElse('') == 'solo-v1'
 android {
     namespace 'app.rokafa.anytime'
     compileSdk 36
@@ -44,6 +45,7 @@ android {
         versionCode 2
         versionName '1.0.0'
     }
+    if (solo) buildTypes.release.versionNameSuffix = '-solo'
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
@@ -59,6 +61,9 @@ android {
         }
     }
     sourceSets {
+        release.java.srcDir(solo ? '../solo/android' : '../solo/off')
+        if (solo) release.java.srcDir '../solo/testSupport'
+        else testRelease.java.srcDir '../solo/testSupport'
         debug.assets.srcDir '../fixtures'
         test.resources.srcDir '../fixtures'
     }

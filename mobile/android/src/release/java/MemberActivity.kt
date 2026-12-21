@@ -43,6 +43,7 @@ class MemberActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val start = android.os.SystemClock.elapsedRealtime()
         super.onCreate(savedInstanceState)
         Quick.prune(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -51,11 +52,13 @@ class MemberActivity : ComponentActivity() {
             MemberApi(config?.getString("memberProject").orEmpty(), config?.getString("memberClient").orEmpty())
         }.getOrNull()
         activeApi = api
+        api?.let(Solo::attach)
         setContent {
             MaterialTheme {
                 Surface {
                     if (api == null) Text("회원 서비스 연결 준비 중입니다.", Modifier.safeDrawingPadding().padding(20.dp))
                     else if (active) key(generation) {
+                        LaunchedEffect(Unit) { Solo.observe(applicationContext, start) }
                         val copy = offline
                         if (copy != null) OfflineView(copy) { offline = null }
                         else MemberScreen(api, member, ::openCopy) {
