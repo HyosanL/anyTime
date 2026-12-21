@@ -22,3 +22,15 @@ for (const platform of ['android', 'ios']) {
     if (platform === 'ios') assert.throws(() => validateRelease(platform, { ...inspect, ACTION: 'install' }))
   })
 }
+
+test('native candidate 3 matches app and widget and exports locally for internal testing only', async () => {
+  const { readFileSync } = await import('node:fs')
+  const read = file => readFileSync(new URL(file, import.meta.url), 'utf8')
+  assert.match(read('android/build.gradle'), /versionCode 3\b/)
+  assert.equal(read('ios/project.yml').match(/CURRENT_PROJECT_VERSION: 3\b/g)?.length, 2)
+  const plist = read('ios/TestFlightInternal.plist')
+  assert.match(plist, /destination<\/key><string>export<\/string>/)
+  assert.match(plist, /testFlightInternalTestingOnly<\/key><true\/>/)
+  assert.match(plist, /manageAppVersionAndBuildNumber<\/key><false\/>/)
+  assert.doesNotMatch(plist, /<string>upload<\/string>/)
+})

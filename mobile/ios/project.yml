@@ -37,7 +37,7 @@ targets:
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        CURRENT_PROJECT_VERSION: 1
+        CURRENT_PROJECT_VERSION: 3
         MARKETING_VERSION: 1.0.0
         INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: 가입 및 자격 재확인 시 허용 구역 안에 있는지 확인합니다.
     dependencies:
@@ -74,7 +74,7 @@ targets:
         SKIP_INSTALL: YES
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1"
-        CURRENT_PROJECT_VERSION: 1
+        CURRENT_PROJECT_VERSION: 3
         MARKETING_VERSION: 1.0.0
       configs:
         Debug:

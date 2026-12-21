@@ -42,7 +42,7 @@ android {
         manifestPlaceholders.pushApp = providers.environmentVariable('ANYTIME_ANDROID_FIREBASE_APP_ID').getOrElse('')
         manifestPlaceholders.memberProject = providers.environmentVariable('ANYTIME_MEMBER_PROJECT').getOrElse('')
         manifestPlaceholders.memberClient = providers.environmentVariable('ANYTIME_MEMBER_CLIENT').getOrElse('')
-        versionCode 2
+        versionCode 3
         versionName '1.0.0'
     }
     if (solo) buildTypes.release.versionNameSuffix = '-solo'
