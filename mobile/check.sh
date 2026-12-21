@@ -24,6 +24,8 @@ case "${1:-}" in
     bash check-toolchain.sh
     swiftc Sources/Today.swift Sources/Haptics.swift Tests/main.swift -o "$tmp/testToday"
     "$tmp/testToday"
+    swiftc -parse-as-library Sources/Today.swift Sources/ExistingReads.swift Tests/ExistingChecks.swift -o "$tmp/testExisting"
+    "$tmp/testExisting"
     swiftc -D ANYTIME_SOLO Solo/Summary.swift SoloTests/main.swift -o "$tmp/testSummary"
     "$tmp/testSummary"
     xcodegen generate

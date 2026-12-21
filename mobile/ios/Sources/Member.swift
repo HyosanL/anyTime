@@ -32,6 +32,7 @@ struct Member {
 
 struct MemberAPI {
     let project, client: String
+    let existing = Bundle.main.object(forInfoDictionaryKey: "MemberMode") as? String == "existing-v1"
 
     init?() {
         let info = Bundle.main.infoDictionary
@@ -129,6 +130,7 @@ struct MemberAPI {
     }
 
     func library(_ token: String, action: String, id: String?) async throws -> LibraryPage {
+        if existing { return try await ExistingReads(project, client, token, post).library(action, id) }
         var input = ["action": action]
         if let id { input[action == "search" ? "name" : "id"] = id }
         let data = try await post("https://asia-northeast3-\(project).cloudfunctions.net/mobileLibrary", ["data": input], token: token)
@@ -253,6 +255,10 @@ struct MemberAPI {
         struct Payload: Decodable { let result: Schedule }
         guard (0...7).contains(selected) else { throw MemberFailure.denied }
         var input: [String: Any] = [:]
+        if existing {
+            guard friend.isEmpty else { throw MemberFailure.denied }
+            return try await ExistingReads(project, client, token, post).day(selected)
+        }
         if !friend.isEmpty { input["friend"] = friend }
         if selected != 0 { input["day"] = selected }
         let data = try await post("https://asia-northeast3-\(project).cloudfunctions.net/mobileToday",
@@ -401,7 +407,7 @@ struct MemberScreen: View {
                     try Task.checkCancellation()
                     days = OwnerDays()
                     plan = nil
-                    if ProcessInfo.processInfo.isLowPowerModeEnabled || tab != 0 || !result.isToday ||
+                    if api.existing || ProcessInfo.processInfo.isLowPowerModeEnabled || tab != 0 || !result.isToday ||
                         !target.isEmpty || !budget.take() {
                         paused = true
                         task = nil
@@ -436,21 +442,21 @@ struct MemberScreen: View {
             List {
                 Section("이번 학기") {
                     if paused { Button("시간표 다시 확인") { load("") } }
-                    Button { stop(); tables = true } label: { Label("시간표 만들기 · 전환", systemImage: "calendar") }
-                    Button { stop(); courses = true } label: { Label("정규 분반 · 강의평", systemImage: "books.vertical") }
-                    if friend.isEmpty, let editor = plan?.editor {
+                    Button { stop(); tables = true } label: { Label(api.existing ? "이번 학기 시간표 목록" : "시간표 만들기 · 전환", systemImage: "calendar") }
+                    if !api.existing { Button { stop(); courses = true } label: { Label("정규 분반 · 강의평", systemImage: "books.vertical") } }
+                    if !api.existing, friend.isEmpty, let editor = plan?.editor {
                         Button { Quick.clear(); alerts.clear(); stop(); editing = editor } label: {
                             Label("직접 추가 수업 관리", systemImage: "plus.circle")
                         }
                     }
                 }
-                Section("팔로우한 친구") {
+                if !api.existing { Section("팔로우한 친구") {
                     TextField("친구 아이디", text: $input).textInputAutocapitalization(.never).autocorrectionDisabled()
                     Button("공개 시간표 보기") {
                         tab = 0
                         load(input.trimmingCharacters(in: .whitespacesAndNewlines))
                     }.disabled(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
+                } }
             }.navigationTitle("수업")
         }
     }
@@ -458,24 +464,24 @@ struct MemberScreen: View {
     private func profile(_ account: Member) -> some View {
         NavigationStack {
             Form {
-                PrivacySummary()
+                if api.existing { Text("기존 회원 내부 시험 · Firebase로 회원 자격과 열람 권한을 확인합니다. 내 시간표와 게시판 열람, 선택적 기기 저장·위젯과 수업 알림을 지원합니다. 위젯의 시간은 기기를 보는 사람에게 보입니다. 계정 관리와 탈퇴는 기존 서비스에서 진행하세요.") } else { PrivacySummary() }
                 if paused { Button("시간표 다시 확인") { load("") } }
-                ChangeControls(api: api, member: account)
+                if !api.existing { ChangeControls(api: api, member: account) }
                 if friend.isEmpty, let plan {
                     if plan.isToday && plan.editor != nil {
                         Section("기기 저장") { QuickControls(plan: plan) }
                     }
-                    if let enabled = plan.sharing {
+                    if !api.existing, let enabled = plan.sharing {
                         Section("시간표 공유") { Sharing(enabled: enabled, submit: setSharing) }
                     }
                 }
                 Section("내 계정") {
-                    Button("복구 코드 발급") { stop(); route = .issue }
+                    if !api.existing { Button("복구 코드 발급") { stop(); route = .issue } }
                     Button("로그아웃", action: logout)
-                    Button("회원 탈퇴", role: .destructive) {
+                    if !api.existing { Button("회원 탈퇴", role: .destructive) {
                         ChangePush.shared.clear(api: api, member: account)
                         Quick.clear(); alerts.clear(); stop(); closing = true
-                    }
+                    } }
                 }
             }.navigationTitle("내 정보")
         }
@@ -551,7 +557,7 @@ struct MemberScreen: View {
                     if token == nil {
                         if !notice.isEmpty { Text(notice) }
                         if deleted { Text("회원 탈퇴가 완료되었습니다.") }
-                        PrivacySummary()
+                        if api.existing { Text("기존 회원 내부 시험 · Firebase로 회원 자격과 열람 권한을 확인합니다. 내 시간표와 게시판 열람, 선택적 기기 저장·위젯과 수업 알림을 지원합니다. 위젯의 시간은 기기를 보는 사람에게 보입니다. 계정 관리와 탈퇴는 기존 서비스에서 진행하세요.") } else { PrivacySummary() }
                         TextField("회원 아이디", text: $name)
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
                             .submitLabel(.next).onSubmit { passwordFocused = true }
@@ -559,8 +565,10 @@ struct MemberScreen: View {
                             .focused($passwordFocused).submitLabel(.go).onSubmit { signIn() }
                         Button("기존 회원 로그인", action: signIn)
                             .disabled(task != nil || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || password.isEmpty)
+                        if !api.existing {
                         Button("회원가입") { stop(); route = .join }.disabled(task != nil)
                         Button("계정 복구") { stop(); route = .reset }.disabled(task != nil)
+                        }
                     } else {
                         if !friend.isEmpty { Button("내 시간표 보기") { input = ""; load("") } }
                         if !notice.isEmpty { Text(notice) }
@@ -588,7 +596,7 @@ struct MemberScreen: View {
                         Text(failure.rawValue)
                         if failure == .eligibility, let token {
                             Reverify(api: api, token: token) { load(friend) }
-                            Sharing(enabled: nil, submit: setSharing)
+                            if !api.existing { Sharing(enabled: nil, submit: setSharing) }
                         }
                         if token != nil { Button("다시 시도") { load(friend) } }
                     } else if let plan, phase == .active {

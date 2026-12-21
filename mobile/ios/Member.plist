@@ -5,6 +5,7 @@
     <key>FirebaseAppDelegateProxyEnabled</key><false/>
     <key>FirebaseMessagingAutoInitEnabled</key><false/>
     <key>UIBackgroundModes</key><array><string>remote-notification</string></array>
+    <key>MemberMode</key><string>$(ANYTIME_MEMBER_MODE)</string>
     <key>PushApp</key><string>$(ANYTIME_IOS_FIREBASE_APP_ID)</string>
     <key>MemberProject</key>
     <string>$(ANYTIME_MEMBER_PROJECT)</string>

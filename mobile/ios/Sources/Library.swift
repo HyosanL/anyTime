@@ -101,10 +101,12 @@ struct LibraryScreen: View {
             if first, let count = item.attachments, count > 0 {
                 Attachment(api: api, token: token, post: item.id, count: count).id(item.id)
             }
-            if first { Button("게시글 신고") { report = true; target = nil; password = "" } }
-            Button(first ? "게시글 삭제" : "댓글 삭제", role: .destructive) { password = ""; target = item; report = false }
+            if !api.existing && first { Button("게시글 신고") { report = true; target = nil; password = "" } }
+            if !api.existing { Button(first ? "게시글 삭제" : "댓글 삭제", role: .destructive) { password = ""; target = item; report = false } }
         } else if item.selected == true {
             Text("확정 · " + item.title)
+        } else if tables && api.existing {
+            Text(item.title)
         } else {
             Button((tables ? "확정하기 · " : "") + item.title + " " + (item.detail ?? "")) {
                 if tables { target = item }
@@ -174,12 +176,12 @@ struct LibraryScreen: View {
             if write != nil || (page == nil && error.isEmpty) { ProgressView("확인 중…") }
             else { Button("새로고침") { if error.isEmpty { reload() } else { error = ""; attempt += 1 } } }
             if let page {
-                if page.items.isEmpty { Text(tables ? "첫 시간표를 만들면 확정 시간표가 됩니다." : "아직 등록된 항목이 없습니다.") }
-                if tables { Text("확정 시간표가 내 수업과 공유 화면에 표시됩니다. 공개 설정은 유지됩니다.") }
-                if action == "boards" {
+                if page.items.isEmpty { Text(tables && !api.existing ? "첫 시간표를 만들면 확정 시간표가 됩니다." : "아직 등록된 항목이 없습니다.") }
+                if tables && !api.existing { Text("확정 시간표가 내 수업과 공유 화면에 표시됩니다. 공개 설정은 유지됩니다.") }
+                if !api.existing && action == "boards" {
                     Button("숨긴 게시글 모두 다시 표시") { save("mobileLibrary", ["action": "unhide"], "숨긴 글을 다시 표시합니다.") }
                 }
-                if let post {
+                if !api.existing, let post {
                     Button("내 목록에서 이 글 숨기기") {
                         save("mobileLibrary", ["action": "hide", "id": post], "게시글을 숨겼습니다.")
                     }
@@ -198,7 +200,8 @@ struct LibraryScreen: View {
                     if rows.isEmpty && !page.items.isEmpty { Text("검색 결과가 없습니다.") }
                 }
                 ForEach(rows, id: \.self) { i in row(page.items[i], first: i == 0) }
-                commands(page)
+                if !api.existing { commands(page) }
+                else if !tables { Text("내부 시험 · 열람 전용입니다. 글쓰기, 신고와 첨부는 기존 서비스에서 이용하세요.") }
             }
         }
         .controlSize(.large)
