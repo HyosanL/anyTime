@@ -30,6 +30,7 @@ case "${1:-}" in
     for config in Debug Release; do
       xcodebuild -quiet -project AnyTime.xcodeproj -scheme AnyTime -configuration "$config" -destination 'generic/platform=iOS' -derivedDataPath "$tmp/build" CODE_SIGNING_ALLOWED=NO ANYTIME_INSPECT_ONLY=YES NODE_BINARY="$(command -v node)" build
     done
+    bash launch-check.sh "$tmp/build"
     cd "$tmp/build/Build/Products"
     for config in Debug Release; do
       app="$config-iphoneos/AnyTime.app"

@@ -21,6 +21,9 @@ struct SchoolApp: App {
                     #endif
             } else {
                 Text("회원 서비스 연결 준비 중입니다.").padding()
+                    #if targetEnvironment(simulator)
+                    .modifier(LaunchProbe())
+                    #endif
             }
             #endif
         }

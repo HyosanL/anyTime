@@ -134,7 +134,7 @@ bash mobile/check.sh ios
 - 앱이 화면에 있을 때 첫 화면이 나타난 뒤 약 10초 후부터 기기별로 최소 60초 간격을 둔다. 이벤트가 없으면 건너뛴다. 마지막 시도 시각은 기기에서만 사용한다. 실패한 본문을 저장하거나 재전송하지 않는다.
 - 첫 회원 화면 준비 시간, API 평균 응답 시간과 2초 이상 걸린 호출 수, API·인증·알림 설정·첨부 조회 HTTP 성공 및 실패 횟수를 집계한다. 실제 푸시 도착이나 사진 표시 성공을 뜻하지 않는다. 앱·OS·빌드 번호와 정수 집계 외에 계정, 주소, 경로, 토큰, 시각, 원문, 위치를 본문에 넣지 않는다. 서버 접근 로그와 보관 정책은 별도 검증한다.
 - Android는 `testReleaseUnitTest`에서 합성 요약을 검사한다. iOS는 `bash mobile/check.sh ios`에서 네트워크 코드 없이 요약 모델만 따로 실행한다. 일반 앱 빌드는 단독 시험 설정 없이 검사한다. 실발송과 운영 서버 연결 검사는 포함하지 않는다.
-- iOS 27 SDK 시작 점검에서 회원용 SchoolApp과 예시용 InternalPreviewApp의 SwiftUI WindowGroup을 유지한다. Store 폴더의 이전 UIKit 진입점을 포함하지 않는다. 빌드 결과의 UIApplicationSceneManifest와 실제 기기에서 새 설치·강제 종료 후 재실행·백그라운드 복귀를 각각 확인한다.
+- iOS 27 SDK 시작 점검에서 회원용 SchoolApp과 예시용 InternalPreviewApp의 SwiftUI WindowGroup을 유지한다. Store 폴더의 이전 UIKit 진입점을 포함하지 않는다. 검사 스크립트는 설치된 iOS 27 iPhone 시뮬레이터와 같은 형식의 임시 기기를 생성한다. 회원 설정이 빈 Release의 연결 준비 화면이 활성화되면 프로세스 번호를 대조하고 5초 뒤 생존을 검사한 후 임시 기기를 삭제한다. 로그인 이후 화면은 검사하지 않는다. 빌드 결과의 UIApplicationSceneManifest와 실제 기기에서 새 설치·강제 종료 후 재실행·백그라운드 복귀를 각각 확인한다.
 
 ## 4. 승인 후 수동 시험 배포
 
