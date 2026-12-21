@@ -9,11 +9,7 @@ import androidx.compose.ui.unit.dp
 
 @Composable
 fun TodayContent(plan: Today) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val preferences = androidx.compose.runtime.remember { context.getSharedPreferences("display", 0) }
-    val showRooms = androidx.compose.runtime.remember {
-        androidx.compose.runtime.mutableStateOf(preferences.getBoolean("rooms", true))
-    }
+    val showRooms = rememberRoomVisibility()
     val announce = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
     if (plan.rows.isEmpty()) Text(if (plan.isToday) "오늘 수업이 없습니다." else "이 요일에는 수업이 없습니다.", announce)
     else {
@@ -33,10 +29,7 @@ fun TodayContent(plan: Today) {
                 Text("다음 · " + (plan.next?.let { hm(it.startMin) + " " + it.subject } ?: "없음"))
             }
         }
-        if (plan.rows.any { it.room.isNotBlank() }) TextButton(onClick = {
-            showRooms.value = !showRooms.value
-            preferences.edit().putBoolean("rooms", showRooms.value).apply()
-        }) { Text(if (showRooms.value) "강의실 숨기기" else "강의실 표시하기") }
+        if (plan.week == null && plan.rows.any { it.room.isNotBlank() }) RoomToggle(showRooms)
         plan.rows.forEach { row ->
             ListItem(
                 modifier = Modifier.semantics(mergeDescendants = true) {},
@@ -44,7 +37,7 @@ fun TodayContent(plan: Today) {
                 overlineContent = {
                     Text((if (row == plan.current) "진행 중 · " else "") + hm(row.startMin) + " – " + hm(row.endMin))
                 },
-                supportingContent = if (showRooms.value && row.room.isNotBlank()) { { Text(row.room) } } else null,
+                supportingContent = if (showRooms && row.room.isNotBlank()) { { Text(row.room) } } else null,
                 colors = ListItemDefaults.colors(containerColor = if (row == plan.current)
                     MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface)
             )

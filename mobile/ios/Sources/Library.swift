@@ -9,6 +9,7 @@ struct LibraryScreen: View {
     let switched: () -> Void
     let close: () -> Void
     @State private var query = ""
+    @State private var boardTitle = ""
     @State private var board: String?
     @State private var post: String?
     @State private var page: LibraryPage?
@@ -73,20 +74,133 @@ struct LibraryScreen: View {
             .font(.footnote).foregroundStyle(.secondary)
     }
 
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var size
+    @FocusState private var searchingField: Bool
+    @State private var searching = false
+    @State private var favorites: Set<String>?
+    private var hot: Bool { api.existing && board == "" }
+    private var directory: BoardDirectory { BoardDirectory(project: api.project, token: token) }
+    private var border: Color { scheme == .dark ? Color(red: 0.141, green: 0.173, blue: 0.22) : Color(red: 0.894, green: 0.91, blue: 0.933) }
+    private var card: Color { scheme == .dark ? Color(red: 0.086, green: 0.106, blue: 0.141) : .white }
+    private var panel: some View {
+        RoundedRectangle(cornerRadius: 20).fill(card).overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(border))
+    }
+    private func toggle(_ item: LibraryItem, remove: Bool) {
+        guard api.existing, action == "boards", write == nil else { return }
+        page = nil
+        attempt += 1
+        write = Task { @MainActor in
+            do {
+                try await directory.toggle(item.id, remove: remove)
+                try Task.checkCancellation()
+                write = nil
+                reload()
+            } catch {
+                guard !Task.isCancelled else { return }
+                write = nil
+                reload("즐겨찾기 변경 여부를 확인하지 못했습니다.")
+            }
+        }
+    }
+    private var search: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
+            TextField(board == nil ? "최근 게시판 40개 검색" : "최근 글 제목 검색", text: $query)
+                .textFieldStyle(.plain).autocorrectionDisabled().submitLabel(.search)
+                .focused($searchingField).onSubmit { searchingField = false }.frame(minHeight: 44)
+            if !query.isEmpty { clearSearch }
+        }
+        .padding(.leading, 14).padding(.trailing, 4)
+        .background(card, in: Capsule()).overlay(Capsule().strokeBorder(searchingField ? Color.accentColor : border).allowsHitTesting(false))
+        .contentShape(Capsule()).onTapGesture { searchingField = true }
+    }
+    private var hotLink: some View {
+        Button {
+            query = ""; boardTitle = "HOT 게시판"; board = ""; reload()
+        } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("HOT 게시판").font(.callout.bold()).foregroundStyle(scheme == .dark ? Color.orange : Color(red: 0.64, green: 0.32, blue: 0.016))
+                    Text("지금 가장 화제인 글 모아보기").font(.footnote).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 16).padding(.vertical, 14)
+            .background(scheme == .dark ? Color.orange.opacity(0.12) : Color(red: 0.992, green: 0.953, blue: 0.89))
+            .contentShape(Rectangle())
+        }.buttonStyle(.plain)
+    }
+    @ViewBuilder private func directoryRows(_ page: LibraryPage) -> some View {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let matches = page.items.filter { term.isEmpty || $0.title.localizedCaseInsensitiveContains(term) }
+        let stars = favorites ?? []
+        let rows = board == nil ? matches.filter { stars.contains($0.id) } + matches.filter { !stars.contains($0.id) } : matches
+        if board == nil {
+            Text("게시판 목록").font(.headline.bold()).padding(.leading, 4).padding(.top, 10).accessibilityAddTraits(.isHeader)
+        }
+        VStack(spacing: 0) {
+            if board == nil && api.existing { hotLink; Divider() }
+            if rows.isEmpty {
+                Text(!term.isEmpty ? "검색 결과가 없습니다." : board == nil ? "아직 게시판이 없습니다." : hot ? "아직 글이 없습니다." : "아직 글이 없습니다. 첫 글을 남겨보세요.")
+                    .foregroundStyle(.secondary).padding(.vertical, 28).frame(maxWidth: .infinity)
+            }
+            ForEach(rows, id: \.id) { item in
+                if item.id != rows.first?.id { Divider() }
+                HStack(spacing: 0) {
+                    Button {
+                        query = ""
+                        if board == nil { boardTitle = item.title; board = item.id } else { post = item.id }
+                        reload()
+                    } label: {
+                        HStack(spacing: 11) {
+                            if board == nil {
+                                Text(String(item.title.trimmingCharacters(in: .whitespacesAndNewlines).first ?? "#"))
+                                    .font(.subheadline.bold()).foregroundStyle(Color.accentColor)
+                                    .frame(minWidth: 30, minHeight: 30)
+                                    .background(Color.accentColor.opacity(0.1), in: RoundedRectangle(cornerRadius: 14))
+                                    .accessibilityHidden(true)
+                            }
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(item.title.isEmpty ? "(제목 없음)" : item.title)
+                                    .font(.subheadline.weight(.semibold)).lineLimit(size.isAccessibilitySize ? nil : 1)
+                                if let detail = item.detail, !detail.isEmpty {
+                                    Text(detail).font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.vertical, 13).frame(minHeight: 56).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                    if board == nil {
+                        if favorites != nil, item.id.range(of: #"\A[\p{L}\p{N}_()-][\p{L}\p{N}_.()-]{0,127}\z"#, options: .regularExpression) != nil {
+                            let on = stars.contains(item.id)
+                            Button { toggle(item, remove: on) } label: {
+                                Image(systemName: on ? "star.fill" : "star").foregroundStyle(on ? Color.orange : Color.secondary)
+                                    .frame(width: 44, height: 44).contentShape(Rectangle())
+                            }.buttonStyle(.plain).accessibilityLabel(item.title + (on ? " 즐겨찾기 해제" : " 즐겨찾기 추가"))
+                        }
+                        Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.secondary).accessibilityHidden(true)
+                    }
+                }.padding(.horizontal, 16)
+            }
+        }.background(panel).clipShape(RoundedRectangle(cornerRadius: 20))
+        if board != nil {
+            Button(searching ? "검색 닫기" : "최근 글 제목 검색") {
+                query = ""; searching.toggle()
+            }.frame(minHeight: 44)
+        }
+    }
+
     private var action: String {
         if tables { return "tables" }
         if post != nil { return "thread" }
         return board == nil ? "boards" : "posts"
     }
-    private var heading: String {
-        switch action {
-        case "tables": return "이번 학기 시간표"
-        case "boards": return "익명 게시판"
-        case "posts": return "최근 글 30개"
-        default: return "게시글과 최근 댓글 30개"
-        }
-    }
     private func reload(_ note: String = "") {
+        searchingField = false
+        searching = false
         clearPhoto()
         composing = false
         page = nil
@@ -104,13 +218,28 @@ struct LibraryScreen: View {
         var budget = PageBudget()
         while !Task.isCancelled && budget.take() {
             do {
-                let result = try await api.library(token, action: action, id: post ?? board)
+                let result: LibraryPage
+                var stars: Set<String>?
+                if hot && action == "posts" {
+                    _ = try await api.library(token, action: "boards", id: nil)
+                    try Task.checkCancellation()
+                    result = try await directory.hot()
+                } else {
+                    result = try await api.library(token, action: action, id: post ?? board)
+                    try Task.checkCancellation()
+                    if api.existing && action == "boards" {
+                        do { stars = try await directory.favorites() }
+                        catch MemberFailure.network { stars = nil }
+                        catch is URLError { stars = nil }
+                    }
+                }
                 try Task.checkCancellation()
                 guard write == nil else { return }
                 if let target, !result.items.contains(where: { $0.id == target.id }) {
                     self.target = nil
                     password = ""
                 }
+                favorites = stars
                 page = result
                 try await Task.sleep(nanoseconds: 60_000_000_000)
                 try Task.checkCancellation()
@@ -191,33 +320,80 @@ struct LibraryScreen: View {
         }
     }
 
+    private func cancelDraft() {
+        clearPhoto()
+        content = ""
+        password = ""
+        composing = false
+    }
+
+    @ViewBuilder private func editor(_ page: LibraryPage) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            commands(page)
+            Button("작성 취소", role: .cancel) { cancelDraft() }
+                .frame(minHeight: 44)
+        }
+        .padding(16).background(panel)
+    }
+
+    private func more(_ item: LibraryItem, first: Bool) -> some View {
+        Menu {
+            if first {
+                if !api.existing, let post {
+                    Button("내 목록에서 이 글 숨기기") {
+                        save("mobileLibrary", ["action": "hide", "id": post], "게시글을 숨겼습니다.")
+                    }
+                }
+                Button("게시글 신고") { password = ""; report = true; target = nil }
+            }
+            Button(first ? "게시글 삭제" : "댓글 삭제", role: .destructive) {
+                password = ""; target = item; report = false
+            }
+        } label: {
+            Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .accessibilityLabel(first ? "게시글 더보기" : "댓글 더보기")
+    }
+
     @ViewBuilder private func row(_ item: LibraryItem, first: Bool, page: LibraryPage) -> some View {
         if action == "thread" {
-            Divider()
-            Text(item.title).font(.headline)
-            Text(item.detail ?? "")
-            if first, let count = item.attachments, count > 0, !api.existing || BoardFiles.origin != nil {
-                Attachment(api: api, token: token, post: item.id, count: count).id(item.id)
-            }
-            if (first && report) || target?.id == item.id {
-                commands(page)
-            } else {
-                if first { Button("게시글 신고") { report = true; target = nil; password = "" } }
-                Button(first ? "게시글 삭제" : "댓글 삭제", role: .destructive) { password = ""; target = item; report = false }
-            }
-        } else if item.selected == true {
-            Text("확정 · " + item.title)
-        } else if tables && api.existing {
-            Text(item.title)
-        } else {
-            Button((tables ? "확정하기 · " : "") + item.title + " " + (item.detail ?? "")) {
-                if tables { target = item }
-                else {
-                    query = ""
-                    if board == nil { board = item.id } else { post = item.id }
-                    reload()
+            let reply = !first && item.title == "답글"
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    if reply { Image(systemName: "arrow.turn.down.right").foregroundStyle(.secondary).accessibilityHidden(true) }
+                    if first {
+                        Text(item.title.isEmpty ? "게시글" : item.title).font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                    } else {
+                        Text(item.title).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 4)
+                    more(item, first: first)
+                }
+                Text(item.detail ?? "").font(first ? .body : .callout).lineSpacing(4)
+                if first, let count = item.attachments, count > 0, !api.existing || BoardFiles.origin != nil {
+                    Attachment(api: api, token: token, post: item.id, count: count).id(item.id)
+                }
+                if (first && report) || target?.id == item.id {
+                    VStack(alignment: .leading, spacing: 10) { commands(page) }.buttonStyle(.bordered)
                 }
             }
+            .padding(.leading, reply ? 16 : 0).padding(.horizontal, 16).padding(.bottom, 12)
+            .padding(.top, first ? 8 : 0).frame(maxWidth: .infinity, alignment: .leading)
+            .background { if first { panel } }
+            if first {
+                HStack {
+                    Text("댓글 " + String(page.items.count - 1)).font(.headline.bold()).accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    if !composing && target == nil && !report {
+                        Button("댓글 쓰기") { composing = true }.frame(minHeight: 44)
+                    }
+                }.frame(minHeight: 44)
+                if composing && target == nil && !report { editor(page) }
+            }
+        } else if tables {
+            if item.selected == true { Text("확정 · " + item.title) }
+            else if api.existing { Text(item.title) }
+            else { Button("확정하기 · " + item.title) { target = item } }
         }
     }
 
@@ -251,12 +427,12 @@ struct LibraryScreen: View {
                 save("mobileLibrary", ["action": "create", "semester": semester, "name": content], "등록했습니다.")
             }.disabled(content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || content.utf16.count > 20)
         } else if let board {
-            Text("개인정보·비방·불법 게시물을 올리지 마세요. 계정과 다른 삭제 암호를 따로 보관하세요.")
-            TextField(post == nil ? "새 글" : "새 댓글", text: $content, axis: .vertical)
+            Text("개인정보·비방·불법 게시물을 올리지 마세요. 계정과 다른 삭제 암호를 따로 보관하세요.").font(.footnote).foregroundStyle(.secondary)
+            TextField(post == nil ? "무슨 생각을 하고 있나요?" : "댓글을 입력하세요", text: $content, axis: .vertical)
                 .lineLimit(2...8).privacySensitive()
             if post == nil, BoardFiles.origin != nil { photoControls }
             SecureField("삭제 암호 8~16자", text: $password)
-            Button("익명으로 등록") {
+            Button(post == nil ? "글 등록" : "등록") {
                 var data = ["content": content, "postPassword": password]
                 if let post { data["postId"] = post } else { data["boardId"] = board }
                 save(post == nil ? "createPost" : "createComment", data, "등록했습니다.")
@@ -266,15 +442,33 @@ struct LibraryScreen: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(heading).font(.title.bold()).accessibilityAddTraits(.isHeader)
-            Button("내 시간표로 돌아가기", action: close).disabled(write != nil)
-            if board != nil {
-                Button(post == nil ? "게시판 목록" : "글 목록") {
-                    query = ""
-                    if post != nil { post = nil } else { board = nil }
-                    reload()
-                }.disabled(write != nil)
+            if tables {
+                Text("이번 학기 시간표").font(.title.bold()).accessibilityAddTraits(.isHeader)
+                Button("내 시간표로 돌아가기", action: close).disabled(write != nil)
             }
+            HStack(spacing: 8) {
+                if board != nil {
+                    Button {
+                        query = ""
+                        if post != nil { post = nil } else { board = nil; boardTitle = "" }
+                        reload()
+                    } label: {
+                        Image(systemName: "chevron.backward").frame(width: 44, height: 44).contentShape(Rectangle())
+                    }.disabled(write != nil).accessibilityLabel(post == nil ? "게시판 목록" : "글 목록")
+                    Text(post == nil ? boardTitle : "게시글").font(.headline).lineLimit(1)
+                        .frame(maxWidth: .infinity).accessibilityAddTraits(.isHeader)
+                } else if !tables { search }
+                if write == nil && ((page != nil && !composing) || !error.isEmpty) {
+                    Button { error = ""; page = nil; attempt += 1 } label: {
+                        Image(systemName: "arrow.clockwise").frame(width: 44, height: 44)
+                    }.accessibilityLabel("새로고침")
+                }
+                if action == "posts", !hot, page != nil {
+                    Button(composing ? "닫기" : "글쓰기") {
+                        if composing { cancelDraft() } else { composing = true }
+                    }.frame(minHeight: 44)
+                }
+            }.buttonStyle(.borderless)
             if !message.isEmpty { Text(message) }
             if !error.isEmpty { Text(error) }
             if uploading {
@@ -287,46 +481,36 @@ struct LibraryScreen: View {
                     attempt += 1
                 }
             } else if write != nil || (page == nil && error.isEmpty) { ProgressView("확인 중…") }
-            else { Button("새로고침") { error = ""; page = nil; attempt += 1 } }
             if let page {
-                if page.items.isEmpty { Text(tables && !api.existing ? "첫 시간표를 만들면 확정 시간표가 됩니다." : "아직 등록된 항목이 없습니다.") }
                 if tables && !api.existing { Text("확정 시간표가 내 수업과 공유 화면에 표시됩니다. 공개 설정은 유지됩니다.") }
+                if action == "boards" || action == "posts" {
+                    if action == "posts" && !hot && composing { editor(page) }
+                    if searching { search }
+                    directoryRows(page)
+                } else if tables {
+                    if page.items.isEmpty { Text(api.existing ? "아직 등록된 항목이 없습니다." : "첫 시간표를 만들면 확정 시간표가 됩니다.") }
+                    ForEach(page.items, id: \.id) { item in row(item, first: false, page: page) }
+                } else if let first = page.items.first {
+                    row(first, first: true, page: page)
+                    VStack(alignment: .leading, spacing: 0) {
+                        if page.items.count == 1 {
+                            Text("첫 댓글을 남겨보세요.").frame(maxWidth: .infinity).padding(.vertical, 28).foregroundStyle(.secondary)
+                        }
+                        ForEach(page.items.dropFirst(), id: \.id) { item in
+                            if item.id != page.items[1].id { Divider() }
+                            row(item, first: false, page: page)
+                        }
+                    }.background(panel)
+                }
                 if !api.existing && action == "boards" {
                     Button("숨긴 게시글 모두 다시 표시") { save("mobileLibrary", ["action": "unhide"], "숨긴 글을 다시 표시합니다.") }
+                        .buttonStyle(.borderless).frame(minHeight: 44)
                 }
-                if !api.existing, let post {
-                    Button("내 목록에서 이 글 숨기기") {
-                        save("mobileLibrary", ["action": "hide", "id": post], "게시글을 숨겼습니다.")
-                    }
-                }
-                if action == "posts" {
-                    if composing {
-                        commands(page)
-                        Button("작성 취소", role: .cancel) { clearPhoto(); content = ""; password = ""; composing = false }
-                    } else {
-                        Button { composing = true } label: { Label("새 글 쓰기", systemImage: "square.and.pencil") }
-                    }
-                }
-                let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-                let rows = page.items.indices.filter { term.isEmpty || page.items[$0].title.localizedCaseInsensitiveContains(term) }
-                if action == "boards" || action == "posts" {
-                    HStack {
-                        TextField(board == nil ? "게시판 이름 검색" : "최근 글 제목 검색", text: $query)
-                            .autocorrectionDisabled().submitLabel(.search)
-                        if !query.isEmpty {
-                            Button { query = "" } label: {
-                                Image(systemName: "xmark.circle.fill")
-                                    .frame(minWidth: 44, minHeight: 44)
-                                    .contentShape(Rectangle())
-                            }.buttonStyle(.borderless).accessibilityLabel("검색어 지우기")
-                        }
-                    }
-                    if rows.isEmpty && !page.items.isEmpty { Text("검색 결과가 없습니다.") }
-                }
-                ForEach(rows, id: \.self) { i in row(page.items[i], first: i == 0, page: page) }
-                if (tables && !api.existing) || (post != nil && target == nil && !report) { commands(page) }
+                if tables && !api.existing { commands(page) }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .privacySensitive()
         .controlSize(.large)
         .fixedSize(horizontal: false, vertical: true)
         .task(id: attempt) { await refresh() }
@@ -336,9 +520,16 @@ struct LibraryScreen: View {
             write = nil
             uploading = false
             clearPhoto()
+            favorites = nil
+            report = false
             composing = false
             query = ""; password = ""; content = ""; page = nil; target = nil
         }
+    }
+    private var clearSearch: some View {
+        Button { query = "" } label: {
+            Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary).frame(width: 44, height: 44).contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityLabel("검색어 지우기")
     }
 }
 #endif

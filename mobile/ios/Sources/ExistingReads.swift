@@ -32,7 +32,7 @@ final class ExistingReads {
         return response
     }
 
-    private func authorize() async throws -> String {
+    func authorize() async throws -> String {
         let data = try await post("https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=" + key,
                                   ["idToken": token], nil)
         let result = try JSONSerialization.jsonObject(with: data) as? Object
@@ -136,7 +136,12 @@ final class ExistingReads {
         guard primary.count <= 1 else { throw invalid }
         var editor: EditableDay?
         var rows: [Block] = []
+        var label = "내 시간표"
+        var periodNumbers: [Int: Int] = [:]
         if let table = primary.first {
+            if let title = (table["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty {
+                label = title
+            }
             let name = try id(table["_id"])
             editor = EditableDay(table: name, day: day, items: [])
             let base = "users/\(uid)/timetables/\(name)"
@@ -146,12 +151,13 @@ final class ExistingReads {
             let paths = try entries.map { "sections/" + (try id($0["_id"])) }
             let sections = try await docs(paths, "year,term,courseCode,sectionTimes")
             guard sections.count == entries.count else { throw invalid }
-            var slots: [(String, Int, Int, String)] = []
+            var slots: [(String, Int, Int, String, Int)] = []
             for section in sections where section["year"] as? Int == year && section["term"] as? Int == term {
                 for time in section["sectionTimes"] as? [Object] ?? [] {
-                    guard try number(time["dayOfWeek"]) == day else { continue }
+                    let weekday = try number(time["dayOfWeek"])
+                    guard (1...7).contains(weekday) else { continue }
                     slots.append((try id(section["courseCode"]), try number(time["startPeriod"]),
-                                  try number(time["endPeriod"]), time["room"] as? String ?? ""))
+                                  try number(time["endPeriod"]), time["room"] as? String ?? "", weekday))
                 }
             }
             let courses = try await docs(slots.map { "courses/" + $0.0 }, "name")
@@ -159,28 +165,33 @@ final class ExistingReads {
             let periods = try await docs(periodNames, "startTime,endTime")
             var times: [Int: Object] = [:]
             for period in periods { times[try number(period["_id"])] = period }
-            for (code, start, end, room) in slots {
+            for (period, fields) in times {
+                if let start = try? minutes(fields["startTime"]) { periodNumbers[start / 60] = period }
+            }
+            for (code, start, end, room, weekday) in slots {
                 let title = courses.first { $0["_id"] as? String == code }?["name"] as? String ?? code
-                rows.append(Block(day: day, startMin: try minutes(times[start]?["startTime"]),
+                rows.append(Block(day: weekday, startMin: try minutes(times[start]?["startTime"]),
                                   endMin: try minutes(times[end]?["endTime"]), subject: title, room: room))
             }
             for row in custom {
-                guard try number(row["day"]) == day else { continue }
+                let weekday = try number(row["day"])
+                guard (1...7).contains(weekday) else { continue }
                 guard let title = row["title"] as? String else { throw invalid }
-                rows.append(Block(day: day, startMin: try number(row["startMin"]), endMin: try number(row["endMin"]),
+                rows.append(Block(day: weekday, startMin: try number(row["startMin"]), endMin: try number(row["endMin"]),
                                   subject: title, room: row["room"] as? String ?? ""))
             }
         }
         var merged: [Block] = []
-        for row in rows.sorted(by: { $0.startMin < $1.startMin }) {
+        for row in rows.sorted(by: { ($0.day, $0.startMin) < ($1.day, $1.startMin) }) {
             guard row.startMin >= 0, row.startMin < row.endMin, row.endMin <= 1440 else { throw invalid }
-            if let prior = merged.last, prior.subject == row.subject, row.startMin - prior.endMin <= 20 {
-                merged[merged.count - 1] = Block(day: day, startMin: prior.startMin, endMin: max(prior.endMin, row.endMin),
+            if let prior = merged.last, prior.day == row.day, prior.subject == row.subject, row.startMin - prior.endMin <= 20 {
+                merged[merged.count - 1] = Block(day: row.day, startMin: prior.startMin, endMin: max(prior.endMin, row.endMin),
                     subject: row.subject, room: prior.room.isEmpty ? row.room : prior.room)
             } else { merged.append(row) }
         }
         guard let plan = try Today(access: .owner, isToday: day == current, sharing: profile[0]["ttPublic"] as? Bool ?? false,
-                                   editor: editor, day: day, minute: minute, read: { merged }) else { throw invalid }
+                                   editor: editor, day: day, minute: minute, weekDay: current, tableLabel: label,
+                                   periodNumbers: periodNumbers, read: { merged }) else { throw invalid }
         return plan
     }
 

@@ -28,7 +28,7 @@ internal class ExistingReads(private val project: String, private val key: Strin
     }
     private fun call(name: String, payload: JSONObject) =
         send("https://asia-northeast3-$project.cloudfunctions.net/$name", JSONObject().put("data", payload))
-    private fun authorize(): String {
+    fun authorize(): String {
         val users = send("https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=$key",
             JSONObject().put("idToken", token), null).getJSONArray("users")
         if (users.length() != 1 || users.getJSONObject(0).optBoolean("disabled")) throw MemberError(Issue.SESSION)
@@ -103,6 +103,7 @@ internal class ExistingReads(private val project: String, private val key: Strin
         val primary = tables.filter { it.optBoolean("isPrimary") }
         if (primary.isEmpty()) return Today(emptyList(), minute, day == clock.dayOfWeek.value, sharing)
         val table = primary.single().getString("_id")
+        val label = (primary.single().opt("name") as? String)?.trim().orEmpty().ifBlank { "이번 학기 시간표" }
         val path = "users/$uid/timetables/$table"
         val entries = query("$path/entries", 101, "sectionId")
         val custom = query("$path/customClasses", 201, "day,title,room,startMin,endMin")
@@ -112,7 +113,7 @@ internal class ExistingReads(private val project: String, private val key: Strin
         val slots = sections.filter { it.getInt("year") == sem.getInt("year") && it.getInt("term") == sem.getInt("term") }
             .flatMap { section ->
                 val times = section.optJSONArray("sectionTimes") ?: JSONArray()
-                List(times.length()) { times.getJSONObject(it) }.filter { it.getInt("dayOfWeek") == day }
+                List(times.length()) { times.getJSONObject(it) }.filter { it.getInt("dayOfWeek") in 1..7 }
                     .map { id(section.getString("courseCode")) to it }
             }
         val courses = docs(slots.map { "courses/" + it.first }.distinct(), "name").associateBy { it.getString("_id") }
@@ -126,22 +127,23 @@ internal class ExistingReads(private val project: String, private val key: Strin
             return hour * 60 + min
         }
         val blocks = slots.map { (code, slot) ->
-            Block(day, minutes(periods.getValue(slot.getInt("startPeriod")).getString("startTime")),
+            Block(slot.getInt("dayOfWeek"), minutes(periods.getValue(slot.getInt("startPeriod")).getString("startTime")),
                 minutes(periods.getValue(slot.getInt("endPeriod")).getString("endTime")),
                 courses[code]?.getString("name") ?: code, slot.optString("room", ""))
-        } + custom.filter { it.getInt("day") == day }.map {
-            Block(day, it.getInt("startMin"), it.getInt("endMin"), it.getString("title"), it.optString("room", ""))
+        } + custom.filter { it.getInt("day") in 1..7 }.map {
+            Block(it.getInt("day"), it.getInt("startMin"), it.getInt("endMin"), it.getString("title"), it.optString("room", ""))
         }
         val merged = mutableListOf<Block>()
-        for (row in blocks.sortedBy { it.startMin }) {
+        for (row in blocks.sortedWith(compareBy<Block> { it.day }.thenBy { it.startMin })) {
             require(row.startMin in 0 until row.endMin && row.endMin <= 1440)
             val prior = merged.lastOrNull()
-            if (prior != null && row.subject == prior.subject && row.startMin - prior.endMin <= 20)
+            if (prior != null && row.day == prior.day && row.subject == prior.subject && row.startMin - prior.endMin <= 20)
                 merged[merged.lastIndex] = prior.copy(endMin = maxOf(prior.endMin, row.endMin), room = prior.room.ifEmpty { row.room })
             else merged.add(row)
         }
         return requireNotNull(today(Access.OWNER, day, minute) { merged })
-            .copy(isToday = day == clock.dayOfWeek.value, sharing = sharing, editor = Editor(table, day, emptyList()))
+            .copy(isToday = day == clock.dayOfWeek.value, sharing = sharing, editor = Editor(table, day, emptyList()),
+                week = merged, tableLabel = label, serverDay = clock.dayOfWeek.value)
     }
     private fun clean(text: String) = Normalizer.normalize(text, Normalizer.Form.NFKC)
         .replace(Regex("[\\u200b-\\u200f\\u202a-\\u202e\\ufeff]"), "")

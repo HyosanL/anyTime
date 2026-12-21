@@ -5,7 +5,9 @@ struct ClassEditor: View {
     let api: MemberAPI
     let token: String
     let editor: EditableDay
+    let didSave: () -> Void
     let finish: () -> Void
+    @State private var weekday: Int?
     @State private var selected: CustomClass?
     @State private var title = ""
     @State private var room = ""
@@ -30,9 +32,11 @@ struct ClassEditor: View {
         errorText = ""
         task = Task { @MainActor in
             do {
-                let data = try editor.change(selected, draft: draft)
+                var data = try editor.change(selected, draft: draft)
+                if api.existing { data["day"] = weekday ?? editor.day }
                 try await api.edit(token, change: data)
                 try Task.checkCancellation()
+                if api.existing { didSave() }
                 finish()
             } catch {
                 guard !Task.isCancelled else { return }
@@ -48,7 +52,7 @@ struct ClassEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(["월", "화", "수", "목", "금", "토", "일"][editor.day - 1] + "요일 · 직접 추가 수업")
+            Text(api.existing ? "직접 추가" : ["월", "화", "수", "목", "금", "토", "일"][editor.day - 1] + "요일 · 직접 추가 수업")
                 .font(.title.bold()).accessibilityAddTraits(.isHeader)
             Text("이번 학기 확정 시간표에 반영됩니다. 공개 중이면 나를 팔로우하는 회원도 볼 수 있습니다.")
             Button("저장하지 않고 돌아가기", action: finish)
@@ -57,6 +61,11 @@ struct ClassEditor: View {
             }
             if selected != nil { Button("새 수업 입력") { choose(nil) } }
             Text(selected == nil ? "새 수업" : "수업 수정").font(.headline)
+            if api.existing {
+                Picker("요일", selection: Binding(get: { weekday ?? editor.day }, set: { weekday = $0 })) {
+                    ForEach(1...7, id: \.self) { value in Text(weekdaysKR[value - 1] + "요일").tag(value) }
+                }
+            }
             TextField("수업 이름", text: $title)
             TextField("강의실 · 선택", text: $room)
             TextField("시작 · 예시 09:00", text: $start)

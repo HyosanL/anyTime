@@ -152,7 +152,19 @@ struct OwnerDays {
 
     mutating func read(_ day: Int, now: Int, minute: Int) -> Today? {
         if now < started || remaining(now) == 0 || minute != wallMinute { days.removeAll() }
-        return days[day]
+        if let hit = days[day] { return hit }
+        guard let snapshot = days.values.first, let week = snapshot.week,
+              let current = snapshot.weekDay, let source = snapshot.editor else { return nil }
+        let selected = day == 0 ? current : day
+        guard (1...7).contains(selected) else { return nil }
+        let editor = EditableDay(table: source.table, day: selected, items: [])
+        guard let result = try? Today(access: .owner, isToday: selected == current, sharing: snapshot.sharing,
+                                      editor: editor, day: selected, minute: snapshot.minute, weekDay: current,
+                                      tableLabel: snapshot.tableLabel, periodNumbers: snapshot.periodNumbers,
+                                      read: { week }) else { return nil }
+        days[selected] = result
+        if result.isToday { days[0] = result }
+        return result
     }
 
     mutating func put(_ plan: Today, now: Int, minute: Int) {
@@ -162,6 +174,7 @@ struct OwnerDays {
         }
         _ = read(0, now: now, minute: minute)
         if let prior = days.values.first,
+           prior.week != plan.week || prior.tableLabel != plan.tableLabel ||
            prior.editor?.table != editor.table || prior.sharing != plan.sharing || prior.minute != plan.minute {
             days.removeAll()
         }
@@ -172,6 +185,10 @@ struct OwnerDays {
 }
 
 struct Today {
+    let week: [Block]?
+    let tableLabel: String
+    let periodNumbers: [Int: Int]
+    fileprivate let weekDay: Int?
     let rows: [Block]
     let minute: Int
     let isToday: Bool
@@ -186,14 +203,21 @@ struct Today {
     }
 
     init?(access: Access?, isToday: Bool = true, sharing: Bool? = nil, editor: EditableDay? = nil,
-          day: Int, minute: Int, read: () throws -> [Block]) throws {
+          day: Int, minute: Int, weekDay: Int? = nil, tableLabel: String = "내 시간표",
+          periodNumbers: [Int: Int] = [:], read: () throws -> [Block]) throws {
         guard access == .owner || access == .sharedPrimary else { return nil }
-        let sorted = try read().filter { $0.day == day }.sorted { $0.startMin < $1.startMin }
+        let entries = try read()
+        let sorted = entries.filter { $0.day == day }.sorted { $0.startMin < $1.startMin }
         guard (1...7).contains(day), (0..<1440).contains(minute),
               sorted.allSatisfy({ 0 <= $0.startMin && $0.startMin < $0.endMin && $0.endMin <= 1440 }),
               zip(sorted, sorted.dropFirst()).allSatisfy({ $0.0.endMin <= $0.1.startMin })
         else { throw ScheduleError.invalid }
         self.editor = access == .owner && editor?.day == day ? editor : nil
+        let ownerWeek = access == .owner && weekDay != nil && (1...7).contains(weekDay ?? 0)
+        self.week = ownerWeek ? entries : nil
+        self.weekDay = ownerWeek ? weekDay : nil
+        self.tableLabel = access == .owner ? tableLabel : "공유 시간표"
+        self.periodNumbers = ownerWeek ? periodNumbers : [:]
         self.sharing = access == .owner ? sharing : nil
         self.isToday = isToday
         self.rows = sorted

@@ -1,10 +1,20 @@
 package app.rokafa.anytime
 
 import android.os.Bundle
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Color
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.focus.FocusRequester
@@ -22,9 +32,62 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.*
 
 @Composable
-private fun PrivacySummary(existing: Boolean) {
-    var open by remember { mutableStateOf(false) }
-    TextButton(onClick = { open = !open }) { Text(if (open) "개인정보 안내 닫기" else "개인정보 처리 안내") }
+private fun LoginField(label: String, text: String, update: (String) -> Unit,
+                       passwordFocus: FocusRequester? = null, next: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val password = passwordFocus != null
+    val ink = MaterialTheme.colorScheme.onSurface
+    BasicTextField(text, update, textStyle = MaterialTheme.typography.bodyLarge.copy(color = ink),
+        singleLine = true, modifier = Modifier.fillMaxWidth()
+            .then(if (passwordFocus != null) Modifier.focusRequester(passwordFocus) else Modifier)
+            .onFocusChanged { focused = it.isFocused }.semantics { contentDescription = label },
+        cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
+        keyboardOptions = KeyboardOptions(keyboardType = if (password) KeyboardType.Password else KeyboardType.Ascii,
+            imeAction = if (password) ImeAction.Go else ImeAction.Next, autoCorrectEnabled = false),
+        keyboardActions = KeyboardActions(onGo = { next() }, onNext = { next() }),
+        visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
+        decorationBox = { field ->
+            val caption: @Composable () -> Unit = {
+                Text(label, Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.titleSmall)
+            }
+            val input: @Composable () -> Unit = {
+                Box(contentAlignment = Alignment.CenterStart, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    if (text.isEmpty()) Text(label, Modifier.clearAndSetSemantics {}, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    field()
+                }
+            }
+            val row = Modifier.background(if (focused) MaterialTheme.colorScheme.primary.copy(alpha = .09f) else Color.Transparent)
+                .padding(horizontal = 16.dp, vertical = 3.dp)
+            if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.35f) Column(row) { caption(); input() }
+            else Row(row, verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.width(84.dp)) { caption() }
+                Box(Modifier.weight(1f)) { input() }
+            }
+        })
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+}
+
+@Composable
+private fun StudyLink(calculator: Boolean, open: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = open).padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Box(Modifier.size(36.dp).background(if (calculator) Color(0xFF0D9488) else MaterialTheme.colorScheme.primary,
+            RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
+            Icon(painterResource(if (calculator) R.drawable.nav_calc else R.drawable.nav_book), null, tint = Color.White)
+        }
+        Column(Modifier.weight(1f)) {
+            Text(if (calculator) "학점·과락 계산" else "내 이수과정", style = MaterialTheme.typography.titleMedium)
+            Text(if (calculator) "평점, 기말에서 필요한 점수" else "다음 학기 과목, 남은 학점",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Text("›", Modifier.clearAndSetSemantics {})
+    }
+}
+
+@Composable
+private fun PrivacySummary(existing: Boolean, inline: Boolean = false) {
+    var open by remember { mutableStateOf(inline) }
+    if (!inline) TextButton(onClick = { open = !open }) { Text(if (open) "개인정보 안내 닫기" else "개인정보 처리 안내") }
     if (open) {
         if (existing) Text("게시글과 댓글은 게시판 회원에게 보입니다. 사진을 선택하면 업로드 전 크기를 줄입니다. 첨부에 개인정보를 넣지 마세요.")
         Text("회원 인증과 개인 시간표를 위해 아이디·인증 정보·수업 및 설정을 처리합니다. 가입과 자격 갱신에만 위치 확인을 요청합니다. 시간표는 가입 시 비공개입니다.")
@@ -89,8 +152,13 @@ class MemberActivity : ComponentActivity() {
         activeApi = api
         api?.let(Solo::attach)
         setContent {
-            MaterialTheme {
-                Surface {
+            val palette = if (androidx.compose.foundation.isSystemInDarkTheme())
+                darkColorScheme(primary = Color(0xFF7AA7E6), surface = Color(0xFF161B24), background = Color(0xFF0B0F16), onBackground = Color(0xFFE7EDF4),
+                    onPrimary = androidx.compose.ui.graphics.Color(0xFF0D265E))
+            else lightColorScheme(primary = Color(0xFF1E4D8C), surface = Color.White, background = Color(0xFFF5F6F8), onBackground = Color(0xFF0F172A),
+                onPrimary = androidx.compose.ui.graphics.Color.White)
+            MaterialTheme(colorScheme = palette) {
+                Surface(color = MaterialTheme.colorScheme.background) {
                     if (api == null) Text("회원 서비스 연결 준비 중입니다.", Modifier.safeDrawingPadding().padding(20.dp))
                     else if (active) key(generation) {
                         LaunchedEffect(Unit) { Solo.observe(applicationContext, start) }
@@ -145,6 +213,16 @@ private fun MemberScreen(api: MemberApi, member: Member?, openCopy: () -> Unit, 
         issue = null
         friend = target
         attempt++
+    }
+    var friendsOpen by remember(token) { mutableStateOf(false) }
+    var study by remember(token) { mutableStateOf<Boolean?>(null) }
+    val calculator = study
+    if (token != null && (friendsOpen || calculator != null)) {
+        val close = { friendsOpen = false; study = null; reload("") }
+        androidx.activity.compose.BackHandler(onBack = close)
+        if (calculator != null) StudyTools(api, token, calculator, close)
+        else FriendDirectory(api, token, close)
+        return
     }
     var courses by remember { mutableStateOf(false) }
     if (courses && token != null) {
@@ -212,9 +290,10 @@ private fun MemberScreen(api: MemberApi, member: Member?, openCopy: () -> Unit, 
     }
     val days = remember(token, friend, attempt) { OwnerDays() }
     var paused by remember(token, friend, attempt, day) { mutableStateOf(false) }
-    LaunchedEffect(token, friend, attempt, day) {
+    val outsideSchedule = tab == 2 || (api.existing && tab in listOf(1, 4, 5))
+    LaunchedEffect(token, friend, attempt, day, outsideSchedule) {
         plan = null
-        if (token == null) return@LaunchedEffect
+        if (token == null || outsideSchedule) { days.clear(); return@LaunchedEffect }
         issue = null
         try {
             val budget = PageBudget()
@@ -251,32 +330,50 @@ private fun MemberScreen(api: MemberApi, member: Member?, openCopy: () -> Unit, 
             if (issue == Issue.SESSION) { input = ""; friend = ""; session(null) }
         } finally { loading = false }
     }
-    Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
-    if (member != null) {
-        TabRow(selectedTabIndex = tab) {
-            listOf("시간표", "수업", "게시판", "내 정보").forEachIndexed { index, title ->
-                Tab(selected = tab == index, onClick = {
-                    if (tab != index) view.signal(Cue.SELECT)
-                    if (index == 2) { plan = null; library = false }
-                    else {
-                        if (friend.isNotEmpty()) { input = ""; reload("") }
-                        tab = index
-                    }
-                }, text = { Text(title) })
-            }
-        }
+    val status = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+    fun navigate(target: Int) {
+        if (target == tab) return
+        view.signal(Cue.SELECT)
+        if (friend.isNotEmpty()) { input = ""; reload("") }
+        tab = target
     }
-    Column(Modifier.fillMaxSize().verticalScroll(key(tab) { rememberScrollState() })
-        .padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(when { token == null -> "애타"; tab == 1 -> "수업 관리"; tab == 3 -> "내 정보"; day == null -> "오늘 시간표"; else -> "요일별 시간표" }, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
+    androidx.activity.compose.BackHandler(enabled = tab != 0 && member != null) { navigate(0) }
+    Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
+    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+    if (member != null && tab == 2) {
+        LibraryScreen(api, member.token, false, {}) { navigate(0) }
+    } else if (member != null && api.existing && tab in listOf(1, 4, 5)) {
+        CampusDirectory(api, member.token, tab)
+    } else {
+    Column(Modifier.widthIn(max = 600.dp).fillMaxSize().verticalScroll(key(tab) { rememberScrollState() })
+        .padding(16.dp), verticalArrangement = if (member == null) Arrangement.spacedBy(16.dp, Alignment.CenterVertically)
+            else Arrangement.spacedBy(12.dp)) {
+        if (member != null) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(when (tab) { 1 -> "수업"; 3 -> "내 정보"; else -> "시간표" },
+                Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            if (tab == 0) TextButton(onClick = { navigate(3) }, modifier = Modifier.widthIn(max = 144.dp)) {
+                Icon(painterResource(R.drawable.nav_prof), contentDescription = "내 정보")
+                Spacer(Modifier.width(6.dp))
+                Text(member.name, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            }
+            if (tab == 3) TextButton(onClick = { navigate(0) }) { Text("시간표") }
+        }
         if (token == null) {
-            if (notice.isNotEmpty()) Text(notice)
-            if (deleted) Text("회원 탈퇴가 완료되었습니다.")
-            PrivacySummary(api.existing)
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.primary) {
+                    Box(Modifier.sizeIn(minWidth = 62.dp, minHeight = 62.dp), contentAlignment = Alignment.Center) {
+                        Text("애", Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
+                    }
+                }
+                Text("애타", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
+                Text("다시 만나서 반가워요. 로그인하세요.", style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             val passwordFocus = remember { FocusRequester() }
             val focus = androidx.compose.ui.platform.LocalFocusManager.current
             fun signIn() {
-                if (loading || name.isBlank() || password.isEmpty()) return
+                if (loading) return
+                if (name.isBlank() || password.isEmpty()) { notice = "아이디와 비밀번호를 입력하세요."; return }
                 focus.clearFocus()
                 notice = ""
                 deleted = false
@@ -301,16 +398,34 @@ private fun MemberScreen(api: MemberApi, member: Member?, openCopy: () -> Unit, 
                     } finally { loading = false }
                 }
             }
-            OutlinedTextField(name, { name = it }, label = { Text("회원 아이디") }, singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next, autoCorrectEnabled = false),
-                keyboardActions = KeyboardActions(onNext = { passwordFocus.requestFocus() }))
-            OutlinedTextField(password, { password = it }, label = { Text("비밀번호") },
-                modifier = Modifier.focusRequester(passwordFocus), singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Go),
-                keyboardActions = KeyboardActions(onGo = { signIn() }))
-            Button(enabled = !loading && name.isNotBlank() && password.isNotEmpty(), onClick = ::signIn) { Text("기존 회원 로그인") }
-            OutlinedButton(enabled = !loading, onClick = { password = ""; route = Route.JOIN }) { Text("회원가입") }
+            Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
+            Column {
+                LoginField("아이디", name, { name = it }, next = { passwordFocus.requestFocus() })
+                LoginField("비밀번호", password, { password = it }, passwordFocus, ::signIn)
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (notice.isNotEmpty()) Text(notice)
+            if (deleted) Text("회원 탈퇴가 완료되었습니다.")
+            issue?.let { Text(it.messageKo, status, color = MaterialTheme.colorScheme.error) }
+            Button(modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp), shape = RoundedCornerShape(12.dp), enabled = !loading, onClick = ::signIn) { Text(if (loading) "로그인 중…" else "로그인", style = MaterialTheme.typography.titleMedium) }
+                }
+            }
+            }
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                var support by remember { mutableStateOf(false) }
+                var privacy by remember { mutableStateOf(false) }
+                val links: @Composable () -> Unit = {
+                    TextButton(onClick = { privacy = !privacy }) { Text("개인정보 처리방침") }
+                    TextButton(onClick = { support = !support }) { Text("지원 및 계정 삭제") }
+                }
+                if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.1f) Column { links() }
+                else Row { links() }
+                if (privacy) PrivacySummary(api.existing, true)
+                if (support) Text("내 정보에서 비밀번호를 변경하거나 회원 탈퇴를 선택할 수 있어요. 탈퇴 전 남기지 않을 게시글과 첨부를 먼저 삭제하세요. 로그인에 문제가 있으면 스토어의 앱 지원 창구를 이용하세요.")
+                TextButton(enabled = !loading, onClick = { password = ""; route = Route.JOIN }) { Text("계정이 없나요?  가입하기") }
+                var about by remember { mutableStateOf(false) }
+                OutlinedButton(onClick = { about = !about }, modifier = Modifier.fillMaxWidth()) { Text("애타는 어떤 앱인가요?") }
+                if (about) Text("한 주의 시간표와 공강을 살펴보고 강의와 빈 강의실을 찾을 수 있어요. 게시판은 이용 권한이 있는 회원에게 열립니다.")
+            }
             if (!api.existing) TextButton(enabled = !loading, onClick = { password = ""; route = Route.RESET }) { Text("계정 복구") }
         } else {
             if (tab == 3) {
@@ -329,10 +444,30 @@ private fun MemberScreen(api: MemberApi, member: Member?, openCopy: () -> Unit, 
             }
             Text("이번 학기", style = MaterialTheme.typography.titleMedium)
             OutlinedButton(onClick = { plan = null; library = true }) { Text(if (api.existing) "이번 학기 시간표 목록" else "시간표 만들기 · 전환") }
-            if (api.existing) Text("시간표의 요일을 선택해 수업과 공강을 확인하세요.")
-            else OutlinedButton(onClick = { plan = null; courses = true }) { Text("정규 분반 · 강의평") }
+            if (!api.existing) OutlinedButton(onClick = { plan = null; courses = true }) { Text("정규 분반 · 강의평") }
             } else {
             if (notice.isNotEmpty()) Text(notice)
+            if (api.existing) plan?.let { schedule ->
+                Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp)) {
+                    Column(Modifier.padding(12.dp)) {
+                        TextButton(onClick = { plan = null; library = true }) {
+                            Text(schedule.tableLabel + "  ▾", style = MaterialTheme.typography.titleMedium)
+                        }
+                        WeeklyGrid(schedule, friends = { plan = null; friendsOpen = true }, addClass = {
+                            if (schedule.editor == null) notice = "수업을 추가할 확정 시간표가 없습니다."
+                            else { editing = schedule.editor; plan = null }
+                        }, onPickerStart = { (context as? MemberActivity)?.beginPhotoChoice() },
+                            onPickerEnd = { (context as? MemberActivity)?.endPhotoChoice() })
+                    }
+                }
+            }
+            if (api.existing) Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp)) {
+                Column {
+                    StudyLink(false) { plan = null; study = false }
+                    HorizontalDivider()
+                    StudyLink(true) { plan = null; study = true }
+                }
+            }
             WeekdayPicker(day) {
                 if (day != it) {
                     view.signal(Cue.SELECT)
@@ -354,10 +489,9 @@ private fun MemberScreen(api: MemberApi, member: Member?, openCopy: () -> Unit, 
                 Quick.clear(context); notice = "저장한 시간표와 위젯을 비웠습니다."; attempt++
             }) { Text("오프라인 자료와 위젯 지우기") }
         }
-        val status = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
         if (paused) OutlinedButton(onClick = { reload(friend) }) { Text("시간표 다시 확인") }
-        if (loading) Text("확인 중…", status)
-        issue?.let {
+        if (token != null && loading) Text("확인 중…", status)
+        if (token != null) issue?.let {
             Text(it.messageKo, status)
             if (token != null && it == Issue.ELIGIBILITY) {
                 Reverify(api, token) { reload(friend) }
@@ -366,11 +500,14 @@ private fun MemberScreen(api: MemberApi, member: Member?, openCopy: () -> Unit, 
             if (token != null) Button(onClick = { reload(friend) }) { Text("다시 시도") }
         }
         plan?.let {
-            if (tab == 0 && it.isToday) Text("서울 · " + hm(it.minute))
             if (tab == 0) TodayContent(it)
             if (friend.isEmpty() && it.isToday && it.editor != null) {
                 if (tab == 3) QuickControls(it)
-                if (tab == 0) ReminderControls(it)
+                if (tab == 0) {
+                    var expanded by remember { mutableStateOf(false) }
+                    TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "수업 알림 접기" else "수업 알림 설정") }
+                    if (expanded) ReminderControls(it)
+                }
             }
             if (!api.existing && tab == 1 && friend.isEmpty() && it.editor != null) OutlinedButton(onClick = {
                 Quick.clear(context)
@@ -383,6 +520,29 @@ private fun MemberScreen(api: MemberApi, member: Member?, openCopy: () -> Unit, 
         if (!api.existing && member != null && tab == 3) TextButton(onClick = { plan = null; route = Route.ISSUE }) { Text("복구 코드 발급") }
         if (member != null && tab == 3) OutlinedButton(onClick = { plan = null; route = Route.CHANGE }) { Text("비밀번호 변경") }
         if (member != null && tab == 3) TextButton(onClick = { plan = null; closing = true }) { Text("회원 탈퇴") }
+    }
+    }
+    }
+    if (member != null) {
+        val items = if (api.existing) listOf(0 to "시간표", 1 to "강의", 4 to "교수", 5 to "빈 강의실", 2 to "게시판")
+            else listOf(0 to "시간표", 1 to "수업", 2 to "게시판", 3 to "내 정보")
+        Surface(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), shape = RoundedCornerShape(40.dp),
+            shadowElevation = 5.dp) {
+        NavigationBar(windowInsets = WindowInsets(0, 0, 0, 0), containerColor = MaterialTheme.colorScheme.surface) {
+            items.forEach { (index, title) ->
+                val icon = when (index) {
+                    0 -> R.drawable.nav_home
+                    1 -> R.drawable.nav_search
+                    5 -> R.drawable.nav_room
+                    2 -> R.drawable.nav_chat
+                    else -> R.drawable.nav_prof
+                }
+                NavigationBarItem(selected = tab == index, onClick = { navigate(index) },
+                    icon = { Icon(painterResource(icon), contentDescription = null) },
+                    label = { Text(title, textAlign = androidx.compose.ui.text.style.TextAlign.Center) })
+            }
+        }
+        }
     }
     }
 }

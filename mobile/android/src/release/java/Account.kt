@@ -1,6 +1,9 @@
 package app.rokafa.anytime
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -59,16 +62,14 @@ fun CloseAccount(api: MemberApi, member: Member, cancel: () -> Unit, done: () ->
 @Composable
 fun WeekdayPicker(day: Int?, select: (Int?) -> Unit) {
     val labels = listOf("오늘", "월요일", "화요일", "수요일", "목요일", "금요일", "토요일", "일요일")
-    var expanded by remember { mutableStateOf(false) }
-    Box {
-        OutlinedButton(onClick = { expanded = true }) { Text("요일 선택 · " + labels[day ?: 0]) }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            labels.forEachIndexed { index, label ->
-                DropdownMenuItem(text = { Text(label) }, onClick = {
-                    expanded = false
-                    select(index.takeIf { it > 0 })
-                })
-            }
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        labels.forEachIndexed { index, label ->
+            FilterChip(selected = (day ?: 0) == index, onClick = { select(index.takeIf { it > 0 }) },
+                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).semantics { contentDescription = label },
+                label = { Text(if (index == 0) label else label.take(1)) },
+                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = MaterialTheme.colorScheme.primary,
+                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary))
         }
     }
 }

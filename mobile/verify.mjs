@@ -98,7 +98,7 @@ assert.match(manifest, /firebase_messaging_auto_init_enabled" android:value="fal
 assert.match(read('ios/Member.plist'), /FirebaseMessagingAutoInitEnabled<\/key><false\/>/)
 assert.match(read('ios/Member.entitlements'), /aps-environment/)
 assert.match(read('ios/Sources/Member.swift'), /TabView\(selection:/)
-assert.match(read('android/src/release/java/MemberActivity.kt'), /TabRow\(selectedTabIndex/)
+assert.match(read('android/src/release/java/MemberActivity.kt'), /NavigationBarItem\(selected = tab == index/)
 assert.match(manifest, /android:name="\.TimeWidget" android:exported="false"/)
 assert.match(read('android/src/release/res/xml/today_provider.xml'), /@layout\/today_widget/)
 assert.match(read('android/src/release/java/Quick.kt'), /copy\.encode\(true\)/)

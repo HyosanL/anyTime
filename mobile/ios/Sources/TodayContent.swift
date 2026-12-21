@@ -4,6 +4,9 @@ struct TodayContent: View {
     let plan: Today
     @AppStorage("rooms") private var showRooms = true
     var body: some View {
+        if plan.week == nil && plan.rows.contains(where: { !$0.room.isEmpty }) {
+            Toggle("강의실 표시", isOn: $showRooms)
+        }
         if plan.rows.isEmpty {
             Text(plan.isToday ? "오늘 수업이 없습니다." : "이 요일에는 수업이 없습니다.")
         } else {
@@ -24,7 +27,6 @@ struct TodayContent: View {
                     .background(Color.indigo.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
                     .accessibilityElement(children: .combine)
             }
-            if plan.rows.contains(where: { !$0.room.isEmpty }) { Toggle("강의실 표시", isOn: $showRooms) }
             ForEach(plan.rows, id: \.startMin) { row in
                 VStack(alignment: .leading) {
                     Label(hm(row.startMin) + " – " + hm(row.endMin),

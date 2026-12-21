@@ -11,6 +11,7 @@ import kotlinx.coroutines.*
 
 @Composable
 fun ClassEditor(api: MemberApi, token: String, editor: Editor, finish: () -> Unit) {
+    var weekday by remember(editor) { mutableIntStateOf(editor.day) }
     var selected by remember { mutableStateOf<Custom?>(null) }
     var title by remember { mutableStateOf("") }
     var room by remember { mutableStateOf("") }
@@ -28,6 +29,7 @@ fun ClassEditor(api: MemberApi, token: String, editor: Editor, finish: () -> Uni
         end = item?.let { hm(it.endMin) }.orEmpty()
         error = ""
     }
+    val context = androidx.compose.ui.platform.LocalContext.current
     fun submit(remove: Boolean) {
         if (busy) return
         val target = selected
@@ -36,7 +38,8 @@ fun ClassEditor(api: MemberApi, token: String, editor: Editor, finish: () -> Uni
         error = ""
         scope.launch {
             try {
-                withContext(Dispatchers.IO) { api.edit(token, editor, target, draft) }
+                withContext(Dispatchers.IO) { api.edit(token, if (api.existing) editor.copy(day = weekday) else editor, target, draft) }
+                if (api.existing) { Quick.clear(context); Reminders.clear(context) }
                 finish()
             } catch (e: CancellationException) {
                 throw e
@@ -51,8 +54,9 @@ fun ClassEditor(api: MemberApi, token: String, editor: Editor, finish: () -> Uni
     }
     Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState())
         .padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("월화수목금토일"[editor.day - 1] + "요일 · 직접 추가 수업",
+        Text("월화수목금토일"[weekday - 1] + "요일 · 직접 추가 수업",
             style = MaterialTheme.typography.headlineSmall)
+        if (api.existing) WeekdayPicker(weekday) { weekday = it ?: editor.day }
         Text("이번 학기 확정 시간표에 반영됩니다. 공개 중이면 나를 팔로우하는 회원도 볼 수 있습니다.")
         OutlinedButton(enabled = !busy, onClick = finish) { Text("저장하지 않고 돌아가기") }
         editor.items.forEach { item ->

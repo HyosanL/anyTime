@@ -236,6 +236,34 @@ class MemberApi(private val project: String, private val clientKey: String, priv
         check(service(token, "mobileLibrary", input).getBoolean("ok"))
     }
 
+    internal fun friendCall(token: String, route: String, data: JSONObject): Any {
+        require(existing && token.isNotEmpty() && route in setOf("getSharedGallery", "searchSharedUsers"))
+        val (status, response) = post("https://asia-northeast3-$project.cloudfunctions.net/$route",
+            token, JSONObject().put("data", data))
+        if (status != 200 || response.has("error")) throw MemberError(when (status) {
+            401 -> Issue.SESSION
+            403 -> Issue.RESTRICTED
+            429 -> Issue.BUSY
+            else -> Issue.NETWORK
+        })
+        return response.getJSONArray("result")
+    }
+
+    internal fun campusReads(token: String): (JSONObject) -> org.json.JSONArray {
+        require(existing && token.isNotBlank())
+        ExistingReads(project, clientKey, token, ::post).authorize()
+        return { query ->
+            val (status, response) = post("https://firestore.googleapis.com/v1/projects/$project/databases/(default)/documents:runQuery", token, query)
+            if (status != 200 || response.has("error")) throw MemberError(when (status) {
+                401 -> Issue.SESSION
+                403 -> Issue.RESTRICTED
+                429 -> Issue.BUSY
+                else -> Issue.NETWORK
+            })
+            response.getJSONArray("rows")
+        }
+    }
+
     fun existingImage(token: String, id: String, index: Int): String {
         require(existing && index in 0..9)
         return ExistingReads(project, clientKey, token, ::post).imageKey(id, index)
@@ -320,6 +348,13 @@ class MemberApi(private val project: String, private val clientKey: String, priv
             require(start < end && draft.title.isNotBlank() && draft.title.length <= 60 && draft.room.length <= 60)
             data.put("title", draft.title.trim()).put("room", draft.room.trim())
                 .put("startMin", start).put("endMin", end)
+        }
+        if (existing) {
+            require(target == null && draft != null && editor.table.isNotBlank() && editor.day in 1..7)
+            data.remove("operation")
+            data.put("timetableId", data.remove("table"))
+            check(service(token, "addCustomClass", data).getString("id").isNotBlank())
+            return
         }
         val (status, body) = post("https://asia-northeast3-$project.cloudfunctions.net/editMobileClass",
             token, JSONObject().put("data", data))

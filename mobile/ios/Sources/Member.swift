@@ -140,6 +140,21 @@ struct MemberAPI {
         return page
     }
 
+    func friendCall(_ token: String, _ route: String, _ data: [String: Any]) async throws -> Any {
+        guard existing, !token.isEmpty, ["getSharedGallery", "searchSharedUsers"].contains(route)
+        else { throw MemberFailure.restricted }
+        let result = try await post("https://asia-northeast3-\(project).cloudfunctions.net/" + route, ["data": data], token: token)
+        guard let body = try JSONSerialization.jsonObject(with: result) as? [String: Any],
+              body["error"] == nil, let rows = body["result"] as? [[String: Any]] else { throw MemberFailure.network }
+        return rows
+    }
+
+    func campusCatalog(_ token: String) async throws -> CampusCatalog {
+        guard existing, !token.isEmpty else { throw MemberFailure.restricted }
+        _ = try await ExistingReads(project, client, token, post).authorize()
+        return try await CampusReader(project: project, token: token, post: post).load()
+    }
+
     func existingImage(_ token: String, id: String, index: Int) async throws -> String {
         guard existing, (0..<10).contains(index) else { throw MemberFailure.restricted }
         return try await ExistingReads(project, client, token, post).imageKey(id, index)
@@ -248,6 +263,17 @@ struct MemberAPI {
     }
 
     func edit(_ token: String, change: [String: Any]) async throws {
+        if existing {
+            guard change["operation"] as? String == "add", let table = change["table"] as? String,
+                  !table.isEmpty, change["id"] == nil else { throw MemberFailure.restricted }
+            var input = change
+            input["operation"] = nil
+            input["table"] = nil
+            input["timetableId"] = table
+            let response = try await access("addCustomClass", input, token: token)
+            guard let id = response["id"] as? String, !id.isEmpty else { throw MemberFailure.network }
+            return
+        }
         struct Reply: Decodable {
             struct Status: Decodable { let ok: Bool }
             let result: Status
@@ -300,9 +326,16 @@ struct MemberAPI {
     }
 }
 
+private extension Color {
+    init(rgb: Int) {
+        self.init(red: Double((rgb >> 16) & 255) / 255, green: Double((rgb >> 8) & 255) / 255, blue: Double(rgb & 255) / 255)
+    }
+}
+
 private struct PrivacySummary: View {
+    @State var expanded = false
     var body: some View {
-        DisclosureGroup("개인정보 처리 안내") {
+        DisclosureGroup("개인정보 처리 안내", isExpanded: $expanded) {
             VStack(alignment: .leading, spacing: 12) {
                 Text("회원 인증과 개인 시간표를 위해 아이디·인증 정보·수업 및 설정을 처리합니다. 가입과 자격 갱신에만 위치 확인을 요청합니다. 시간표는 가입 시 비공개입니다.")
                 Text("시간표 공유, 기기 보관과 알림은 선택입니다. 내 정보에서 공유와 알림을 끄거나 저장본을 지울 수 있습니다. 위젯에 표시한 시간은 기기를 보는 다른 사람도 볼 수 있습니다.")
@@ -340,8 +373,12 @@ struct MemberScreen: View {
     @State private var task: Task<Void, Never>?
 
     private func signIn() {
-        guard task == nil, !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              !password.isEmpty else { return }
+        guard task == nil else { return }
+        guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !password.isEmpty else {
+            notice = "아이디와 비밀번호를 입력하세요."
+            failure = nil
+            return
+        }
         passwordFocused = false
         notice = ""
         deleted = false
@@ -355,6 +392,8 @@ struct MemberScreen: View {
         paused = false
         if !keepDays { days = OwnerDays() }
         tables = nil
+        friendsOpen = false
+        calculator = nil
         courses = false
         editing = nil
         changing = false
@@ -366,6 +405,7 @@ struct MemberScreen: View {
     }
 
     private func logout() {
+        CampusDirectory.clear()
         ChangePush.shared.clear(api: api, member: member)
         tab = 0
         Quick.clear()
@@ -446,6 +486,7 @@ struct MemberScreen: View {
                 if secret != nil && member == nil { Haptics.signal(.reject) }
                 let issue = error as? MemberFailure ?? .network
                 if (target.isEmpty && issue == .denied) || issue == .eligibility {
+                    CampusDirectory.clear()
                     ChangePush.shared.clear(api: api, member: member)
                     Quick.clear()
                     alerts.clear()
@@ -508,32 +549,54 @@ struct MemberScreen: View {
                     Button("회원 탈퇴", role: .destructive) { stop(); closing = true }
                 }
             }.navigationTitle("내 정보")
+                .toolbar { if api.existing { ToolbarItem(placement: .navigationBarLeading) { Button("시간표") { tab = 0; load("") } } } }
         }
     }
 
     var body: some View {
-        // Keep logout attached to the screen, not the conditional login or tab child.
         VStack(spacing: 0) {
-            if let account = member, !inFlow {
+            if let token, friendsOpen {
+                FriendDirectory(api: api, token: token) { load("") }
+            } else if let token, let calculator {
+                StudyTools(api: api, token: token, calculator: calculator) { load("") }
+            } else if let account = member, api.existing && tab == 3 && !inFlow {
+                profile(account)
+            } else if let account = member, !inFlow {
                 TabView(selection: $tab) {
                     NavigationStack {
-                        content.navigationTitle(day == 0 ? "오늘 시간표" : "요일별 시간표")
-                    }.tabItem { Label("시간표", systemImage: "clock") }.tag(0)
-                    classes().tabItem { Label("수업", systemImage: "books.vertical") }.tag(1)
+                        content.navigationTitle("시간표")
+                            .toolbar {
+                                ToolbarItem(placement: .navigationBarTrailing) {
+                                    Button { Haptics.signal(.select); tab = 3 } label: {
+                                        Label(account.name, systemImage: "person.crop.circle").labelStyle(.titleAndIcon)
+                                            .lineLimit(1).privacySensitive()
+                                    }.accessibilityLabel("내 정보")
+                                }
+                            }
+                    }.tabItem { Label("시간표", systemImage: "house") }.tag(0)
+                    if api.existing {
+                        directory(account, 1).tabItem { Label("강의", systemImage: "magnifyingglass") }.tag(1)
+                        directory(account, 4).tabItem { Label("교수", systemImage: "person") }.tag(4)
+                        directory(account, 5).tabItem { Label("빈 강의실", systemImage: "door.left.hand.open") }.tag(5)
+                    } else {
+                        classes().tabItem { Label("수업", systemImage: "books.vertical") }.tag(1)
+                    }
                     NavigationStack {
                         ScrollView {
                             if tab == 2 && phase != .background {
                                 LibraryScreen(api: api, token: account.token, tables: false, switched: {}) { tab = 0 }
                                     .opacity(phase == .active ? 1 : 0)
-                                    .padding().buttonStyle(.bordered).textFieldStyle(.roundedBorder)
+                                    .padding().textFieldStyle(.roundedBorder)
                             }
-                        }.scrollDismissesKeyboard(.interactively).navigationTitle("게시판")
-                    }.tabItem { Label("게시판", systemImage: "bubble.left.and.bubble.right") }.tag(2)
-                    profile(account).tabItem { Label("내 정보", systemImage: "person.crop.circle") }.tag(3)
+                        }.scrollDismissesKeyboard(.interactively).background(page).navigationTitle("익명게시판")
+                    }.tabItem { Label("게시판", systemImage: "bubble.left") }.tag(2)
+                    if !api.existing {
+                        profile(account).tabItem { Label("내 정보", systemImage: "person.crop.circle") }.tag(3)
+                    }
                 }
                 .onChange(of: tab) { next in
                     if member != nil { Haptics.signal(.select) }
-                    if next == 2 { stop() }
+                    if next == 2 || (api.existing && [1, 4, 5].contains(next)) { stop() }
                     else if task == nil || (!friend.isEmpty && next != 0) { load("") }
                 }
             } else { content }
@@ -541,18 +604,160 @@ struct MemberScreen: View {
         #if ANYTIME_SOLO
         .task(id: phase) { if phase == .active { await Solo.observe() } }
         #endif
+        .tint(brand)
         .onAppear { Quick.prune() }
         .onChange(of: phase) { state in
             if state == .active { Quick.prune() }
-            if state == .background { route = nil; closing = false; stop() }
-            else if state == .active && tab != 2 && !courses && tables == nil && route == nil && !closing && editing == nil && token != nil && !changing && task == nil {
+            if state == .background { CampusDirectory.clear(); route = nil; closing = false; stop() }
+            else if state == .active && !friendsOpen && calculator == nil && tab != 2 && (!api.existing || tab == 0 || tab == 3) && !courses && tables == nil && route == nil && !closing && editing == nil && token != nil && !changing && task == nil {
                 load(friend)
             }
         }
         .onDisappear { logout() }
     }
 
+    @Environment(\.colorScheme) private var scheme
+    private var dark: Bool { scheme == .dark }
+    private var page: Color { dark ? Color(rgb: 0x0b0f16) : Color(rgb: 0xf5f6f8) }
+    private var card: Color { dark ? Color(rgb: 0x161b24) : .white }
+    private var brand: Color { dark ? Color(rgb: 0x7aa7e6) : Color(rgb: 0x1e4d8c) }
+
+    private func directory(_ account: Member, _ index: Int) -> some View {
+        NavigationStack {
+            if tab == index && phase != .background {
+                CampusDirectory(api: api, token: account.token, tab: index)
+                    .opacity(phase == .active ? 1 : 0)
+            }
+        }
+    }
+
+    private var dayStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 4) {
+                ForEach(labels.indices, id: \.self) { index in
+                    Button {
+                        if day != index || failure != nil || paused {
+                            Haptics.signal(.select)
+                            day = index
+                            load(friend, browsing: true)
+                        }
+                    } label: {
+                        Text(index == 0 ? "오늘" : String(labels[index].prefix(1)))
+                            .font(.subheadline.bold()).frame(minWidth: 44, minHeight: 44)
+                            .foregroundStyle(day == index ? (dark ? Color.black : .white) : Color.primary)
+                            .background(day == index ? brand : Color.clear, in: Capsule())
+                    }.buttonStyle(.plain).accessibilityLabel(labels[index])
+                        .accessibilityAddTraits(day == index ? .isSelected : [])
+                }
+            }
+        }
+    }
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var privacyOpen = false
+    @State private var supportOpen = false
+    @State private var friendsOpen = false
+    @State private var calculator: Bool?
+
+    @ViewBuilder private var accountLinks: some View {
+        Button("개인정보 처리방침") { privacyOpen = true }
+            .sheet(isPresented: $privacyOpen) {
+                NavigationStack {
+                    Form { PrivacySummary(expanded: true) }
+                        .navigationTitle("개인정보 처리 안내")
+                        .toolbar { Button("닫기") { privacyOpen = false } }
+                }
+            }
+        Button("지원 및 계정 삭제") { supportOpen = true }
+            .alert("지원 및 계정 삭제", isPresented: $supportOpen) {
+                Button("닫기", role: .cancel) {}
+            } message: {
+                Text("내 정보에서 비밀번호를 변경하거나 회원 탈퇴를 선택할 수 있어요. 탈퇴 전 남기지 않을 게시글과 첨부를 먼저 삭제하세요. 로그인에 문제가 있으면 스토어의 앱 지원 창구를 이용하세요.")
+            }
+    }
+
+    private func fieldRow<Content: View>(_ title: String, @ViewBuilder field: () -> Content) -> some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) :
+            AnyLayout(HStackLayout(spacing: 10))
+        return VStack(spacing: 0) {
+            layout {
+                Text(title).font(.subheadline.weight(.semibold))
+                    .frame(minWidth: 74, alignment: .leading).accessibilityHidden(true)
+                field().frame(minHeight: 48).accessibilityLabel(Text(title))
+            }.padding(.horizontal, 16).padding(.vertical, 3)
+            Divider()
+        }
+    }
+
+    private func studyLink(_ calc: Bool) -> some View {
+        Button {
+            stop()
+            calculator = calc
+        } label: {
+            HStack(spacing: 14) {
+                Image(systemName: calc ? "plus.forwardslash.minus" : "book")
+                    .foregroundStyle(Color.white).frame(width: 36, height: 36)
+                    .background(calc ? Color(rgb: 0x0d9488) : brand, in: RoundedRectangle(cornerRadius: 10))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(calc ? "학점·과락 계산" : "내 이수과정").font(.callout.bold())
+                    Text(calc ? "평점, 기말에서 필요한 점수" : "다음 학기 과목, 남은 학점")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").foregroundStyle(.secondary)
+            }.padding(14).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+    }
+
+    private var loginForm: some View {
+        VStack(spacing: 20) {
+            VStack(spacing: 9) {
+                Text("애").font(.title.bold()).frame(minWidth: 62, minHeight: 62)
+                    .foregroundStyle(dark ? Color.black : .white)
+                    .background(brand, in: RoundedRectangle(cornerRadius: 18))
+                    .accessibilityHidden(true)
+                Text("애타").font(.title.bold()).accessibilityAddTraits(.isHeader)
+                Text("다시 만나서 반가워요. 로그인하세요.").font(.subheadline).foregroundStyle(.secondary)
+            }.multilineTextAlignment(.center)
+            VStack(alignment: .leading, spacing: 0) {
+                fieldRow("아이디") {
+                    TextField("아이디", text: $name)
+                        .textContentType(.username).submitLabel(.next).onSubmit { passwordFocused = true }
+                }
+                fieldRow("비밀번호") {
+                    SecureField("비밀번호", text: $password)
+                        .textContentType(.password).focused($passwordFocused).submitLabel(.go).onSubmit { signIn() }
+                }
+                VStack(alignment: .leading, spacing: 10) {
+                if !notice.isEmpty { Text(notice) }
+                if deleted { Text("회원 탈퇴가 완료되었습니다.") }
+                if let failure { Text(failure.rawValue).foregroundStyle(.red) }
+                Button(action: signIn) {
+                    Text(task == nil ? "로그인" : "로그인 중…").font(.headline)
+                        .frame(maxWidth: .infinity, minHeight: 50)
+                        .foregroundStyle(dark ? Color.black : .white)
+                        .background(brand, in: RoundedRectangle(cornerRadius: 12))
+                }.buttonStyle(.plain).disabled(task != nil)
+                }.padding(16)
+            }.textFieldStyle(.plain).background(card, in: RoundedRectangle(cornerRadius: 18))
+            ViewThatFits(in: .horizontal) {
+                HStack { accountLinks }
+                VStack { accountLinks }
+            }.font(.subheadline)
+            HStack {
+                Text("계정이 없나요?").foregroundStyle(.secondary)
+                Button("가입하기") { stop(); route = .join }.disabled(task != nil)
+            }.font(.subheadline)
+            if !api.existing { Button("계정 복구") { stop(); route = .reset }.disabled(task != nil) }
+            DisclosureGroup("애타는 어떤 앱인가요?") {
+                Text("한 주의 시간표와 공강을 살펴보고 강의와 빈 강의실을 찾을 수 있어요. 게시판은 이용 권한이 있는 회원에게 열립니다.")
+                    .padding(.top, 8)
+            }.padding().background(card, in: RoundedRectangle(cornerRadius: 14))
+        }.buttonStyle(.borderless).controlSize(.large)
+    }
+
     private var content: some View {
+        GeometryReader { canvas in
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if courses, let token {
@@ -568,7 +773,7 @@ struct MemberScreen: View {
                         if member != nil { load("") }
                     }
                 } else if let editing, let token {
-                    ClassEditor(api: api, token: token, editor: editing) { load("") }
+                    ClassEditor(api: api, token: token, editor: editing, didSave: { Quick.clear(); alerts.clear() }) { load("") }
                 } else if changing {
                     ProgressView("공개 설정 변경 중…")
                 } else if closing, let member {
@@ -580,37 +785,38 @@ struct MemberScreen: View {
                         deleted = true
                     })
                 } else {
-                    if token == nil { Text("애타").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader) }
                     if token == nil {
-                        if !notice.isEmpty { Text(notice) }
-                        if deleted { Text("회원 탈퇴가 완료되었습니다.") }
-                        PrivacySummary()
-                        TextField("회원 아이디", text: $name)
-                            .textContentType(.username).frame(minHeight: 44)
-                            .textInputAutocapitalization(.never).autocorrectionDisabled()
-                            .submitLabel(.next).onSubmit { passwordFocused = true }
-                        SecureField("비밀번호", text: $password)
-                            .textContentType(.password).frame(minHeight: 44)
-                            .focused($passwordFocused).submitLabel(.go).onSubmit { signIn() }
-                        Button("기존 회원 로그인", action: signIn)
-                            .disabled(task != nil || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || password.isEmpty)
-                        Button("회원가입") { stop(); route = .join }.disabled(task != nil)
-                        if !api.existing { Button("계정 복구") { stop(); route = .reset }.disabled(task != nil) }
+                        loginForm
                     } else {
                         if !friend.isEmpty { Button("내 시간표 보기") { input = ""; load("") } }
                         if !notice.isEmpty { Text(notice) }
-                        Menu("요일 선택 · " + labels[day]) {
-                            ForEach(labels.indices, id: \.self) { index in
-                                Button(labels[index]) {
-                                    if day != index {
-                                        Haptics.signal(.select)
-                                        day = index
-                                        load(friend, browsing: true)
-                                    } else if failure != nil { load(friend) }
-                                }
-                            }
+                        if api.existing, let plan, phase == .active {
+                            VStack(alignment: .leading, spacing: 12) {
+                                Button { stop(); tables = true } label: {
+                                    HStack {
+                                        Text(plan.tableLabel.isEmpty ? "이번 학기 시간표" : plan.tableLabel).font(.headline)
+                                        Image(systemName: "chevron.down").font(.caption)
+                                        Spacer()
+                                    }.frame(minHeight: 44)
+                                }.buttonStyle(.plain)
+                                WeeklyGrid(plan: plan, friends: {
+                                    stop()
+                                    friendsOpen = true
+                                }, addClass: {
+                                    guard let editor = plan.editor else {
+                                        notice = "수업을 추가할 확정 시간표가 없습니다."
+                                        return
+                                    }
+                                    stop()
+                                    editing = editor
+                                })
+                            }.padding(12).background(card, in: RoundedRectangle(cornerRadius: 18))
                         }
-                        Text(friend.isEmpty ? "내 시간표" : "친구 시간표 · " + friend)
+                        if api.existing {
+                            VStack(spacing: 0) { studyLink(false); Divider(); studyLink(true) }
+                                .background(card, in: RoundedRectangle(cornerRadius: 18))
+                        }
+                        dayStrip
                     }
                     if (token == nil && task == nil) || failure == .network {
                         OfflineAccess()
@@ -619,7 +825,7 @@ struct MemberScreen: View {
                         }
                     }
                     if paused { Button("시간표 다시 확인") { load(friend) } }
-                    if let failure {
+                    if let failure, token != nil {
                         Text(failure.rawValue)
                         if failure == .eligibility, let token {
                             Reverify(api: api, token: token) { load(friend) }
@@ -627,16 +833,18 @@ struct MemberScreen: View {
                         }
                         if token != nil { Button("다시 시도") { load(friend) } }
                     } else if let plan, phase == .active {
-                        if plan.isToday { Text("서울 · " + hm(plan.minute)) }
+                        if plan.isToday { Text("서울 · " + hm(plan.minute)).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary) }
                         TodayContent(plan: plan)
                         if friend.isEmpty && plan.isToday && plan.editor != nil {
-                            ReminderControls(plan: plan, alerts: alerts)
+                            DisclosureGroup("수업 알림") { ReminderControls(plan: plan, alerts: alerts) }
                         }
-                    } else if task != nil { ProgressView("확인 중…") }
+                    } else if task != nil && token != nil { ProgressView("확인 중…") }
                 }
-            }.padding(20).textFieldStyle(.roundedBorder).buttonStyle(.bordered)
+            }.padding(16).frame(maxWidth: 600, minHeight: canvas.size.height, alignment: token == nil && route == nil ? .center : .topLeading)
+                .frame(maxWidth: .infinity).textFieldStyle(.roundedBorder).buttonStyle(.automatic)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
-        }.scrollDismissesKeyboard(.interactively)
+        }.scrollDismissesKeyboard(.interactively).background(page)
+        }
     }
 }
 #endif

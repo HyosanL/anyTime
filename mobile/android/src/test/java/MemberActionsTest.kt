@@ -9,6 +9,30 @@ class MemberActionsTest {
     private fun session(uid: String) =
         JSONObject().put("idToken", "new").put("localId", uid)
 
+    @Test fun existingMemberActionsUseOnlyTheSelectedTableAndAllowedRoutes() {
+        var calls = 0
+        val api = MemberApi("demo-local", "mock", { url, bearer, body ->
+            calls++
+            assertEquals("mock", bearer)
+            val input = body.getJSONObject("data")
+            when (url.substringAfterLast("/")) {
+                "addCustomClass" -> {
+                    assertEquals("primary", input.getString("timetableId"))
+                    assertFalse(input.has("table") || input.has("operation"))
+                    assertEquals(2, input.getInt("day"))
+                    assertEquals(540, input.getInt("startMin"))
+                    200 to JSONObject("""{"result":{"id":"synthetic"}}""")
+                }
+                "getSharedGallery" -> 200 to JSONObject("""{"result":[]}""")
+                else -> error("unexpected call")
+            }
+        }, existing = true)
+        api.edit("mock", Editor("primary", 2, emptyList()), null, Draft("Lab", "", "09:00", "10:00"))
+        assertEquals(0, (api.friendCall("mock", "getSharedGallery", JSONObject()) as org.json.JSONArray).length())
+        assertThrows(IllegalArgumentException::class.java) { api.friendCall("mock", "other", JSONObject()) }
+        assertEquals(2, calls)
+    }
+
     @Test fun changesPasswordOnlyWithFreshSameAccountAndNoRetry() {
         val paths = mutableListOf<String>()
         var user = "other"

@@ -36,13 +36,27 @@ class OwnerDays {
         if (previous?.editor?.table != editor.table || previous.sharing != plan.sharing ||
             previous.minute != plan.minute) clear()
         if (byDay.isEmpty()) { started = now; wallMinute = minute }
+        // Existing member reads include the whole primary table in one server snapshot.
+        // Never manufacture editable or shared records from a daily-only response.
+        if (plan.week != null && plan.serverDay != null && editor.items.isEmpty()) {
+            byDay.clear()
+            val grouped = plan.week.groupBy { it.day }
+            for (day in 1..7) {
+                val rows = grouped[day].orEmpty()
+                if (rows.zipWithNext().any { (a, b) -> a.endMin > b.startMin }) continue
+                val daily = plan.copy(rows = rows, isToday = day == plan.serverDay, editor = editor.copy(day = day))
+                byDay[day] = daily
+                if (daily.isToday) byDay[0] = daily
+            }
+        }
         byDay[editor.day] = plan
         if (plan.isToday) byDay[0] = plan
     }
 }
 
 data class Today(val rows: List<Block>, val minute: Int, val isToday: Boolean = true, val sharing: Boolean? = null,
-                 val editor: Editor? = null) {
+                 val editor: Editor? = null, val week: List<Block>? = null,
+                 val tableLabel: String = "이번 학기 시간표", internal val serverDay: Int? = null) {
     val current = if (!isToday) null else rows.firstOrNull { minute >= it.startMin && minute < it.endMin }
     val next = if (!isToday) null else rows.firstOrNull { it.startMin > minute }
     val gaps = rows.zipWithNext().mapNotNull { (a, b) ->
