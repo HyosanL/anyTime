@@ -3,6 +3,34 @@ package app.rokafa.anytime
 data class Block(val day: Int, val startMin: Int, val endMin: Int, val subject: String, val room: String)
 enum class Access { OWNER, SHARED_PRIMARY, DENIED }
 
+// Owned by a single foreground screen. Never persist credentials or shared schedules.
+class OwnerDays {
+    private val byDay = mutableMapOf<Int, Today>()
+    private var started = 0L
+    private var wallMinute = 0L
+
+    fun clear() = byDay.clear()
+
+    fun remaining(now: Long) = (60000L - (now - started)).coerceIn(0, 60000)
+
+    fun read(selected: Int?, now: Long, minute: Long): Today? {
+        if (now < started || remaining(now) == 0L || minute != wallMinute) clear()
+        return byDay[selected ?: 0]
+    }
+
+    fun put(plan: Today, now: Long, minute: Long) {
+        val editor = plan.editor
+        if (editor == null || plan.sharing == null || editor.day !in 1..7) return clear()
+        read(null, now, minute)
+        val previous = byDay.values.firstOrNull()
+        if (previous?.editor?.table != editor.table || previous.sharing != plan.sharing ||
+            previous.minute != plan.minute) clear()
+        if (byDay.isEmpty()) { started = now; wallMinute = minute }
+        byDay[editor.day] = plan
+        if (plan.isToday) byDay[0] = plan
+    }
+}
+
 data class Today(val rows: List<Block>, val minute: Int, val isToday: Boolean = true, val sharing: Boolean? = null,
                  val editor: Editor? = null) {
     val current = if (!isToday) null else rows.firstOrNull { minute >= it.startMin && minute < it.endMin }

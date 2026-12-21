@@ -191,6 +191,7 @@ private fun MemberScreen(api: MemberApi, member: Member?, openCopy: () -> Unit, 
         Text("공개 설정 변경 중…", Modifier.safeDrawingPadding().padding(20.dp))
         return
     }
+    val days = remember(token, friend, attempt) { OwnerDays() }
     LaunchedEffect(token, friend, attempt, day) {
         plan = null
         if (token == null) return@LaunchedEffect
@@ -198,15 +199,22 @@ private fun MemberScreen(api: MemberApi, member: Member?, openCopy: () -> Unit, 
         try {
             while (isActive) {
                 loading = true
-                plan = withContext(Dispatchers.IO) { api.fetch(token, friend, day) }
+                val start = android.os.SystemClock.elapsedRealtime()
+                val minute = System.currentTimeMillis() / 60000
+                val hit = if (friend.isEmpty()) days.read(day, start, minute) else null
+                val result = hit ?: withContext(Dispatchers.IO) { api.fetch(token, friend, day) }
+                if (friend.isEmpty() && hit == null) days.put(result, start, minute)
+                plan = result
                 if (friend.isEmpty()) plan?.let { Reminders.reconcile(context, it) }
                 loading = false
-                delay(60000)
+                delay(if (hit == null) 60000L else days.remaining(android.os.SystemClock.elapsedRealtime()))
+                days.clear()
                 plan = null
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            days.clear()
             issue = (e as? MemberError)?.issue ?: Issue.NETWORK
             if (issue == Issue.SESSION || issue == Issue.ELIGIBILITY ||
                 (friend.isEmpty() && issue == Issue.DENIED)) {
@@ -297,9 +305,10 @@ private fun MemberScreen(api: MemberApi, member: Member?, openCopy: () -> Unit, 
             } else {
             if (notice.isNotEmpty()) Text(notice)
             WeekdayPicker(day) {
-                if (day != it) view.signal(Cue.SELECT)
-                day = it
-                reload(friend)
+                if (day != it) {
+                    view.signal(Cue.SELECT)
+                    day = it
+                } else if (issue != null) reload(friend)
             }
             if (friend.isNotEmpty()) TextButton(onClick = { input = ""; reload("") }) { Text("친구 시간표 · $friend  /  내 시간표로") }
             }

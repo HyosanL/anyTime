@@ -5,6 +5,30 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TodayTest {
+    @Test fun onlyOwnerDaysWithinOriginalWindowCanBeReused() {
+        val days = OwnerDays()
+        val plan = Today(emptyList(), 540, sharing = false, editor = Editor("one", 1, emptyList()))
+        var calls = 0
+        for (day in listOf(null, 2, null, 2, 1)) {
+            if (days.read(day, 1000L + calls, 12) == null) {
+                calls++
+                days.put(plan.copy(isToday = day == null, editor = Editor("one", day ?: 1, emptyList())), 1000L + calls, 12)
+            }
+        }
+        assertEquals(2, calls)
+        assertNotNull(days.read(2, 61000, 12))
+        assertNull(days.read(2, 61001, 12))
+        days.put(plan, 70000, 13)
+        assertNull(days.read(1, 70001, 14))
+        days.put(plan, 80000, 15)
+        days.put(plan.copy(editor = Editor("two", 3, emptyList()), isToday = false), 80001, 15)
+        assertNull(days.read(1, 80002, 15))
+        days.put(plan.copy(sharing = null, editor = null), 80003, 15)
+        assertNull(days.read(3, 80004, 15))
+        days.put(plan, 90000, 16)
+        days.clear()
+        assertNull(days.read(null, 90001, 16))
+    }
     private val input = JSONArray(javaClass.getResourceAsStream("/today.json")!!.bufferedReader().use { it.readText() })
     private val rows = List(input.length()) { i ->
         val r = input.getJSONObject(i)
