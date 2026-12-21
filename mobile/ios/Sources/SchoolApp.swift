@@ -1,7 +1,13 @@
 import SwiftUI
+import UIKit
+
+#if DEBUG
+final class PushDelegate: NSObject, UIApplicationDelegate {}
+#endif
 
 @main
 struct SchoolApp: App {
+    @UIApplicationDelegateAdaptor(PushDelegate.self) var pushDelegate
     var body: some Scene {
         WindowGroup {
             #if DEBUG

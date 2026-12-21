@@ -121,6 +121,13 @@ struct MemberAPI {
         guard success else { throw MemberFailure.network }
     }
 
+    func push(_ token: String, session: String, device: String?) async throws {
+        var input = ["session": session]
+        if let device { input["device"] = device }
+        let reply = try await access("setNativePush", input, token: token)
+        guard reply["ok"] as? Bool == true else { throw MemberFailure.network }
+    }
+
     func signup(_ name: String, password: String, code: String, lat: Double, lng: Double) async throws {
         guard validInput(name, password, password, code, join: true),
               (-90...90).contains(lat), (-180...180).contains(lng) else { throw MemberFailure.signup }
@@ -269,6 +276,8 @@ struct MemberScreen: View {
     }
 
     private func logout() {
+        ChangePush.shared.clear(api: api, member: member)
+        tab = 0
         Quick.clear()
         alerts.clear()
         stop()
@@ -325,6 +334,7 @@ struct MemberScreen: View {
                 guard !Task.isCancelled else { return }
                 let issue = error as? MemberFailure ?? .network
                 if (target.isEmpty && issue == .denied) || issue == .eligibility {
+                    ChangePush.shared.clear(api: api, member: member)
                     Quick.clear()
                     alerts.clear()
                 }
@@ -335,7 +345,95 @@ struct MemberScreen: View {
         }
     }
 
+    @State private var tab = 0
+
+    private var inFlow: Bool {
+        token == nil || courses || tables != nil || route != nil || editing != nil || closing || changing
+    }
+
+    @ViewBuilder private func classes() -> some View {
+        NavigationStack {
+            List {
+                Section("이번 학기") {
+                    Button { stop(); tables = true } label: { Label("시간표 만들기 · 전환", systemImage: "calendar") }
+                    Button { stop(); courses = true } label: { Label("정규 분반 · 강의평", systemImage: "books.vertical") }
+                    if friend.isEmpty, let editor = plan?.editor {
+                        Button { Quick.clear(); alerts.clear(); stop(); editing = editor } label: {
+                            Label("직접 추가 수업 관리", systemImage: "plus.circle")
+                        }
+                    }
+                }
+                Section("팔로우한 친구") {
+                    TextField("친구 아이디", text: $input).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    Button("공개 시간표 보기") {
+                        tab = 0
+                        load(input.trimmingCharacters(in: .whitespacesAndNewlines))
+                    }.disabled(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }.navigationTitle("수업")
+        }
+    }
+
+    private func profile(_ account: Member) -> some View {
+        NavigationStack {
+            Form {
+                ChangeControls(api: api, member: account)
+                if friend.isEmpty, let plan {
+                    if plan.isToday && plan.editor != nil {
+                        Section("기기 저장") { QuickControls(plan: plan) }
+                    }
+                    if let enabled = plan.sharing {
+                        Section("시간표 공유") { Sharing(enabled: enabled, submit: setSharing) }
+                    }
+                }
+                Section("내 계정") {
+                    Button("복구 코드 발급") { stop(); route = .issue }
+                    Button("로그아웃", action: logout)
+                    Button("회원 탈퇴", role: .destructive) {
+                        ChangePush.shared.clear(api: api, member: account)
+                        Quick.clear(); alerts.clear(); stop(); closing = true
+                    }
+                }
+            }.navigationTitle("내 정보")
+        }
+    }
+
     var body: some View {
+        Group {
+            if let account = member, !inFlow {
+                TabView(selection: $tab) {
+                    NavigationStack {
+                        content.navigationTitle(day == 0 ? "오늘 시간표" : "요일별 시간표")
+                    }.tabItem { Label("시간표", systemImage: "clock") }.tag(0)
+                    classes().tabItem { Label("수업", systemImage: "books.vertical") }.tag(1)
+                    NavigationStack {
+                        ScrollView {
+                            if tab == 2 && phase == .active {
+                                LibraryScreen(api: api, token: account.token, tables: false, switched: {}) { tab = 0 }
+                                    .padding().buttonStyle(.bordered).textFieldStyle(.roundedBorder)
+                            }
+                        }.navigationTitle("게시판")
+                    }.tabItem { Label("게시판", systemImage: "bubble.left.and.bubble.right") }.tag(2)
+                    profile(account).tabItem { Label("내 정보", systemImage: "person.crop.circle") }.tag(3)
+                }
+                .onChange(of: tab) { next in
+                    if next == 2 { stop() }
+                    else if task == nil || (!friend.isEmpty && next != 0) { load("") }
+                }
+            } else { content }
+        }
+        .onAppear { Quick.prune() }
+        .onChange(of: phase) { state in
+            if state == .active { Quick.prune() }
+            if state == .background { route = nil; closing = false; stop() }
+            else if state == .active && tab != 2 && !courses && tables == nil && route == nil && !closing && editing == nil && token != nil && !changing && task == nil {
+                load(friend)
+            }
+        }
+        .onDisappear { logout() }
+    }
+
+    private var content: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if courses, let token {
@@ -362,7 +460,7 @@ struct MemberScreen: View {
                         deleted = true
                     })
                 } else {
-                    Text(day == 0 ? "오늘 시간표" : "요일별 시간표").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                    if token == nil { Text("애타").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader) }
                     if token == nil {
                         if !notice.isEmpty { Text(notice) }
                         if deleted { Text("회원 탈퇴가 완료되었습니다.") }
@@ -373,14 +471,7 @@ struct MemberScreen: View {
                         Button("회원가입") { stop(); route = .join }.disabled(task != nil)
                         Button("계정 복구") { stop(); route = .reset }.disabled(task != nil)
                     } else {
-                        Button("로그아웃", action: logout)
-                        TextField("팔로우한 친구 아이디", text: $input)
-                        Button("공개 시간표 보기") { load(input.trimmingCharacters(in: .whitespacesAndNewlines)) }
-                            .disabled(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        Button("시간표 만들기 · 전환") { stop(); tables = true }
-                        Button("정규 분반 · 강의평") { stop(); courses = true }
-                        Button("익명 게시판") { stop(); tables = false }
-                        Button("내 시간표 보기") { input = ""; load("") }
+                        if !friend.isEmpty { Button("내 시간표 보기") { input = ""; load("") } }
                         if !notice.isEmpty { Text(notice) }
                         Menu("요일 선택 · " + labels[day]) {
                             ForEach(labels.indices, id: \.self) { index in
@@ -410,33 +501,13 @@ struct MemberScreen: View {
                         if plan.isToday { Text("서울 · " + hm(plan.minute)) }
                         TodayContent(plan: plan)
                         if friend.isEmpty && plan.isToday && plan.editor != nil {
-                            QuickControls(plan: plan)
                             ReminderControls(plan: plan, alerts: alerts)
                         }
-                        if friend.isEmpty, let editor = plan.editor {
-                            Button("직접 추가 수업 관리") { Quick.clear(); alerts.clear(); stop(); editing = editor }
-                        }
-                        if friend.isEmpty, let enabled = plan.sharing {
-                            Sharing(enabled: enabled, submit: setSharing)
-                        }
                     } else if task != nil { ProgressView("확인 중…") }
-                    if member != nil {
-                        Button("복구 코드 발급") { stop(); route = .issue }
-                        Button("회원 탈퇴", role: .destructive) { Quick.clear(); alerts.clear(); stop(); closing = true }
-                    }
                 }
             }.padding(20).textFieldStyle(.roundedBorder).buttonStyle(.bordered)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
         }
-        .onAppear { Quick.prune() }
-        .onChange(of: phase) { state in
-            if state == .active { Quick.prune() }
-            if state == .background { route = nil; closing = false; stop() }
-            else if state == .active && !courses && tables == nil && route == nil && !closing && editing == nil && token != nil && !changing && task == nil {
-                load(friend)
-            }
-        }
-        .onDisappear { logout() }
     }
 }
 #endif
