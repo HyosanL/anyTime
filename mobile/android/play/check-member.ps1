@@ -10,7 +10,7 @@ $xml = & $java -jar $Bundletool dump manifest "--bundle=$Bundle" --module=base
 if ($LASTEXITCODE) { throw 'Manifest unavailable' }
 $m = ([xml]($xml -join [Environment]::NewLine)).manifest
 $app = $m.application
-if ($m.package -cne $id -or $m.versionCode -ne '4' -or $m.versionName -ne '1.0.0' -or $app.debuggable -eq 'true' -or $app.testOnly -eq 'true' -or $app.allowBackup -ne 'false' -or $app.usesCleartextTraffic -ne 'false') { throw 'Unexpected member identity or settings' }
+if ($m.package -cne $id -or $m.versionCode -ne '5' -or $m.versionName -ne '1.0.0' -or $app.debuggable -eq 'true' -or $app.testOnly -eq 'true' -or $app.allowBackup -ne 'false' -or $app.usesCleartextTraffic -ne 'false') { throw 'Unexpected member identity or settings' }
 $launch = @($app.activity | Where-Object { $_.'intent-filter'.category.name -contains 'android.intent.category.LAUNCHER' })
 if ($launch.Count -ne 1 -or $launch[0].name -cne "$id.MemberActivity") { throw 'Unexpected member launcher' }
 $allowed = @('android.permission.INTERNET','android.permission.ACCESS_COARSE_LOCATION','android.permission.ACCESS_FINE_LOCATION','android.permission.POST_NOTIFICATIONS','android.permission.ACCESS_NETWORK_STATE','android.permission.WAKE_LOCK','com.google.android.c2dm.permission.RECEIVE',"$id.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")

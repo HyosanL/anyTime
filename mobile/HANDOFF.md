@@ -14,7 +14,7 @@ git status --short
 node --version
 java -version
 node mobile/verify.mjs
-node --test mobile/release.test.mjs mobile/privacy.test.mjs mobile/local.test.mjs mobile/service-notice.test.mjs
+node --test mobile/release.test.mjs mobile/privacy.test.mjs mobile/local.test.mjs mobile/service-notice.test.mjs mobile/interface.test.mjs
 npm ci --prefix firebase/functions --ignore-scripts --no-audit --no-fund
 npm test --prefix firebase/functions
 ```
@@ -79,7 +79,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Extraction failed' }
 - 일반 Release는 ANYTIME_EXPECTED_PROJECT에 별도로 확인한 대상 프로젝트 ID를 지정한다. 현재 입력값을 그대로 복사하지 않는다. Android에서는 세 설정을 같은 빌드 프로세스에 전달한다. iOS에서는 Release 전용 빌드 설정으로 전달하고 Xcode에서 Node.js 실행 파일을 찾지 못하면 NODE_BINARY에 해당 머신의 실행 경로를 지정한다. 설정 검사만으로 키의 실제 프로젝트·앱 제한·서버 응답은 확인되지 않는다.
 - 아래 검사 명령과 check.sh, ios/compile.sh는 세 값을 모두 비우고 실행한다. Android의 -PinspectOnly=true와 Xcode의 ANYTIME_INSPECT_ONLY=YES는 무서명 검사 전용이다. 실제 회원 시험이나 스토어 빌드에서는 검사 옵션을 제거한다. Xcode Archive 단계에는 검사 옵션을 사용할 수 없다.
 - 시험 환경의 Auth, Firestore 규칙·인덱스, 현재 학기·교시·분반과 합성 회원, 함수 리전 asia-northeast3를 대조한다. mobileToday, mobileLibrary, editMobileClass, setMobileSharing, geoVerify, signup, issueMobileRecovery, recoverMobileAccount, deleteMobileAccount, createPost, createComment, deletePost, deleteComment, boardReact, createReview, reportReview, deleteReview가 같은 시험 프로젝트를 가리켜야 한다. 신규 함수는 이 작업에서 배포하지 않았다. 실제 계정, 가입 코드, 위치 기록과 실사진을 쓰지 않는다.
-- 소유자 1명용 기존 서버 모드에만 [4번 설정](ROADMAP.md#개인-내부-테스트-4-후보)을 적용한다. 과도기 파일 주소와 공지 채널을 일반 Release에 넣지 않는다.
+- 소유자 1명용 기존 서버 모드에만 [화면 복원 후보 설정](ROADMAP.md#웹앱-화면-복원-후보)을 적용한다. 과도기 파일 주소와 공지 채널을 일반 Release에 넣지 않는다.
 - 일반 Release의 첨부 이미지는 서버 설정 ANYTIME_FILE_ORIGIN에 호스팅 소유권과 배포 코드를 확인한 앱 전용 HTTPS pages.dev 원본만 지정한다. 이 서버는 회원의 인증 헤더를 전달받으므로 외부 프로젝트·임시 미리보기·임의 도메인을 지정하지 않는다. 운영값은 미확인이다. 미설정 시 요청이 차단된다. 앱에서 URL이나 파일 키를 받지 않는다. 같은 Firebase 프로젝트의 기존 미들웨어와 /api/board-image 권한, 인증 누락·만료·다른 게시글·숨김·리디렉션·크기 초과를 합성 자료로 확인한다.
 - 서버 관리자 키, 서명 파일, OAuth 토큰, 복구 코드와 비밀번호를 저장소·채팅·빌드 로그에 넣지 않는다. 필요한 권한은 각 콘솔에서 개인별로 부여한다. 인계 기록에는 프로젝트 전용 보안 저장소의 항목명과 담당 역할만 적는다.
 

@@ -23,11 +23,11 @@ for (const platform of ['android', 'ios']) {
   })
 }
 
-test('Android 4 and iOS 5 match their release settings and iOS widget and exports locally for internal testing only', async () => {
+test('Android 5 and iOS 6 match the app and widget release settings for internal testing', async () => {
   const { readFileSync } = await import('node:fs')
   const read = file => readFileSync(new URL(file, import.meta.url), 'utf8')
-  assert.match(read('android/build.gradle'), /versionCode 4\b/)
-  assert.equal(read('ios/project.yml').match(/CURRENT_PROJECT_VERSION: 5\b/g)?.length, 2)
+  assert.match(read('android/build.gradle'), /versionCode 5\b/)
+  assert.equal(read('ios/project.yml').match(/CURRENT_PROJECT_VERSION: 6\b/g)?.length, 2)
   const plist = read('ios/TestFlightInternal.plist')
   assert.match(plist, /destination<\/key><string>export<\/string>/)
   assert.match(plist, /testFlightInternalTestingOnly<\/key><true\/>/)

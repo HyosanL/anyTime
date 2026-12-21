@@ -1,8 +1,8 @@
 # anyTime 내부 테스트
 
-## 회원용 TestFlight 후보 5
+## 회원용 TestFlight 후보 6
 
-프로젝트는 project.yml, scheme은 AnyTime, 구성은 Release다. app.rokafa.anytime 앱과 app.rokafa.anytime.schedule 위젯의 빌드 번호를 함께 5로 맞췄다. 4번에서 로그인·검색·키보드와 화면 종료 처리만 수정했다. 기존 TestFlight 4 이후의 번호 사용 여부와 소유자 한 명만 있는 그룹을 업로드 전에 다시 확인한다. 웹 연결 대상과 internal.yml은 회원용이 아니다.
+프로젝트는 project.yml, scheme은 AnyTime, 구성은 Release다. app.rokafa.anytime 앱과 app.rokafa.anytime.schedule 위젯의 빌드 번호를 함께 6으로 맞췄다. [웹앱 화면 복원 후보](../ROADMAP.md#웹앱-화면-복원-후보)의 화면 비교와 키보드 확인이 필요하다. 기존 TestFlight 5 이후의 번호 사용 여부와 소유자 한 명만 있는 그룹을 업로드 전에 다시 확인한다. 웹 연결 대상과 internal.yml은 회원용이 아니다.
 
 - 기존 회원 시험은 Xcode Release 빌드 설정에 `ANYTIME_MEMBER_MODE=existing-v1`을 명시한다. 앱 등록은 완료했다. Firebase CLI apps:sdkconfig IOS 결과에서 프로젝트·번들 ID·앱 ID를 대조한 뒤 ANYTIME_MEMBER_PROJECT, 별도 대조한 ANYTIME_EXPECTED_PROJECT, ANYTIME_MEMBER_CLIENT와 ANYTIME_IOS_FIREBASE_APP_ID를 공급한다. 원본 설정과 인증 정보는 저장소에 넣지 않는다. 내보내기 전 앱의 MemberMode와 MemberProject, 위젯 및 App Group을 대조한다. [4번의 서버 설정](../ROADMAP.md#개인-내부-테스트-4-후보)을 유지한다. 파일 전용 `ANYTIME_MEMBER_FILE_ORIGIN=https://anytime.rokafa.app`도 xcodebuild 인자로 넘긴다. xcconfig에 URL을 직접 쓰면 이중 슬래시부터 주석으로 해석될 수 있다. 내보낸 MemberFileOrigin 전체 값과 APNs 권한을 확인한다.
 - 무료 로컬 검사에는 compile.sh를 쓴다. Apple 서명과 실제 연결은 검사하지 않는다. 현재 Windows에서는 plist와 소스 구문만 확인했다.
