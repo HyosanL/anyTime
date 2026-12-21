@@ -6,6 +6,25 @@ plugins {
 android {
     namespace 'app.rokafa.anytime'
     compileSdk 36
+    // Non-debuggable Play internal test with local examples only. The member
+    // release keeps its dedicated source set and configuration checks.
+    buildTypes {
+        internal {
+            initWith release
+            matchingFallbacks = ['release']
+            debuggable false
+            signingConfig null
+            versionNameSuffix '-internal'
+        }
+    }
+    sourceSets {
+        internal {
+            java.srcDirs = ['src/debug/java']
+            manifest.srcFile 'src/debug/AndroidManifest.xml'
+            assets.srcDirs = ['../fixtures']
+        }
+    }
+
     defaultConfig {
         applicationId 'app.rokafa.anytime'
         minSdk 26

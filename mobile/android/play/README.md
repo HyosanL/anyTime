@@ -1,0 +1,29 @@
+# anyTime 내부 테스트 업데이트
+
+[Google Play 참여](https://play.google.com/apps/internaltest/4701251810540190109) · [App Store Connect](https://appstoreconnect.apple.com/apps/6850094477/distribution)
+
+첫 Android 내부 테스트 빌드는 버전 코드 1, 앱 식별자는 `app.rokafa.anytime`이다. 현재 오프라인 예시만 포함한다. 다음 내부 업데이트와 회원용 전환 모두 콘솔 전체에서 사용한 가장 큰 버전 코드보다 큰 값으로 android/build.gradle의 versionCode를 올린다. 기존 설치를 유지하려면 식별자를 고정한다. 회원용 정식 버전에는 이 예시용 검사와 빌드를 사용하지 않는다.
+
+## 새 PC에서 키 없이 재현
+
+PowerShell 7, JDK 17(JAVA_HOME), Google Android SDK Platform 36 및 Build Tools 35.0.0(ANDROID_HOME)이 필요하다. 저장소 루트에서 실행한다. Gradle은 저장소의 Wrapper가 준비한다. Mac, USB, 휴대전화와 같은 네트워크가 필요하지 않다.
+
+~~~powershell
+$ErrorActionPreference = 'Stop'
+$bt = Join-Path ([IO.Path]::GetTempPath()) 'bundletool-all-1.18.3.jar'
+Invoke-WebRequest 'https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar' -OutFile $bt
+./mobile/gradlew.bat -p mobile/android clean bundleInternal
+if ($LASTEXITCODE) { throw 'Build failed' }
+$aab = @(Get-ChildItem mobile/android/build/outputs/bundle/internal/*.aab)
+if ($aab.Count -ne 1) { throw 'Expected one unsigned bundle' }
+./mobile/android/play/sign-internal.ps1 -Bundle $aab[0].FullName -Bundletool $bt -CheckOnly
+~~~
+
+검사기는 bundletool의 SHA-256, 앱 ID, 시작 화면, 예시 자료 목록, 권한과 디버그 설정을 확인한다. GitHub Actions의 기존 무서명 검사와 다르다.
+
+## 승인된 업데이트
+
+- 원래 서명 PC에서 위 마지막 명령의 -CheckOnly를 빼면 사용자별 보호 저장소를 사용한다. 다른 PC에서 소유자가 별도로 보호해 둔 upload.p12가 있다면 -KeyFolder로 그 폴더를 지정하고 암호는 프롬프트에 입력한다. 키 별칭은 upload다. Windows DPAPI 파일은 이식용이 아니다.
+- 공개 인증서 지문과 모든 파일의 서명을 검증한 뒤 출력된 -signed.aab만 내부 테스트 트랙에 올린다. 기존 한 명의 테스터를 확인한다. 설치를 지우지 않고 업데이트, 첫 화면, 오프라인 동작과 이전 상태를 점검한다.
+- 키가 없으면 새 개발자는 무서명 빌드까지만 한다. 키를 분실한 소유자는 [업로드 키 재설정](https://support.google.com/googleplay/android-developer/answer/9842756?hl=ko)을 진행하고 승인 후 공개 지문을 검토해 갱신한다. Git에 개인키, 암호, 실제 사용자 데이터는 넣지 않는다.
+- [Google Play Developer API](https://developers.google.com/android-publisher/edits)로 업데이트할 때는 해당 앱의 테스트 출시 권한만 부여한다. 현재 사용자 인증을 별도로 준비해야 한다. 내부 트랙만 검사하고 반영한다. 문제 시 이전 소스를 더 높은 코드로 빌드해 복구한다.
