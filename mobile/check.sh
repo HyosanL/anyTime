@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 node verify.mjs
-node --test release.test.mjs privacy.test.mjs
+node --test release.test.mjs privacy.test.mjs local.test.mjs
 tmp=$(mktemp -d)
 case "${1:-}" in
   android)
