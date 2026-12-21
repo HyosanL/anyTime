@@ -235,6 +235,14 @@ export async function clearScheduleSnapshots() {
   } catch { /* reads still require a matching login */ }
 }
 
+// Older web versions stored anonymous posts and favorites without a login boundary.
+export async function clearLegacyBoardCopies() {
+  try {
+    const db = await getDB();
+    await db.delete(STORE, IDBKeyRange.bound('bb:', 'bb:\uffff'));
+  } catch { /* never read legacy copies */ }
+}
+
 export async function kvGet(key) {
   try { return await (await getDB()).get(STORE, key); } catch { return undefined; }
 }

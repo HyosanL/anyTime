@@ -4,7 +4,7 @@ import { doc, getDoc } from 'firebase/firestore';
 import { auth, db } from '../firebase';
 import { logout as authLogout } from '../lib/auth';
 import { fetchBootInfo, BOOT_DEFAULTS } from '../lib/appInfo';
-import { noteCatalogVersion, clearScheduleSnapshots } from '../lib/cache';
+import { noteCatalogVersion, clearLegacyBoardCopies, clearScheduleSnapshots } from '../lib/cache';
 import { forgetReads, snapshot, restore } from '../lib/scheduleReads';
 
 // 프로필도 인증 상태 확인 후 같은 로그인에서만 읽는다.
@@ -90,6 +90,7 @@ export function useAuth() {
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       if (!active) return;
       forgetReads();
+      void clearLegacyBoardCopies();
       setCadet(user ? readCadetCache() : null);
       setGeo({ expired: false, daysLeft: null });
       setSettings(BOOT_DEFAULTS);

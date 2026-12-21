@@ -2,6 +2,7 @@ import {
   collection, doc, getDoc, query, where, orderBy, limit, startAfter, documentId,
   setDoc, deleteDoc, serverTimestamp,
 } from 'firebase/firestore';
+import { readOnce } from './scheduleReads';
 import { getDocs } from './serverDocs';
 import { auth, db } from '../firebase';
 import { callFn } from './functions';
@@ -62,17 +63,16 @@ export function postImageKeys(post) {
 
 // 게시판 이미지를 blob URL 로. thumb=true 면 저화질 썸네일(key+'.thumb')을 받고,
 // 썸네일이 없는 구버전 이미지는 원본으로 폴백한다. (원본은 클릭 시에만 로드해 에그레스 절감)
-export async function boardImageObjectUrl(key, { thumb = false } = {}) {
-  const h = await authHeaders();
-  if (thumb) {
-    const t = await fetch(`/api/board-image?key=${encodeURIComponent(key + '.thumb')}`, { headers: h });
-    if (t.ok) return URL.createObjectURL(await t.blob());
-    if (t.status !== 404) return null; // 진짜 오류면 폴백 없이 종료
-    // 404 → 썸네일 없는 구버전 → 원본으로 폴백
-  }
-  const res = await fetch(`/api/board-image?key=${encodeURIComponent(key)}`, { headers: h });
-  if (!res.ok) return null;
-  return URL.createObjectURL(await res.blob());
+export async function boardImageObjectUrl(key, { thumb = false, post } = {}) {
+  const blob = await readOnce(auth, 'board:' + post + ':' + Number(thumb) + ':' + key, async valid => {
+    const options = { headers: await authHeaders(), cache: 'no-store', redirect: 'error' };
+    const get = name => fetch('/api/board-image?post=' + encodeURIComponent(post) + '&key=' + encodeURIComponent(name), options);
+    if (!valid()) return null;
+    let res = await get(thumb ? key + '.thumb' : key);
+    if (thumb && res.status === 404 && valid()) res = await get(key);
+    return res.ok && valid() ? res.blob() : null;
+  });
+  return blob ? URL.createObjectURL(blob) : null;
 }
 
 // Cloud Function 응답(JSON 직렬화)에서 Firestore Timestamp 는 {_seconds,_nanoseconds}
@@ -178,7 +178,8 @@ export const createPost = (boardId, title, content, password, imageKeys) =>
 // 조회 후 옛 post.board.name 모양으로 붙여 호출부 변경을 최소화한다.
 export async function getPost(id, view = false) {
   const r = await callFn('getPost', { postId: id, view: !!view });
-  if (!r.ok || !r.data) return null;
+  if (!r.ok && r.status !== 'not-found') throw new Error('게시글을 확인할 수 없습니다.');
+  if (!r.data) return null;
   const post = { ...r.data, createdAt: toIso(r.data.createdAt) };
   const board = await getBoard(post.boardId);
   return { ...post, board: board ? { name: board.name } : null };

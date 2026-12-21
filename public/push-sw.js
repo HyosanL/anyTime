@@ -4,8 +4,6 @@
 /* eslint-env serviceworker */
 
 // 앱(window)과 SW 가 공유하는 저장소 — SW 는 localStorage 를 못 읽으므로 Cache API 를 쓴다.
-// · /watch-reasons: { [postId]: 'post'|'comment'|'watch' } — 이 기기가 글을 지켜보는 이유
-//   (src/lib/push.js 가 watch 변경 때마다 미러링). 알림 문구의 "내가 쓴 글" 구분에 사용.
 // · /dnd-config: { on, start, end } — 방해금지 시간(디바이스 시간 기준). src/lib/push.js
 //   가 미러링. 창 안이면 알림을 소리·진동 없이 조용히(silent) 띄운다.
 // · /next-class-schedule: { lead, slots:{ [주간분값]: {subject,room,start} } } — "다음 수업"
@@ -19,20 +17,10 @@ const META_CACHE = 'push-meta';
 // 이 파일의 버전. vite.config.js 의 importScripts `?v=N` 과 함께 올릴 것.
 // 앱 문제 리포트(AppReportModal)가 GET_SW_INFO 로 물어봐 진단에 첨부한다 —
 // "기기에서 실제로 도는 SW 가 몇 버전인지"가 알림 안 오는 문제의 첫 단서다.
-const PUSH_SW_VERSION = 16;
+const PUSH_SW_VERSION = 17;
 
 // 방해금지 기본값 — 설정 전 기기도 기본 켬(22:30~08:00). src/lib/push.js 의 DND_DEFAULT 와 일치.
 const DND_DEFAULT = { on: true, start: '22:30', end: '08:00' };
-
-async function watchReason(postId) {
-  try {
-    const c = await caches.open(META_CACHE);
-    const r = await c.match('/watch-reasons');
-    if (!r) return '';
-    const m = await r.json();
-    return (m && m[postId]) || '';
-  } catch { return ''; }
-}
 
 // 방해금지 설정을 Cache 에서 읽는다. 아직 미러 전인 기기는 기본값(기본 켬)을 쓴다.
 async function dndConfig() {
@@ -62,25 +50,6 @@ function inQuietHours(cfg, now) {
 }
 
 // HOT 알림 본문: 어느 게시판의 무슨 글인지 함께 — "[우주공학과] "이찬"" 형태.
-function hotBody(msg) {
-  const t = msg.title ? `"${msg.title}"` : '';
-  return msg.board ? `[${msg.board}] ${t}`.trim() : t;
-}
-
-// 댓글·답글 알림 제목: 게시글 제목을 기준으로 "무슨 글의 무슨 알림"인지 드러낸다.
-//  · 내가 쓴 "제목" 글에 댓글이 달렸어요 / 내가 쓴 "제목" 글의 댓글에 답글이 달렸어요
-//  · 내가 댓글 단 "제목" 글에 … / (수동 벨) "제목" 글에 …
-function commentTitle(kind, reason, title) {
-  const short = title && title.length > 22 ? `${title.slice(0, 22)}…` : title;
-  const t = short ? `"${short}" 글` : '글';
-  const who = reason === 'post' ? '내가 쓴 ' : reason === 'comment' ? '내가 댓글 단 ' : '';
-  return kind === 'reply'
-    ? `💬 ${who}${t}의 댓글에 답글이 달렸어요`
-    : `💬 ${who}${t}에 댓글이 달렸어요`;
-}
-
-// "다음 수업" 알림 스케줄(내용)을 Cache 에서 읽는다. 서버 핑엔 과목·강의실이 없다 —
-// src/lib/nextClass.js 가 미러해 둔 이 슬롯 맵에서 msg.mow 로 찾는다.
 async function nextClassSchedule() {
   try {
     const c = await caches.open(META_CACHE);
@@ -168,7 +137,7 @@ async function showPush(msg) {
   if (msg.kind === 'today_summary') return showTodaySummary(msg);
   if (msg.kind === 'test') return showTestPush(msg);
   // 목적지: msg.path(테스트에서 명시) 우선, 없으면 post_id 로 유도.
-  const path = (typeof msg.path === 'string' && msg.path.startsWith('/'))
+  const path = (typeof msg.path === 'string' && /^\/(?![\/\\])/.test(msg.path))
     ? msg.path
     : (msg.post_id ? `/board/post/${msg.post_id}` : '/');
   // 해당 글을 지금 보고 있는 창이 있으면 알림 생략
@@ -179,16 +148,16 @@ async function showPush(msg) {
   const ADMIN_KINDS = ['correction', 'auto_correction', 'report_deleted', 'app_report', 'app_report_reply', 'feedback_reply', 'feedback_question'];
   const admin = ADMIN_KINDS.includes(msg.kind);
   const hot = msg.kind === 'hot';
-  const reason = (hot || admin) ? '' : await watchReason(String(msg.post_id || ''));
+
   const title = admin ? (msg.title || ((msg.kind === 'app_report_reply' || msg.kind === 'feedback_reply') ? '📬 결과 알림' : msg.kind === 'feedback_question' ? '💬 확인 요청' : '🔔 관리자 알림'))
-    : hot ? '🔥 인기글이 나왔어요' : commentTitle(msg.kind, reason, msg.title);
+    : hot ? '🔥 인기글이 나왔어요' : (msg.kind === 'reply' ? '새 답글이 있습니다' : '새 댓글이 있습니다');
   // 방해금지 창(디바이스 시간 기준)이면 소리·진동 없이 알림센터로만 조용히 내려보낸다.
   // userVisibleOnly 규약상 알림 자체는 계속 띄운다(발송 억제 시 브라우저가 일반 알림을
   // 대신 띄우거나 구독을 회수할 수 있어, 억제 대신 '조용한 알림'으로 처리).
   const quiet = inQuietHours(await dndConfig(), new Date());
   const opts = {
-    // 제목에 글제목이 들어가므로 본문은 HOT(제목 미포함)·관리자 알림에만 채운다.
-    body: admin ? (msg.body || '') : hot ? hotBody(msg) : '',
+    // 예전 발송자가 보낸 게시글 제목과 본문도 잠금 화면에서 제외한다.
+    body: admin ? (msg.body || '') : '앱에서 확인해 주세요.',
     tag: `${msg.kind || 'push'}-${msg.post_id || ''}`,   // 같은 글 알림은 1개로 겹침
     icon: '/icons/icon.svg',
     data: { path },   // ← 클릭 이동 목적지. silent 여부와 무관하게 항상 실린다.

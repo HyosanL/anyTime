@@ -11,12 +11,10 @@
 // =====================================================================
 import { auth } from '../firebase';
 import { callFn } from './functions';
-import { getCatalog, currentSemester } from './cache';
-import { listTimetables, listEntries } from './timetable';
-import { listCustomClasses, minToHM } from './customClass';
+import { minToHM } from './customClass';
 import { parseHM } from './timetableLayout';
 import { META_CACHE, pushEnabled } from './push';
-import { computeBlocks } from './nextClass';
+import { alertBlocks } from './nextClass';
 
 const ON_KEY = 'dailybrief:on';
 const TIME_KEY = 'dailybrief:hhmm';
@@ -85,7 +83,9 @@ export function clearBriefSig() { try { localStorage.removeItem(SIG_KEY); } catc
 // syncNextClassAlerts 와 완전히 같은 흐름이되, "다음 수업 알림"의 on/off 와는 무관하게
 // 독립적으로 동작한다(이 파일만의 on 플래그를 따로 둔다).
 export async function syncDailyBrief({ force = false } = {}) {
-  if (!pushEnabled()) return;
+  const user = auth.currentUser;
+  const valid = () => user && user === auth.currentUser && pushEnabled();
+  if (!valid()) return;
   if (!('serviceWorker' in navigator)) return;
   if (!force) {
     const ranAt = Number(localStorage.getItem(RAN_KEY) || 0);
@@ -94,27 +94,16 @@ export async function syncDailyBrief({ force = false } = {}) {
 
   const reg = await navigator.serviceWorker.ready;
   const sub = await reg.pushManager.getSubscription();
-  if (!sub) return;
+  if (!sub || !valid()) return;
   const endpoint = sub.endpoint;
   const on = briefOn();
 
   let fireMinutes = [];
   let byDay = {};
   if (on) {
-    const catalog = await getCatalog().catch(() => null);
-    const sem = catalog ? currentSemester(catalog) : null;
-    if (catalog && sem) {
-      const list = await listTimetables().catch(() => []);
-      const primary = list.find((t) => t.year === sem.year && t.term === sem.term && t.isPrimary);
-      if (primary) {
-        const uid = auth.currentUser?.uid;
-        const [entries, customs] = await Promise.all([
-          listEntries(primary.id).catch(() => []),
-          listCustomClasses(uid, primary.id).catch(() => []),
-        ]);
-        ({ fireMinutes, byDay } = buildBriefSchedule(computeBlocks(catalog, entries, customs, sem), getBriefTime()));
-      }
-    }
+    const blocks = await alertBlocks();
+    if (!valid() || !briefOn()) return;
+    ({ fireMinutes, byDay } = buildBriefSchedule(blocks, getBriefTime()));
   }
 
   const active = on && fireMinutes.length > 0;
@@ -124,13 +113,14 @@ export async function syncDailyBrief({ force = false } = {}) {
   } else {
     await clearSchedule();
   }
-  try { localStorage.setItem(RAN_KEY, String(Date.now())); } catch { /* 무시 */ }
+  if (!valid()) return;
+  const done = () => { try { localStorage.setItem(RAN_KEY, String(Date.now())); } catch { /* 무시 */ } };
 
   const sig = `${endpoint}|${active ? 1 : 0}|${fireMinutes.join(',')}`;
-  if (sig === readSig()) return;
+  if (sig === readSig()) return done();
   const res = await callFn('setTodaySummaryAlert', {
     endpoint,
     fireMinutes: active ? fireMinutes : [],
   });
-  if (res.ok) writeSig(sig);
+  if (res.ok && valid()) { writeSig(sig); done(); }
 }

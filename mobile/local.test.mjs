@@ -75,3 +75,102 @@ test('empty timetable check requests at most one entry and one custom class per 
   assert.deepEqual([...await api(['empty', 'filled', 'filled'])], ['empty'])
   assert.deepEqual(limits, [1, 1, 1, 1])
 })
+
+test('only matching strong tags on permitted raster images save bytes', async () => {
+  const { serveImage } = await import('../functions/api/board-image.js')
+  const tag = 'a'.repeat(32)
+  let reads = 0
+  const get = (value, type = 'image/png', objectKey = 'board/demo', status = 200) => serveImage({
+    data: { token: 'Bearer mock' },
+    request: new Request('https://example.invalid/api/board-image?post=p&key=board/demo', { headers: { 'If-None-Match': value } }),
+    env: { EXAM_FILES: { get: async () => {
+      reads++
+      return { etag: tag, httpMetadata: { contentType: type }, body: new Response('synthetic').body }
+    } } },
+  }, async (url, options) => {
+    assert.ok(url.endsWith('/boardPosts/p?mask.fieldPaths=images'))
+    assert.equal(options.redirect, 'error')
+    assert.equal(options.headers.Authorization, 'Bearer mock')
+    const values = [{ mapValue: { fields: { objectKey: { stringValue: objectKey } } } }]
+    return Response.json({ fields: { images: { arrayValue: { values } } } }, { status })
+  })
+  assert.equal((await get('*', 'image/png', 'board/unrelated')).status, 403)
+  assert.equal((await get('*', 'image/png', 'board/demo', 403)).status, 403)
+  assert.equal(reads, 0)
+  const response = await get('"' + tag + '"')
+  assert.equal(response.status, 304)
+  assert.equal(response.body, null)
+  assert.equal(response.headers.get('cache-control'), 'private, no-store')
+  assert.equal(await (await get('*')).text(), 'synthetic')
+  assert.equal((await get('"' + tag + '"', 'image/svg+xml')).headers.get('etag'), null)
+})
+
+test('two simultaneous previews share bytes but own independent object URLs', async () => {
+  const auth = { currentUser: { ...account('viewer'), getIdToken: async () => 'mock' } }
+  let downloads = 0, urls = 0
+  const code = source('board.js')
+  const load = runInNewContext(''.concat(
+    code.match(/async function authHeaders[^]*?\n}/)[0], '\n',
+    code.match(/async function boardImageObjectUrl[^]*?\n}/)[0], '\nboardImageObjectUrl'), {
+    auth, readOnce, URL: { createObjectURL: () => ++urls },
+    fetch: async (_, options) => {
+      assert.equal(options.cache, 'no-store')
+      assert.equal(options.redirect, 'error')
+      downloads++
+      return new Response('synthetic')
+    },
+  })
+  const preview = () => load('board/mock', { thumb: true, post: 'p' })
+  assert.deepEqual(await Promise.all([preview(), preview()]), [1, 2])
+  assert.equal(downloads, 1)
+  await preview()
+  assert.equal(downloads, 2)
+  const late = preview()
+  auth.currentUser = null
+  await assert.rejects(late)
+  assert.equal(urls, 3)
+})
+
+test('one alert calculation for two formats, failure never becomes an empty schedule', async () => {
+  const code = source('nextClass.js')
+  let calls = 0
+  const blocks = runInNewContext(code.match(/function alertBlocks[^]*?\n}/)[0] + '\nalertBlocks', {
+    auth: { currentUser: account('alerts') }, readOnce,
+    getCatalog: async () => ++calls === 1 ? {} : null,
+    currentSemester: () => ({ year: 2026, term: 1 }),
+    listTimetables: async () => [{ isPrimary: true, year: 2026, term: 1, id: 'demo' }],
+    listEntries: async () => [], listCustomClasses: async () => [],
+    computeBlocks: () => 'computed',
+  })
+  assert.deepEqual(await Promise.all([blocks(), blocks()]), ['computed', 'computed'])
+  assert.equal(calls, 1)
+  await assert.rejects(blocks())
+})
+
+test('legacy community pushes cannot expose posts or reasons on a lock screen', async () => {
+  const script = readFileSync(new URL('../public/push-sw.js', import.meta.url), 'utf8')
+  const shown = []
+  const show = runInNewContext(script.slice(script.indexOf('async function showPush'), script.indexOf('\n}', script.indexOf('async function showPush')) + 2) + '\nshowPush', {
+    self: { clients: { matchAll: async () => [] }, registration: { showNotification: (...args) => shown.push(args) } },
+    inQuietHours: () => true, dndConfig: async () => ({}),
+  })
+  for (const kind of ['hot', 'comment', 'reply']) {
+    await show({ kind, title: 'SECRET', body: 'SECRET', board: 'SECRET', path: '//example.invalid' })
+  }
+  assert.equal(shown.length, 3)
+  assert.doesNotMatch(JSON.stringify(shown), /SECRET|example.invalid/)
+})
+
+test('no unscoped board snapshots survive migration or bypass a fresh read', async () => {
+  const deleted = []
+  const reset = runInNewContext(source('cache.js').match(/async function clearLegacyBoardCopies[^]*?\n}/)[0] + '\nclearLegacyBoardCopies', {
+    STORE: 'kv', IDBKeyRange: { bound: (start, end) => [start, end] },
+    getDB: async () => ({ delete: async (store, range) => deleted.push([store, ...range]) }),
+  })
+  await reset()
+  assert.deepEqual(deleted, [['kv', 'bb:', 'bb:\uffff']])
+  for (const name of ['Boards', 'Board', 'Post']) {
+    const page = readFileSync(new URL('../src/pages/' + name + '.jsx', import.meta.url), 'utf8')
+    assert.doesNotMatch(page, /kvGet|kvSet|bb:/)
+  }
+})

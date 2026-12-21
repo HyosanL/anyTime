@@ -1,14 +1,14 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useAuthContext } from '../contexts/AuthContext';
-import { getPost, listComments, react, addComment, deletePost, deleteComment, postImageKeys } from '../lib/board';
+import { boardImageObjectUrl, getPost, listComments, react, addComment, deletePost, deleteComment, postImageKeys } from '../lib/board';
 import DeletePasswordField from '../components/DeletePasswordField';
 import { getReacted, markReacted, unmarkReacted } from '../lib/reactions';
 import { hasViewed, markViewed } from '../lib/views';
 import { pushSupported, pushEnabled, enablePush, watchPost, unwatchPost, isWatched } from '../lib/push';
 import { pushEndpoint } from '../lib/feedback';
 import { maskText, prefetchMask } from '../lib/mask';
-import { kvGet, kvSet, kvDel } from '../lib/cache';
+
 import BoardImage from '../components/BoardImage';
 import PullToRefresh from '../components/PullToRefresh';
 import BackButton from '../components/BackButton';
@@ -51,6 +51,7 @@ function CommentDelete({ postId, id, hasPw, isAdmin, onDone }) {
 
 export default function Post() {
   const { id } = useParams();
+  const loadImage = useCallback((key, opts) => boardImageObjectUrl(key, { ...opts, post: id }), [id]);
   const navigate = useNavigate();
   const { cadet } = useAuthContext();
   const isAdmin = !!cadet?.isAdmin;
@@ -79,13 +80,10 @@ export default function Post() {
     return { roots: rootList, repliesByParent: byParent };
   }, [comments]);
 
-  // 캐시 즉시 표시(SWR) → 서버 응답으로 교체. 서버에서 사라진 글이면 캐시 파기.
+  const [failed, setFailed] = useState(false);
   async function load() {
     const my = ++seq.current;
-    let gotFresh = false;
-    kvGet(`bb:post:${id}`).then((c) => {
-      if (seq.current === my && !gotFresh && c?.post) { setPost(c.post); setComments(c.comments ?? []); }
-    });
+    setFailed(false);
     try {
       // 조회수는 기기당 1회만 집계(좋아요와 동일 — 새로고침·반응/댓글 후 재조회로 부풀지 않게)
       const viewKey = `p:${id}`;
@@ -93,13 +91,21 @@ export default function Post() {
       const [p, cs] = await Promise.all([getPost(id, countView), listComments(id)]);
       if (p && countView) markViewed(viewKey);
       if (seq.current !== my) return;
-      gotFresh = true;
-      if (!p) { setGone(true); setPost(null); kvDel(`bb:post:${id}`); return; }
+      setFailed(false);
+      if (!p) { setGone(true); setPost(null); return; }
       setPost(p); setComments(cs);
-      kvSet(`bb:post:${id}`, { post: p, comments: cs });
-    } catch { /* 오프라인 등: 캐시 유지 */ }
+    } catch {
+      if (seq.current === my) { setFailed(true); setPost(null); setComments([]); }
+    }
   }
-  useEffect(() => { setGone(false); setReacted(getReacted('post', id)); setWatching(isWatched(id)); load(); /* eslint-disable-next-line */ }, [id]);
+  useEffect(() => {
+    setPost(null); setComments([]); setGone(false); setFailed(false);
+    setCPw(''); setDelPw(''); setCText(''); setReplyTo(null); setShowDel(false);
+    setReacted(getReacted('post', id)); setWatching(isWatched(id));
+    load();
+    return () => { seq.current++; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
 
   // 🔔 댓글 알림 토글. 푸시 미지원(사파리 탭 등)이면 설치 안내로 대신한다.
   async function toggleWatch() {
@@ -128,7 +134,7 @@ export default function Post() {
     if (on) unmarkReacted('post', id, kind); else markReacted('post', id, kind);
     setReacted(getReacted('post', id));
     const r = await react(id, on ? `un${kind}` : kind, kind === 'report' ? await pushEndpoint() : undefined);
-    if (r === 'DELETED') { alert('신고 누적으로 삭제되었습니다.'); kvDel(`bb:post:${id}`); navigate(-1); return; }
+    if (r === 'DELETED') { alert('신고 누적으로 삭제되었습니다.'); navigate(-1); return; }
     // 'ALREADY' = 서버가 이미 내 반응을 갖고 있다(다른 기기에서 눌렀거나 로컬 기록이 지워진 경우).
     // 좋아요/싫어요는 로컬 상태만 맞추면 되니 조용히 넘어가고, 신고만 안내한다.
     if (r === 'ALREADY' && kind === 'report') alert('이미 신고한 글입니다.');
@@ -150,13 +156,13 @@ export default function Post() {
     if (!confirm('이 게시글을 삭제할까요?')) return;
     const { data, error } = await deletePost(id, '');
     if (error || data === false) { alert('삭제에 실패했습니다.'); return; }
-    kvDel(`bb:post:${id}`);
+
     navigate(-1);
   }
   async function doDelete() {
     const { data, error } = await deletePost(id, delPw);
     if (error || data === false) { alert('비밀번호가 일치하지 않습니다.'); return; }
-    kvDel(`bb:post:${id}`);
+
     navigate(-1);
   }
 
@@ -170,6 +176,7 @@ export default function Post() {
       </div>
     );
   }
+  if (failed) return <button type="button" onClick={load}>글을 불러오지 못했습니다. 다시 시도</button>;
   if (!post) return <div className="page-center">불러오는 중…</div>;
   const ago = timeAgo(post.createdAt);
 
@@ -197,7 +204,7 @@ export default function Post() {
           <span className="metric">댓글 {comments.length}</span>
         </div>
         <p className="post-content">{post.content}</p>
-        {postImageKeys(post).map((k) => <BoardImage key={k} imageKey={k} className="post-image" />)}
+        {postImageKeys(post).map((k) => <BoardImage key={id + k} loader={loadImage} imageKey={k} className="post-image" />)}
         <div className="post-react">
           <button className={`react-pill${reacted.like ? ' is-on' : ''}`} onClick={() => doReact('like')}>좋아요 <b>{post.likeCount}</b></button>
           <button className={`react-pill${reacted.dislike ? ' is-on' : ''}`} onClick={() => doReact('dislike')}>싫어요 <b>{post.dislikeCount}</b></button>

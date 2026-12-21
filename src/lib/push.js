@@ -100,6 +100,7 @@ export async function detachPush() {
 }
 
 export async function disablePush() {
+  try { localStorage.removeItem('nextclass:ranAt'); localStorage.removeItem('dailybrief:ranAt'); } catch { /* 무시 */ }
   try { localStorage.removeItem(ENABLED_KEY); } catch { /* 무시 */ }
   // 구독이 지워지면 서버 nextClassAlerts/todaySummaryAlerts 필드도 문서와 함께 사라진다 —
   // 재업로드 서명을 비워, 다시 켰을 때(같은 endpoint·같은 설정이어도) 재업로드되게 한다.
@@ -138,7 +139,7 @@ export async function syncAdminPush() {
 // 앱/SW 업데이트로 구독이 끊기는 문제를 사용자의 다음 방문 시점으로 바운드한다.
 export async function syncPush() {
   if (!pushEnabled()) return;
-  mirrorReasons(watchedMap());   // 구버전에서 넘어온 기기도 이유 맵을 SW 쪽에 채워둔다
+  if ('caches' in window) caches.open(META_CACHE).then(c => c.delete('/watch-reasons')).catch(() => {});
   mirrorDnd(getDnd());           // 방해금지 설정도 SW(Cache)로 미러 — 조용한 알림 판정에 사용
   try {
     const reg = await navigator.serviceWorker.ready;
@@ -153,16 +154,8 @@ export async function syncPush() {
 function watchedMap() {
   try { return JSON.parse(localStorage.getItem(WATCHED_KEY)) || {}; } catch { return {}; }
 }
-// SW 가 알림 문구("내가 쓴 글"/"내가 댓글 단 글")를 만들 수 있게 이유 맵을 미러링.
-async function mirrorReasons(all) {
-  try {
-    const c = await caches.open(META_CACHE);
-    await c.put('/watch-reasons', new Response(JSON.stringify(all)));
-  } catch { /* 미러 실패 시 일반 문구로 표시될 뿐 — 무시 */ }
-}
 function saveWatched(all) {
   try { localStorage.setItem(WATCHED_KEY, JSON.stringify(all)); } catch { /* 무시 */ }
-  mirrorReasons(all);
 }
 export function isWatched(postId) { return !!watchedMap()[postId]; }
 

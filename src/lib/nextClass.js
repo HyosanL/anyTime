@@ -11,6 +11,7 @@
 //  공통 공강(commonBlocks)은 애초에 저장되지 않으므로 자연히 제외된다.
 //  설계: docs/superpowers/specs/2026-09-01-next-class-alert-design.md
 // =====================================================================
+import { readOnce } from './scheduleReads';
 import { auth } from '../firebase';
 import { callFn } from './functions';
 import { getCatalog, buildMyTimetable, currentSemester } from './cache';
@@ -97,6 +98,22 @@ async function clearSchedule() {
   try { await (await caches.open(META_CACHE)).delete(SCHEDULE_URL); } catch { /* 무시 */ }
 }
 
+export function alertBlocks() {
+  return readOnce(auth, 'alert-blocks', async valid => {
+    const catalog = await getCatalog();
+    if (!valid() || !catalog) throw new Error('시간표를 확인할 수 없습니다.');
+    const sem = currentSemester(catalog);
+    if (!sem) return [];
+    const list = await listTimetables();
+    const primary = list.find(t => t.year === sem.year && t.term === sem.term && t.isPrimary);
+    if (!primary || !valid()) return [];
+    const [entries, customs] = await Promise.all([
+      listEntries(primary.id), listCustomClasses(auth.currentUser.uid, primary.id),
+    ]);
+    return computeBlocks(catalog, entries, customs, sem);
+  });
+}
+
 function readSig() { try { return localStorage.getItem(SIG_KEY); } catch { return null; } }
 function writeSig(s) { try { localStorage.setItem(SIG_KEY, s); } catch { /* 무시 */ } }
 export function clearSig() { try { localStorage.removeItem(SIG_KEY); } catch { /* 무시 */ } }
@@ -105,7 +122,9 @@ export function clearSig() { try { localStorage.removeItem(SIG_KEY); } catch { /
 // 캐시를 비운다. 낡음(다른 기기에서 시간표를 고쳐도 이 기기는 다음 실행에나 반영)은
 // 감수 — 학기 중 시간표는 거의 안 바뀐다. force=true 는 설정 변경처럼 즉시 반영이 필요할 때.
 export async function syncNextClassAlerts({ force = false } = {}) {
-  if (!pushEnabled()) return;
+  const user = auth.currentUser;
+  const valid = () => user && user === auth.currentUser && pushEnabled();
+  if (!valid()) return;
   if (!('serviceWorker' in navigator)) return;
   if (!force) {
     const ranAt = Number(localStorage.getItem(RAN_KEY) || 0);
@@ -114,27 +133,16 @@ export async function syncNextClassAlerts({ force = false } = {}) {
 
   const reg = await navigator.serviceWorker.ready;
   const sub = await reg.pushManager.getSubscription();
-  if (!sub) return;
+  if (!sub || !valid()) return;
   const endpoint = sub.endpoint;
   const lead = getLead();
 
   let fireMinutes = [];
   let slots = {};
   if (lead > 0) {
-    const catalog = await getCatalog().catch(() => null);
-    const sem = catalog ? currentSemester(catalog) : null;
-    if (catalog && sem) {
-      const list = await listTimetables().catch(() => []);
-      const primary = list.find((t) => t.year === sem.year && t.term === sem.term && t.isPrimary);
-      if (primary) {
-        const uid = auth.currentUser?.uid;
-        const [entries, customs] = await Promise.all([
-          listEntries(primary.id).catch(() => []),
-          listCustomClasses(uid, primary.id).catch(() => []),
-        ]);
-        ({ fireMinutes, slots } = blocksToSchedule(computeBlocks(catalog, entries, customs, sem), lead));
-      }
-    }
+    const blocks = await alertBlocks();
+    if (!valid() || getLead() !== lead) return;
+    ({ fireMinutes, slots } = blocksToSchedule(blocks, lead));
   }
 
   const active = lead > 0 && fireMinutes.length > 0;
@@ -144,14 +152,15 @@ export async function syncNextClassAlerts({ force = false } = {}) {
   } else {
     await clearSchedule();
   }
-  try { localStorage.setItem(RAN_KEY, String(Date.now())); } catch { /* 무시 */ }
+  if (!valid()) return;
+  const done = () => { try { localStorage.setItem(RAN_KEY, String(Date.now())); } catch { /* 무시 */ } };
 
   const sig = `${endpoint}|${active ? lead : 0}|${fireMinutes.join(',')}`;
-  if (sig === readSig()) return;
+  if (sig === readSig()) return done();
   const res = await callFn('setNextClassAlerts', {
     endpoint,
     lead: active ? lead : 0,
     fireMinutes: active ? fireMinutes : [],
   });
-  if (res.ok) writeSig(sig);
+  if (res.ok && valid()) { writeSig(sig); done(); }
 }

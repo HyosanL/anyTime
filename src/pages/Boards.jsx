@@ -1,55 +1,57 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { listBoards, createBoard, listFavoriteIds, addFavorite, removeFavorite } from '../lib/board';
-import { kvGet, kvSet } from '../lib/cache';
+
 import PullToRefresh from '../components/PullToRefresh';
 import '../styles/board.css';
 
 export default function Boards() {
   const navigate = useNavigate();
   const [q, setQ] = useState('');
-  const [boards, setBoards] = useState(null); // null = 아직 캐시/서버 어느 쪽도 안 옴
+  const [boards, setBoards] = useState(null); // null = 확인 전
   const [favs, setFavs] = useState([]);
-  const freshRef = useRef(false); // 서버값 도착 후 늦게 온 캐시가 덮어쓰지 않도록
+  const seq = useRef(0);
+  const [failed, setFailed] = useState(false);
 
-  async function load(query) {
-    const [bs, fs] = await Promise.all([listBoards(query), listFavoriteIds()]);
-    freshRef.current = true;
-    setBoards(bs); setFavs(fs);
-    if (!query) { kvSet('bb:boards', bs); kvSet('bb:favs', fs); }
+  async function load() {
+    const current = ++seq.current;
+    setFailed(false);
+    try {
+      const [bs, fs] = await Promise.all([listBoards(), listFavoriteIds()]);
+      if (seq.current === current) { setBoards(bs); setFavs(fs); }
+    } catch {
+      if (seq.current === current) { setBoards(null); setFavs([]); setFailed(true); }
+    }
   }
-  useEffect(() => {
-    // 캐시 즉시 표시(SWR) → 서버 응답으로 교체
-    kvGet('bb:boards').then((c) => { if (!freshRef.current && c) setBoards(c); });
-    kvGet('bb:favs').then((c) => { if (!freshRef.current && c) setFavs(c); });
-    load('').catch(() => {});
-  }, []);
+  useEffect(() => { load(); return () => { seq.current++; }; }, []);
 
   async function toggleFav(id, isFav) {
     if (isFav) await removeFavorite(id); else await addFavorite(id);
-    const fs = await listFavoriteIds();
-    setFavs(fs); kvSet('bb:favs', fs);
+    setFavs(previous => isFav ? previous.filter(value => value !== id) : [...new Set([...previous, id])]);
   }
 
   const exact = (boards ?? []).some((b) => b.name === q.trim());
   const favSet = new Set(favs);
-  const sorted = [...(boards ?? [])].sort((a, b) => (favSet.has(b.id) ? 1 : 0) - (favSet.has(a.id) ? 1 : 0));
+  const needle = q.trim().toLowerCase();
+  const sorted = (boards ?? []).filter(b => (b.name || '').toLowerCase().includes(needle)).sort((a, b) => (favSet.has(b.id) ? 1 : 0) - (favSet.has(a.id) ? 1 : 0));
 
   return (
-    <PullToRefresh className="page noscreenshot" onRefresh={() => load(q).catch(() => {})}>
+    <PullToRefresh className="page noscreenshot" onRefresh={load}>
       <header className="page-header is-large">
         <h1>익명게시판</h1>
       </header>
 
       <div className="search-bar">
-        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && load(q)} placeholder="게시판 검색 후 Enter" />
+        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} aria-label="최근 게시판 100개 검색" placeholder="최근 게시판 100개 검색" />
       </div>
 
+      {failed && <button type="button" onClick={load}>목록을 불러오지 못했습니다. 다시 시도</button>}
+      {!failed && boards === null && <p role="status">불러오는 중…</p>}
       {!q.trim() && (
         <p className="board-create-hint">찾는 게시판이 없나요? 검색하면 원하는 이름으로 바로 새 게시판을 만들 수 있어요.</p>
       )}
 
-      {q.trim() && !exact && (
+      {boards && q.trim() && !exact && (
         <div className="board-create">
           <span className="board-create-text">'{q.trim()}' 게시판이 없나요?<br />새로 만들어 첫 글을 남겨보세요.</span>
           <button className="btn-add btn-sm" onClick={async () => { const id = await createBoard(q.trim()); if (id) navigate(`/board/${id}`); }}>새 게시판 만들기</button>

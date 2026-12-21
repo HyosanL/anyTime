@@ -3,7 +3,7 @@ import { useParams, Link, useNavigate } from 'react-router-dom';
 import { getBoard, listPosts, listHot, createPost, uploadBoardImages, postImageKeys, PAGE_SIZE } from '../lib/board';
 import { maskText, prefetchMask } from '../lib/mask';
 import { pushEnabled, watchPost } from '../lib/push';
-import { kvGet, kvSet } from '../lib/cache';
+
 import DeletePasswordField from '../components/DeletePasswordField';
 import { useAuthContext } from '../contexts/AuthContext';
 import PullToRefresh from '../components/PullToRefresh';
@@ -32,7 +32,7 @@ export default function Board() {
   const navigate = useNavigate();
   const isHot = id === 'hot';
   const [title, setTitle] = useState(isHot ? 'HOT' : '게시판');
-  const [posts, setPosts] = useState(null); // null = 아직 캐시/서버 어느 쪽도 안 옴
+  const [posts, setPosts] = useState(null); // null = 확인 전
   const [loadingMore, setLoadingMore] = useState(false); // 첫/추가 로딩 진행 중
   const [hasMore, setHasMore] = useState(true);          // 더 불러올 과거 글이 있는지
   const seq = useRef(0);            // 게시판 전환 시 늦게 온 응답이 덮어쓰지 않도록
@@ -68,14 +68,11 @@ export default function Board() {
   // listPosts/listHot 은 { items, cursor } — 오프셋이 아니라 마지막 문서 커서로 이어 읽는다.
   const fetchPage = (cursor) => (isHot ? listHot(cursor) : listPosts(id, cursor));
 
-  // 첫 페이지: 캐시 즉시 표시(SWR) → 서버 응답으로 교체. 게시판 진입·새로고침 시.
+  const [failed, setFailed] = useState(false);
   async function loadFirst() {
     const my = ++seq.current;
     loadingRef.current = true; setLoadingMore(true);
-    let gotFresh = false;
-    const key0 = isHot ? 'bb:hot:0' : `bb:posts:${id}:0`;
-    kvGet(key0).then((c) => { if (seq.current === my && !gotFresh && Array.isArray(c)) setPosts(c); });
-    if (!isHot) kvGet(`bb:board:${id}`).then((b) => { if (seq.current === my && !gotFresh && b) setTitle(b.name || '게시판'); });
+    setFailed(false);
     try {
       let page;
       let b = null;
@@ -83,15 +80,19 @@ export default function Board() {
       else { const res = await Promise.all([getBoard(id), listPosts(id, null)]); b = res[0]; page = res[1]; }
       const rows = page.items;
       if (seq.current !== my) return;
-      gotFresh = true;
+      setFailed(false);
       if (isHot) setTitle('HOT');
-      else { setTitle(b?.name || '게시판'); if (b) kvSet(`bb:board:${id}`, b); }
+      else setTitle(b?.name || '게시판');
       setPosts(rows);
       cursorRef.current = page.cursor;
       const more = rows.length >= PAGE_SIZE;
       hasMoreRef.current = more; setHasMore(more);
-      kvSet(key0, rows);
-    } catch { /* 오프라인 등: 캐시 유지 */ }
+    } catch {
+      if (seq.current === my) {
+        setPosts(null); setFailed(true); setTitle(isHot ? 'HOT' : '게시판');
+        hasMoreRef.current = false; setHasMore(false); cursorRef.current = null;
+      }
+    }
     finally { if (seq.current === my) { loadingRef.current = false; setLoadingMore(false); } }
   }
 
@@ -115,7 +116,10 @@ export default function Board() {
   // 게시판 진입/변경: 상태 초기화 후 첫 페이지부터.
   useEffect(() => {
     setPosts(null); cursorRef.current = null; hasMoreRef.current = true; setHasMore(true);
+    setTitle(isHot ? 'HOT' : '게시판');
+    setWriting(false); setPTitle(''); setContent(''); setPassword(''); setFiles([]);
     loadFirst();
+    return () => { seq.current++; };
     // eslint-disable-next-line
   }, [id]);
 
@@ -239,7 +243,8 @@ export default function Board() {
           </ul>
 
           {/* 무한 스크롤: 하단 센티넬이 보이면 과거 글을 PAGE_SIZE개씩 이어 로딩(에타식). */}
-          {posts === null && <p className="muted center">불러오는 중…</p>}
+          {failed && <button type="button" onClick={loadFirst}>목록을 불러오지 못했습니다. 다시 시도</button>}
+          {!failed && posts === null && <p className="muted center">불러오는 중…</p>}
           {hasMore && posts && posts.length > 0 && <div ref={sentinelRef} style={{ height: 1 }} aria-hidden="true" />}
           {loadingMore && posts && posts.length > 0 && <p className="muted center board-more-loading">불러오는 중…</p>}
           {!hasMore && posts && posts.length > 0 && <p className="muted center board-more-end">모든 글을 불러왔어요</p>}
