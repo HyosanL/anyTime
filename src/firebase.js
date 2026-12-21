@@ -1,8 +1,9 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth } from 'firebase/auth';
+import { getAuth, initializeAuth, indexedDBLocalPersistence } from 'firebase/auth';
 import { getFirestore } from 'firebase/firestore';
 import { getFunctions } from 'firebase/functions';
 import { initAppCheck } from './lib/appCheck';
+import { isNative } from './lib/native';
 
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -18,7 +19,8 @@ const app = initializeApp(firebaseConfig);
 // App Check token once a site key is configured. No-op until then.
 initAppCheck(app);
 
-export const auth = getAuth(app);
+// getAuth 의 팝업 준비 코드는 네이티브 웹뷰에서 멈춘다.
+export const auth = isNative ? initializeAuth(app, { persistence: indexedDBLocalPersistence }) : getAuth(app);
 export const db = getFirestore(app);
 // 2026-09-01: setGlobalOptions 의 ESM import-순서 버그(firebase/functions/src/lib/
 // globalOptions.js 참고)를 고쳐 전 함수를 asia-northeast3 로 재배포 — Firestore(같은

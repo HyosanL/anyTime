@@ -1,3 +1,4 @@
+import { isNative } from '../lib/native';
 // 위치 권한 켜는 방법 안내 시트 — 권한을 거부해 둔 사용자가 가입/재인증을 못 하는
 // 문제 대응. 플랫폼(iOS·삼성 인터넷·Chrome 등)을 감지해 해당 경로만 보여준다.
 // ios-guide(설치 안내 시트) 스타일을 재사용한다.
@@ -13,6 +14,15 @@ function isIos() {
 // 삼성 인터넷 여부. UA 에 Chrome/ 도 함께 들어 있으므로 SamsungBrowser 로 판별.
 function isSamsungInternet() {
   return /SamsungBrowser/i.test(window.navigator.userAgent);
+}
+
+function NativeSteps() {
+  return (
+    <ol className="ios-steps">
+      <li>빠른 설정(제어 센터)에서 <b>위치</b>를 켜세요.</li>
+      <li>기기 <b>설정</b> → <b>애타</b> → <b>위치</b> 권한을 <b>앱 사용 중</b>으로 허용하세요.</li>
+    </ol>
+  );
 }
 
 function IosSteps() {
@@ -81,10 +91,10 @@ export default function LocationHelp({ onClose }) {
     <div className="ios-guide-overlay" role="dialog" aria-modal="true" onClick={onClose}>
       <div className="ios-guide" onClick={(e) => e.stopPropagation()}>
         <h3>위치 권한 켜는 방법</h3>
-        {ios ? <IosSteps /> : samsung ? <SamsungSteps /> : <AndroidSteps />}
+        {isNative ? <NativeSteps /> : ios ? <IosSteps /> : samsung ? <SamsungSteps /> : <AndroidSteps />}
         <p className="note">
           설정을 바꾼 뒤 이 화면으로 돌아와 다시 시도해주세요. 그래도 안 되면
-          앱(브라우저)을 완전히 닫았다가 다시 열어주세요.
+          {isNative ? '앱을' : '앱(브라우저)을'} 완전히 닫았다가 다시 열어주세요.
         </p>
         <button className="install-yes ios-guide-close" onClick={onClose}>확인</button>
       </div>

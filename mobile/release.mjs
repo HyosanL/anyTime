@@ -5,9 +5,7 @@ export function validateRelease(platform, env) {
   const project = env.ANYTIME_MEMBER_PROJECT || ''
   const client = env.ANYTIME_MEMBER_CLIENT || ''
   const expected = env.ANYTIME_EXPECTED_PROJECT || ''
-  const apple = platform === 'ios'
-  if (!apple && platform !== 'android') throw Error('Specify android or ios')
-  if (apple && env.CONFIGURATION !== 'Release') throw Error('Expected Release configuration')
+  if (platform !== 'android') throw Error('Android only. Use mobile/verify.mjs for Capacitor sources.')
   const mode = env.ANYTIME_MEMBER_MODE || 'native-v1'
   const origin = env.ANYTIME_MEMBER_FILE_ORIGIN || ''
   if (!['native-v1', 'existing-v1'].includes(mode)) throw Error('Unknown member mode')
@@ -16,8 +14,7 @@ export function validateRelease(platform, env) {
   if (mode !== 'existing-v1' && origin) throw Error('Temporary origin is internal only')
   if (env.ANYTIME_INSPECT_ONLY === 'YES') {
     if (project || client || expected) throw Error('Remove member configuration before offline inspection')
-    if (apple ? env.CODE_SIGNING_ALLOWED !== 'NO' || env.ACTION !== 'build'
-              : env.ANYTIME_UNSIGNED !== 'YES') throw Error('Inspection requires an unsigned build')
+    if (env.ANYTIME_UNSIGNED !== 'YES') throw Error('Inspection requires an unsigned build')
     return 'Unsigned offline inspection only'
   }
   if (env.ANYTIME_INSPECT_ONLY && env.ANYTIME_INSPECT_ONLY !== 'NO') throw Error('Unknown inspection setting')

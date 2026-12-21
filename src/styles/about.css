@@ -9,7 +9,7 @@
    ============================================================ */
 
 .ab {
-  padding-bottom: calc(3rem + env(safe-area-inset-bottom));
+  padding-bottom: calc(3rem + var(--safe-area-inset-bottom, env(safe-area-inset-bottom)));
   overflow-x: hidden;
 }
 
@@ -17,7 +17,7 @@
 .ab-bar {
   position: sticky; top: 0; z-index: 30;
   display: flex; align-items: center; gap: 0.6rem;
-  padding: calc(0.7rem + env(safe-area-inset-top)) var(--pad) 0.7rem;
+  padding: calc(0.7rem + var(--safe-area-inset-top, env(safe-area-inset-top))) var(--pad) 0.7rem;
   background: var(--bar-bg);
   -webkit-backdrop-filter: saturate(180%) blur(12px);
   backdrop-filter: saturate(180%) blur(12px);

@@ -1,3 +1,4 @@
+import { fileRequest, isNative, shareBlob } from './native';
 // =====================================================================
 //  족보 파일 스토리지 (Cloudflare R2 via Pages Functions)
 //  - 업로드/다운로드/삭제는 동일 출처의 /api/* (Pages Functions)가 처리.
@@ -28,7 +29,7 @@ export async function uploadExamFile(courseCode, file) {
   const fd = new FormData();
   fd.append('courseCode', courseCode);
   fd.append('file', file);
-  const res = await fetch('/api/exam-upload', {
+  const res = await fileRequest('/api/exam-upload', {
     method: 'POST',
     headers: await authHeaders(),
     body: fd,
@@ -53,11 +54,12 @@ export async function uploadExamFiles(courseCode, files) {
 
 // 다운로드(브라우저 저장) — 인증 헤더로 받아 blob 으로 저장
 export async function downloadExam(key, fileName) {
-  const res = await fetch(`/api/exam-download?key=${encodeURIComponent(key)}&name=${encodeURIComponent(fileName || 'exam')}`, {
+  const res = await fileRequest(`/api/exam-download?key=${encodeURIComponent(key)}&name=${encodeURIComponent(fileName || 'exam')}`, {
     headers: await authHeaders(),
   });
   if (!res.ok) throw new Error('다운로드에 실패했습니다.');
   const blob = await res.blob();
+  if (isNative) return shareBlob(blob, fileName || 'exam');
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;

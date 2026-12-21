@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 node verify.mjs
-node --test release.test.mjs privacy.test.mjs local.test.mjs
+node --test ./*.test.mjs
 tmp=$(mktemp -d)
 case "${1:-}" in
   android)
@@ -20,33 +20,31 @@ case "${1:-}" in
     if LC_ALL=C grep -aFq '/api/solo-diagnostics' "$tmp/member.dex"; then exit 1; fi
     ;;
   ios)
-    cd ios
-    bash check-toolchain.sh
-    swiftc Sources/Today.swift Sources/Haptics.swift Tests/main.swift -o "$tmp/testToday"
-    "$tmp/testToday"
-    swiftc -parse-as-library Sources/Today.swift Sources/ExistingReads.swift Sources/CampusCatalog.swift Tests/ExistingChecks.swift -o "$tmp/testExisting"
-    "$tmp/testExisting"
-    swiftc -D ANYTIME_SOLO Solo/Summary.swift SoloTests/main.swift -o "$tmp/testSummary"
-    "$tmp/testSummary"
-    xcodegen generate
+    # Requires an already synced Capacitor tree. Never regenerate or sign it here.
+    cd ../ios/App
+    test -s App/public/index.html || { echo 'Missing synced Capacitor web assets'; exit 1; }
+    test -s App/capacitor.config.json
+    test -f App.xcodeproj/project.pbxproj
+    sdk=$(xcrun --sdk iphoneos --show-sdk-version)
+    [[ ${sdk%%.*} -ge 27 ]]
+    xcodebuild -version | grep -E '^Xcode (2[7-9]|[3-9][0-9])\.'
     for config in Debug Release; do
-      xcodebuild -quiet -project AnyTime.xcodeproj -scheme AnyTime -configuration "$config" -destination 'generic/platform=iOS' -derivedDataPath "$tmp/build" CODE_SIGNING_ALLOWED=NO ANYTIME_INSPECT_ONLY=YES NODE_BINARY="$(command -v node)" build
-    done
-    bash launch-check.sh "$tmp/build"
-    cd "$tmp/build/Build/Products"
-    for config in Debug Release; do
-      app="$config-iphoneos/AnyTime.app"
-      test -x "$app/AnyTime"
-      plutil -lint "$app/PrivacyInfo.xcprivacy"
+      xcodebuild -quiet -project App.xcodeproj -scheme App -configuration "$config" \
+        -destination 'generic/platform=iOS' -derivedDataPath "$tmp/build" \
+        -disableAutomaticPackageResolution -skipPackageUpdates CODE_SIGNING_ALLOWED=NO build
+      app="$tmp/build/Build/Products/$config-iphoneos/App.app"
+      widget="$app/PlugIns/TodayWidget.appex"
+      test -x "$app/App"
+      test -x "$widget/TodayWidget"
+      test -s "$app/public/index.html"
+      test -s "$app/capacitor.config.json"
+      plutil -lint "$app/PrivacyInfo.xcprivacy" "$widget/PrivacyInfo.xcprivacy"
       /usr/libexec/PlistBuddy -c 'Print :UIApplicationSceneManifest' "$app/Info.plist" >/dev/null
-      if LC_ALL=C grep -aFq '/api/solo-diagnostics' "$app/AnyTime"; then exit 1; fi
-      test -x "$app/PlugIns/ScheduleWidget.appex/ScheduleWidget"
       test ! -e "$app/_CodeSignature"
-      test ! -e "$app/PlugIns/ScheduleWidget.appex/_CodeSignature"
+      test ! -e "$widget/_CodeSignature"
+      test ! -e "$app/today.json"
+      if LC_ALL=C grep -aFq '/api/solo-diagnostics' "$app/App"; then exit 1; fi
     done
-    test -f Debug-iphoneos/AnyTime.app/today.json
-    test -d Release-iphoneos/AnyTime.app/PlugIns/ScheduleWidget.appex
-    test ! -e Release-iphoneos/AnyTime.app/today.json
     ;;
   *) echo 'bash mobile/check.sh android|ios'; exit 2 ;;
 esac

@@ -1,3 +1,4 @@
+import { isPushEndpoint } from './lib/pushEndpoint.js';
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { createHash, createHmac } from 'node:crypto';
@@ -186,7 +187,7 @@ export const replyFeedbackThread = onCall(
 
     // 현재 푸시 구독을 스레드 subIds 에 등록(다음 관리자 메시지 때 이 기기에 알림)
     const { endpoint } = d;
-    if (channel !== 'app_report' && typeof endpoint === 'string' && endpoint.startsWith('https://') && endpoint.length <= 1024) {
+    if (channel !== 'app_report' && isPushEndpoint(endpoint)) {
       await db.collection('feedbackThreads').doc(threadId)
         .update({ subIds: FieldValue.arrayUnion(sha256hex(endpoint)) });
     }

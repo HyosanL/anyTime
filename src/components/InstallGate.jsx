@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
+import { isNative } from '../lib/native';
 
 // =====================================================================
 //  PWA 설치 게이트 — 모바일에서는 홈 화면 앱(standalone)으로만 사용 가능.
@@ -22,6 +23,7 @@ export function isIos() {
 // 이미 홈 화면 앱(standalone)으로 실행 중인가.
 export function isStandalone() {
   return (
+    isNative ||
     // Native WKWebView. This only hides install instructions. Authentication
     // and server-side membership checks apply to every client.
     /\bAnyTimeIOS\/1\b/.test(window.navigator.userAgent) ||

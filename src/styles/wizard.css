@@ -613,7 +613,7 @@
   position: sticky;
   bottom: 0;
   z-index: 20;
-  padding: 0.6rem var(--pad) calc(0.6rem + env(safe-area-inset-bottom));
+  padding: 0.6rem var(--pad) calc(0.6rem + var(--safe-area-inset-bottom, env(safe-area-inset-bottom)));
   background: var(--bar-bg);
   -webkit-backdrop-filter: saturate(180%) blur(12px);
   backdrop-filter: saturate(180%) blur(12px);

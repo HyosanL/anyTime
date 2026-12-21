@@ -3,13 +3,11 @@ on:
   workflow_dispatch:
     inputs:
       platform:
-        description: "검사 대상 하나 선택 (Android는 로컬 검사 우선)"
+        description: "검사할 플랫폼"
         type: choice
         required: true
         default: android
-        options:
-          - android
-          - ios
+        options: [android, ios]
 
 permissions:
   contents: read
@@ -19,45 +17,35 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  android:
-    if: inputs.platform == 'android'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-      - name: Verify Android SDK and run unsigned checks
-        shell: bash
-        run: |
-          export JAVA_HOME="$JAVA_HOME_17_X64"
-          export PATH="$JAVA_HOME/bin:$PATH"
-          test -f "$ANDROID_HOME/platforms/android-36/android.jar"
-          java -version
-          node --version
-          bash mobile/check.sh android
-
-  ios:
-    if: inputs.platform == 'ios'
-    runs-on: xcode-27
-    timeout-minutes: 15
+  verify:
+    runs-on: ${{ inputs.platform == 'ios' && 'xcode-27' || 'ubuntu-24.04' }}
+    timeout-minutes: 10
     env:
       HOMEBREW_NO_AUTO_UPDATE: "1"
       HOMEBREW_NO_ANALYTICS: "1"
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
           persist-credentials: false
-      - name: Verify Xcode and run unsigned checks
-        shell: bash
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build:${{ inputs.platform }}
+      - if: inputs.platform == 'android'
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          test -f "$ANDROID_HOME/platforms/android-37.0/android.jar"
+          bash android/gradlew -p android -Pandroid.builder.sdkDownload=false :app:bundleRelease --no-daemon
+      - if: inputs.platform == 'ios'
+        working-directory: ios/App
         run: |
           set -euo pipefail
-          xcodebuild -version | tee "$RUNNER_TEMP/toolchain.txt"
-          grep -Eq '^Xcode 27([.]|$)' "$RUNNER_TEMP/toolchain.txt"
           sdk="$(xcrun --sdk iphoneos --show-sdk-version)"
-          echo "iOS SDK $sdk"
           [[ "${sdk%%.*}" -ge 27 ]]
-          if ! command -v xcodegen >/dev/null; then brew install xcodegen; fi
-          xcodegen version
-          node --version
-          bash mobile/check.sh ios
+          command -v xcodegen >/dev/null || brew install xcodegen
+          xcodegen generate
+          python3 ../check.py --generated
+          xcodebuild -project App.xcodeproj -scheme App -configuration Release -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build

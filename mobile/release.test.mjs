@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { validateRelease } from './release.mjs'
 
-for (const platform of ['android', 'ios']) {
+for (const platform of ['android']) {
   const settings = { CONFIGURATION: 'Release', ANYTIME_MEMBER_PROJECT: 'synthetic-local',
     ANYTIME_EXPECTED_PROJECT: 'synthetic-local', ANYTIME_MEMBER_CLIENT: 'test-only-'.repeat(4) }
   test(platform + ' normal builds fail closed without matching settings', () => {
@@ -19,27 +19,26 @@ for (const platform of ['android', 'ios']) {
       CODE_SIGNING_ALLOWED: 'NO', ANYTIME_UNSIGNED: 'YES' }
     assert.match(validateRelease(platform, inspect), /inspection only/)
     assert.throws(() => validateRelease(platform, { ...inspect, CODE_SIGNING_ALLOWED: 'YES', ANYTIME_UNSIGNED: 'NO' }))
-    if (platform === 'ios') assert.throws(() => validateRelease(platform, { ...inspect, ACTION: 'install' }))
   })
 }
 
-test('Android 5 and iOS 6 match the app and widget release settings for internal testing', async () => {
+test('Android version and root Capacitor app and widget share the intended release identifiers', async () => {
   const { readFileSync } = await import('node:fs')
   const read = file => readFileSync(new URL(file, import.meta.url), 'utf8')
   assert.match(read('android/build.gradle'), /versionCode 5\b/)
-  assert.equal(read('ios/project.yml').match(/CURRENT_PROJECT_VERSION: 6\b/g)?.length, 2)
-  const plist = read('ios/TestFlightInternal.plist')
-  assert.match(plist, /destination<\/key><string>export<\/string>/)
-  assert.match(plist, /testFlightInternalTestingOnly<\/key><true\/>/)
-  assert.match(plist, /manageAppVersionAndBuildNumber<\/key><false\/>/)
-  assert.doesNotMatch(plist, /<string>upload<\/string>/)
+  const project = read('../ios/App/project.yml')
+  assert.match(project, /PRODUCT_BUNDLE_IDENTIFIER: app\.rokafa\.anytime\s/)
+  assert.match(project, /PRODUCT_BUNDLE_IDENTIFIER: app\.rokafa\.anytime\.schedule\s/)
+  const builds = [...project.matchAll(/CURRENT_PROJECT_VERSION:\s*(\d+)/g)].map(m => Number(m[1]))
+  assert.ok(builds.length && builds.every(n => n > 0 && n === builds[0]))
+  assert.throws(() => validateRelease('ios', {}), /Android only/)
 })
 
 test('only the current internal member build accepts the reviewed file origin', () => {
   const member = { CONFIGURATION: 'Release', ANYTIME_MEMBER_MODE: 'existing-v1',
     ANYTIME_EXPECTED_PROJECT: 'anytime-rokafa', ANYTIME_MEMBER_PROJECT: 'anytime-rokafa',
     ANYTIME_MEMBER_CLIENT: 'mock-only-'.repeat(4), ANYTIME_MEMBER_FILE_ORIGIN: 'https://anytime.rokafa.app' }
-  for (const os of ['ios', 'android']) {
+  for (const os of ['android']) {
     assert.match(validateRelease(os, member), /passed/)
     for (const origin of ['', 'http://anytime.rokafa.app', member.ANYTIME_MEMBER_FILE_ORIGIN + '.invalid', member.ANYTIME_MEMBER_FILE_ORIGIN + '/other']) {
       assert.throws(() => validateRelease(os, { ...member, ANYTIME_MEMBER_FILE_ORIGIN: origin }))

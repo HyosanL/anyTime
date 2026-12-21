@@ -113,7 +113,8 @@ test('two simultaneous previews share bytes but own independent object URLs', as
     code.match(/async function authHeaders[^]*?\n}/)[0], '\n',
     code.match(/async function boardImageObjectUrl[^]*?\n}/)[0], '\nboardImageObjectUrl'), {
     auth, readOnce, URL: { createObjectURL: () => ++urls },
-    fetch: async (_, options) => {
+    fileRequest: async (url, options) => {
+      assert.equal(new URL(url, 'https://example.invalid').pathname, '/api/board-image')
       assert.equal(options.cache, 'no-store')
       assert.equal(options.redirect, 'error')
       downloads++

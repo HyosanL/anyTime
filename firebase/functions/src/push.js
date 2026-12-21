@@ -215,7 +215,7 @@ export const sendSelfTestPush = onCall(callable({ secrets: [pushFanoutUrl, pushF
   const uid = await requireActive(request);
   await assertUnderLimit(uid, 'sendSelfTestPush');
   const { endpoint, kind } = request.data ?? {};
-  if (typeof endpoint !== 'string' || !endpoint.startsWith('https://') || endpoint.length > 1024) {
+  if (!isPushEndpoint(endpoint)) {
     invalid('잘못된 구독 정보입니다.');
   }
   if (!TEST_KINDS.includes(kind)) invalid('알 수 없는 테스트 종류입니다.');

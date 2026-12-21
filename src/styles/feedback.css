@@ -120,7 +120,7 @@
   border-radius: var(--r-lg) var(--r-lg) 0 0;
   box-shadow: var(--shadow-pop);
   display: flex; flex-direction: column;
-  padding: 0 1rem calc(0.9rem + env(safe-area-inset-bottom));
+  padding: 0 1rem calc(0.9rem + var(--safe-area-inset-bottom, env(safe-area-inset-bottom)));
   animation: fbp-rise 0.22s ease-out;
 }
 @keyframes fbp-rise { from { transform: translateY(14px); opacity: 0.4; } to { transform: translateY(0); opacity: 1; } }

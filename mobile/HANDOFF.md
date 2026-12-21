@@ -1,6 +1,8 @@
 # 애타 네이티브 앱 후임자 인계
 
-이 문서의 시작점은 GitHub의 공개 소스다. 전임자의 PC, 개인 계정, 빌드 캐시, 실제 회원 자료 없이 검사할 수 있다. 검토 중인 변경은 [PR #12](https://github.com/HyosanL/anyTime/pull/12)에 있다. 한국에서 무료로 설치하며 기존 회원 자격은 서버가 확인한다. 두 스토어 모두 개인 명의로 준비한다. Google Play 개인 계정 등록은 운영자가 확인했고 게시 자격은 미확인이다. Apple 개인 멤버십과 앱 레코드는 확인됐다. 기존 임시 관리자 키는 폐기됐고 현재 서명·업로드 자격을 별도로 확인해야 한다. [Android 회원용 후보](android/play/README.md)와 [TestFlight 회원용 후보](ios/INTERNAL.md)를 먼저 확인한다. [앱별 출시 전 확인](ROADMAP.md#출시-전-확인)에서 제출 자격을 점검한다.
+> Android와 iPhone 10번부터 [내장형 회원 앱 절차](../NATIVE.md)를 우선한다. 아래 Compose와 과거 도구 버전 설명은 이전 빌드용이다.
+
+이 문서의 시작점은 GitHub의 공개 소스다. 전임자의 PC, 개인 계정, 빌드 캐시, 실제 회원 자료 없이 검사할 수 있다. 검토 중인 변경은 [PR #12](https://github.com/HyosanL/anyTime/pull/12)에 있다. 한국에서 무료로 설치하며 기존 회원 자격은 서버가 확인한다. 두 스토어 모두 개인 명의로 준비한다. Google Play 개인 계정 등록은 운영자가 확인했고 게시 자격은 미확인이다. Apple 개인 멤버십과 앱 레코드는 확인됐다. 기존 임시 관리자 키는 폐기됐고 현재 서명·업로드 자격을 별도로 확인해야 한다. [Android 회원용 후보](android/play/README.md)와 [iPhone Capacitor 준비](#iphone)를 먼저 확인한다. [앱별 출시 전 확인](ROADMAP.md#출시-전-확인)에서 제출 자격을 점검한다.
 
 ## 1. 새로 받은 소스 확인
 
@@ -14,7 +16,7 @@ git status --short
 node --version
 java -version
 node mobile/verify.mjs
-node --test mobile/release.test.mjs mobile/privacy.test.mjs mobile/local.test.mjs mobile/service-notice.test.mjs mobile/interface.test.mjs
+node --test mobile/*.test.mjs mobile/service-notice.test.mjs mobile/interface.test.mjs
 npm ci --prefix firebase/functions --ignore-scripts --no-audit --no-fund
 npm test --prefix firebase/functions
 ```
@@ -68,16 +70,16 @@ if ($LASTEXITCODE -ne 0) { throw 'Extraction failed' }
 | 구분 | Android | iPhone |
 |---|---|---|
 | 회원용 Release | app.rokafa.anytime | app.rokafa.anytime |
-| 합성 자료 Debug | app.rokafa.anytime.preview | app.rokafa.anytime.preview |
-| 설정 원본 | android/build.gradle | ios/project.yml 및 ios/Member.plist |
-| 최초 버전 설정 | versionCode 1, versionName 1.0.0 | CURRENT_PROJECT_VERSION 1, MARKETING_VERSION 1.0.0 |
+| 합성 자료 Debug | app.rokafa.anytime.preview | 별도 예시 타깃 없음 |
+| 설정 원본 | android/build.gradle | 루트 capacitor.config.js 및 ios/App/project.yml |
+| 빌드 번호 | android/build.gradle의 versionCode | 프로젝트 공통 CURRENT_PROJECT_VERSION |
 
 콘솔에 기존 앱이 있으면 등록된 식별자, 팀과 서명 이력을 먼저 대조한다. 값이 다르면 신규 앱을 만들거나 식별자를 바꾸지 말고 소유자와 기존 앱 업데이트 경로부터 확인한다. 테스트 빌드도 이전 업로드보다 높은 빌드 번호를 두 플랫폼 원본에 반영한다.
 
-- Debug는 합성 자료만 표시한다. 일반 Release는 회원 설정이 비면 중단된다. 별도의 무서명 검사본은 준비 중 화면만 표시한다. 이 상태의 산출물은 회원 테스트에 배포하지 않는다.
-- 별도 시험 프로젝트의 프로젝트 ID와 공개 클라이언트 키를 각각 ANYTIME_MEMBER_PROJECT와 ANYTIME_MEMBER_CLIENT로 전달한다. Android는 프로세스 환경 변수, iOS는 Release 빌드 설정을 쓴다. iOS에서 비공개 xcconfig를 지정할 경우 빌드 시 -xcconfig로 주입하고 Git에 추가하지 않는다. 공개 클라이언트 설정은 앱에서 추출할 수 있으므로 API 제한 및 서버 검증을 유지한다.
-- 일반 Release는 ANYTIME_EXPECTED_PROJECT에 별도로 확인한 대상 프로젝트 ID를 지정한다. 현재 입력값을 그대로 복사하지 않는다. Android에서는 세 설정을 같은 빌드 프로세스에 전달한다. iOS에서는 Release 전용 빌드 설정으로 전달하고 Xcode에서 Node.js 실행 파일을 찾지 못하면 NODE_BINARY에 해당 머신의 실행 경로를 지정한다. 설정 검사만으로 키의 실제 프로젝트·앱 제한·서버 응답은 확인되지 않는다.
-- 아래 검사 명령과 check.sh, ios/compile.sh는 세 값을 모두 비우고 실행한다. Android의 -PinspectOnly=true와 Xcode의 ANYTIME_INSPECT_ONLY=YES는 무서명 검사 전용이다. 실제 회원 시험이나 스토어 빌드에서는 검사 옵션을 제거한다. Xcode Archive 단계에는 검사 옵션을 사용할 수 없다.
+- 아래 회원 설정은 Android 전용이다. Debug는 합성 자료만 표시한다. 설정이 없는 검사본은 배포하지 않는다.
+- 승인된 시험 프로젝트와 공개 클라이언트 설정을 Android 빌드 환경 변수 ANYTIME_MEMBER_PROJECT와 ANYTIME_MEMBER_CLIENT로 전달한다. 앱에서 추출 가능하므로 API 제한과 서버 검증을 유지한다.
+- 일반 Android Release는 ANYTIME_EXPECTED_PROJECT에 별도로 확인한 대상 프로젝트 ID를 지정한다. 설정만으로 실제 앱 제한·서버 응답은 확인되지 않는다.
+- 무서명 Android 검사는 세 값을 모두 비우고 `-PinspectOnly=true`를 사용한다. 실제 회원 시험이나 스토어 빌드에서는 검사 옵션을 제거한다.
 - 시험 환경의 Auth, Firestore 규칙·인덱스, 현재 학기·교시·분반과 합성 회원, 함수 리전 asia-northeast3를 대조한다. mobileToday, mobileLibrary, editMobileClass, setMobileSharing, geoVerify, signup, issueMobileRecovery, recoverMobileAccount, deleteMobileAccount, createPost, createComment, deletePost, deleteComment, boardReact, createReview, reportReview, deleteReview가 같은 시험 프로젝트를 가리켜야 한다. 신규 함수는 이 작업에서 배포하지 않았다. 실제 계정, 가입 코드, 위치 기록과 실사진을 쓰지 않는다.
 - 소유자 1명용 기존 서버 모드에만 [화면 복원 후보 설정](ROADMAP.md#웹앱-화면-복원-후보)을 적용한다. 과도기 파일 주소와 공지 채널을 일반 Release에 넣지 않는다.
 - 일반 Release의 첨부 이미지는 서버 설정 ANYTIME_FILE_ORIGIN에 호스팅 소유권과 배포 코드를 확인한 앱 전용 HTTPS pages.dev 원본만 지정한다. 이 서버는 회원의 인증 헤더를 전달받으므로 외부 프로젝트·임시 미리보기·임의 도메인을 지정하지 않는다. 운영값은 미확인이다. 미설정 시 요청이 차단된다. 앱에서 URL이나 파일 키를 받지 않는다. 같은 Firebase 프로젝트의 기존 미들웨어와 /api/board-image 권한, 인증 누락·만료·다른 게시글·숨김·리디렉션·크기 초과를 합성 자료로 확인한다.
@@ -86,16 +88,16 @@ if ($LASTEXITCODE -ne 0) { throw 'Extraction failed' }
 ### 위젯과 기기 저장 인계
 
 - Android는 Android Keystore의 AES-GCM 키와 앱 전용 저장소를 사용한다. 위젯은 별도 시간 자료를 사용하고 수업 경계에 기기를 깨우지 않는 예약을 설정한다. [Android 위젯 갱신 안내](https://developer.android.com/develop/ui/views/appwidgets/advanced)에 따라 정기 갱신 주기는 30분으로 설정했다. 실제 전달 지연은 기기에서 확인한다.
-- 시간표 변경 알림은 회원용 빌드에서만 제공한다. 같은 회원 프로젝트의 등록 앱과 패키지·번들 ID, API 제한을 대조한 뒤 Android 환경 변수 ANYTIME_ANDROID_FIREBASE_APP_ID와 iOS 빌드 설정 ANYTIME_IOS_FIREBASE_APP_ID에 각각 공개 앱 ID를 공급한다. 미설정 시 등록을 중단한다. 발송용 키를 앱이나 저장소에 넣지 않는다.
+- Android 회원 빌드의 ANYTIME_ANDROID_FIREBASE_APP_ID는 기존 등록 앱과 대조한다. iOS는 `capacitor.config.js`의 플러그인 선택과 `ios/App/App/AppDelegate.swift`의 연결을 검토한다. 발송용 키는 앱이나 저장소에 넣지 않는다.
 - 출시 전 별도 환경에서 FCM, iOS Push Notifications 권한과 production APNs 프로파일, Firebase의 APNs 연결을 확인한다. setNativePush, nativeEntryChanged, nativeCustomChanged 배포와 실발송 검증은 미완료다. 두 기기에서 알림 거절·재등록·로그아웃·계정 교체·자격 만료 및 지연 도착을 검사한다. 알림을 끄면 즉시 기기 세션을 지우며 서버 해제는 연결 실패 시 반영되지 않을 수 있다. 만료 후 발송은 차단하지만 서버의 기기 토큰은 다음 시간표 변경·재등록·삭제까지 남을 수 있다. 출시 전 보관 및 삭제 정책을 검증한다.
-- iPhone은 파일 보호를 적용한 앱 캐시에 오프라인 과목을 보관한다. WidgetKit에는 시간만 공유한다. 확장 식별자 후보는 app.rokafa.anytime.schedule, 공유 그룹 후보는 group.app.rokafa.anytime이다. 기존 등록 여부는 미확인이다. [App Groups 설정](https://developer.apple.com/documentation/xcode/configuring-app-groups)을 참고해 Release 앱과 확장의 프로파일, Member.entitlements, 확장의 Shared.entitlements와 Today.swift의 그룹이 같은지 확인한다. Debug 확장은 그룹에 접근하지 않는다.
+- iPhone은 `src/lib/native.js` → `ios/App/App/WidgetBridge.swift` → `ios/App/Widget/TodayWidget.swift` 경로와 앱·확장의 공유 그룹을 대조한다. 로그아웃 시 알림 취소와 위젯 비우기, 계정 전환 후 이전 일정 노출 여부를 실기기로 확인한다.
 - 위젯 전환 시각과 오프라인 만료는 서울 시각 기준이다. 원격 권한 철회 직후에도 오프라인 사본은 다음 서버 확인 또는 당일 만료까지 남을 수 있다. 실제 기기의 로그아웃·재로그인·시간표 변경 시 위젯 잔상과 알림 취소를 확인한다.
 
 ## 3. 재현 빌드
 
 ### 수동 GitHub Actions
 
-Android는 로컬에서 먼저 검사한다. Node.js 22와 플랫폼 도구를 준비한 뒤 Android는 `bash mobile/check.sh android`, Mac에서는 `bash mobile/check.sh ios`를 사용한다. 아래 두 검사에는 회원 연결 설정이 필요 없다.
+Android는 로컬 검사를 우선한다. iOS는 아래 Mac 준비를 먼저 마친다. 기존 수동 작업의 Capacitor 자료 준비 여부는 별도 확인하고 미확인 상태에서는 실행하지 않는다.
 
 [Native unsigned verification](../.github/workflows/native-check.yml)은 workflow_dispatch 전용이다. push와 PR에서 자동 실행하지 않는다. 실제 실행 권한과 비용 승인을 받은 뒤에만 사용한다. 현재 anyTime 클라우드 실행은 보류 상태다. [GitHub 수동 실행 조건](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)에 따라 워크플로 파일이 기본 브랜치에 포함된 뒤에 실행할 수 있다.
 
@@ -116,7 +118,7 @@ Bash와 unzip이 있으면 `bash mobile/check.sh android`로 테스트·빌드�
 
 ### iPhone
 
-현재 환경에서는 Xcode 빌드를 검증할 수 없다. 승인된 macOS 환경에서 Xcode 27 이상, 기기용 iOS SDK 27 이상과 XcodeGen 버전을 기록하고 루트에서 아래 명령을 실행한다.
+루트 `capacitor.config.js`와 `ios/App/project.yml`을 기준으로 한다. 기존 도구와 승인된 의존성이 준비된 별도 개발 환경에서 루트 웹 빌드(`npm run build`) 후 로컬 Capacitor CLI로 `npx --no-install cap sync ios`를 실행한다. `ios/App/App/public/index.html`과 생성된 Capacitor 설정을 확인하고 `ios/App`에서 `xcodegen generate`로 App 프로젝트를 생성한다. 이후 저장소 루트에서 검사한다. 동기화와 프로젝트 생성 시 변경 사항을 검토한다.
 
 ```sh
 xcodebuild -version
@@ -125,17 +127,17 @@ xcodegen version
 bash mobile/check.sh ios
 ```
 
-앱의 최소 지원 버전은 iOS 16.0으로 유지한다. SDK 버전은 빌드 도구의 기준이다. 선택된 도구가 기준 미만이면 빌드를 중단한다. 이 스크립트는 Swift 모델 테스트, Xcode 프로젝트 생성, Debug·Release 무서명 빌드와 합성 자료 분리를 검사한다. Release만 확인하려면 bash mobile/ios/compile.sh를 사용한다. 생성된 xcodeproj는 커밋하지 않는다. 설정 변경은 project.yml에 남긴다. 앱 식별자와 권한 설명, Release의 today.json 부재 및 시험용 프로젝트 연결을 미리 확인한다.
+최소 지원은 iOS 16.0이다. Xcode와 iOS SDK 27 이상에서 `App.xcodeproj`의 `App` 스킴으로 Debug와 Release를 무서명 빌드한다. 내장 웹 자료, 개인정보 매니페스트, 장면 설정과 `TodayWidget.appex`를 검사한다. 패키지 해석과 캐시 준비가 필요하다. 시작·복귀, 로그인, 위치 동의, 파일·푸시와 위젯 갱신은 기기에서 따로 확인한다.
 
 ### 개인 단독 시험 전용 진단
 
-일반 회원용과 공개 배포, 합성 예시 앱, 웹, 위젯은 전송하지 않는다. 개인 한 명만 사용하는 회원용 시험 빌드에서만 일회성으로 Android Gradle 인수 `-PanytimeSolo=solo-v1` 또는 iOS Release의 Swift 컴파일 조건 `ANYTIME_SOLO`를 준다. 전역 설정, 프로젝트 기본값이나 공용 워크플로에 저장하지 않는다. 진단용 빌드를 공개 트랙으로 승격하지 않는다. 시험자가 늘기 전에 두 설정을 모두 제거하고 새로 빌드하여 진단 경로가 없음을 검사한다. 시험 기기에서도 이전 버전을 제거하거나 교체한다.
+단독 진단은 Android 개인 시험 빌드에서만 `-PanytimeSolo=solo-v1`로 허용한다. 일반 빌드와 iOS Capacitor에는 적용하지 않는다.
 
 - 2027-01-04 00:00 UTC(한국 09:00)부터 새 전송을 중단한다. 서버에서도 기한과 7일 보관 후 삭제를 확인한다. 앱은 기기 시계를 사용한다. 초기화나 시계 변경에 대비해 서버에서도 횟수와 만료를 제한한다.
 - 앱이 화면에 있을 때 첫 화면이 나타난 뒤 약 10초 후부터 기기별로 최소 60초 간격을 둔다. 이벤트가 없으면 건너뛴다. 마지막 시도 시각은 기기에서만 사용한다. 실패한 본문을 저장하거나 재전송하지 않는다.
 - 첫 회원 화면 준비 시간, API 평균 응답 시간과 2초 이상 걸린 호출 수, API·인증·알림 설정·첨부 조회 HTTP 성공 및 실패 횟수를 집계한다. 실제 푸시 도착이나 사진 표시 성공을 뜻하지 않는다. 앱·OS·빌드 번호와 정수 집계 외에 계정, 주소, 경로, 토큰, 시각, 원문, 위치를 본문에 넣지 않는다. 서버 접근 로그와 보관 정책은 별도 검증한다.
-- Android는 `testReleaseUnitTest`에서 합성 요약을 검사한다. iOS는 `bash mobile/check.sh ios`에서 네트워크 코드 없이 요약 모델만 따로 실행한다. 일반 앱 빌드는 단독 시험 설정 없이 검사한다. 실발송과 운영 서버 연결 검사는 포함하지 않는다.
-- iOS 27 SDK 시작 점검에서 회원용 SchoolApp과 예시용 InternalPreviewApp의 SwiftUI WindowGroup을 유지한다. Store 폴더의 이전 UIKit 진입점을 포함하지 않는다. 검사 스크립트는 설치된 iOS 27 iPhone 시뮬레이터와 같은 형식의 임시 기기를 생성한다. 회원 설정이 빈 Release의 연결 준비 화면이 활성화되면 프로세스 번호를 대조하고 5초 뒤 생존을 검사한 후 임시 기기를 삭제한다. 로그인 이후 화면은 검사하지 않는다. 빌드 결과의 UIApplicationSceneManifest와 실제 기기에서 새 설치·강제 종료 후 재실행·백그라운드 복귀를 각각 확인한다.
+- Android는 `testReleaseUnitTest`에서 합성 요약을 검사한다. 일반 앱 빌드는 단독 시험 설정 없이 검사한다.
+
 
 ## 4. 승인 후 수동 시험 배포
 
@@ -144,7 +146,7 @@ bash mobile/check.sh ios
 1. 소스 커밋, 앱 식별자, 버전, 서명 인증서 지문, 대상 시험 서버, 제한된 테스터 목록, 중단 담당자와 직전 정상 빌드를 비공개 기록에 남긴다. 변경 내역과 [시험 절차](README.md)를 대조한다. 관리 권한이나 시험 서버가 확인되지 않으면 여기서 중지한다.
 2. Android Studio에서 mobile/android를 열고 Generate Signed Bundle / APK → Android App Bundle에서 올바른 모듈과 Release를 선택한다. 승인된 업로드 키를 프로젝트 전용 보안 저장소에서 연결한다. [Play 앱 서명](https://developer.android.com/studio/publish/app-signing) 인증서와 업로드 인증서를 구분한다. 업로드용 AAB를 jarsigner -verify로 검증하고 인증서 지문과 파일 SHA-256을 기록한다.
 3. [Play Console 내부 테스트](https://support.google.com/googleplay/android-developer/answer/9845334)에서 기존 앱과 내부 트랙, 테스터 그룹을 확인한다. 새 버전의 서명된 AAB와 변경 내역을 넣고 경고를 검토한 뒤 승인된 내부 테스트에만 배포한다. 참여 링크는 승인된 테스터에게만 전달한다.
-4. iOS는 개인 멤버십 보유자가 서명을 담당한다. 생성된 AnyTime 프로젝트에서 팀과 서명, Release 구성, 실제 앱 식별자와 빌드 번호를 확인한다. Xcode에서 일반 iOS 기기를 대상으로 Product → Archive 후 Organizer에서 검증한다. 승인된 빌드만 App Store Connect에 업로드한다. 처리 완료 후 [TestFlight 내부 테스터](https://developer.apple.com/help/app-store-connect/test-a-beta-version/add-internal-testers/) 그룹과 대상 빌드를 선택하고 자동 배포 범위를 확인한다. 외부 테스트나 공개 심사로 넘어가지 않는다.
+4. iOS는 개인 멤버십 보유자가 서명을 담당한다. 루트 ios/App/App.xcodeproj의 App 스킴에서 팀과 서명, Release 구성, 실제 앱 식별자와 빌드 번호를 확인한다. Xcode에서 일반 iOS 기기를 대상으로 Product → Archive 후 Organizer에서 검증한다. 승인된 빌드만 App Store Connect에 업로드한다. 처리 완료 후 [TestFlight 내부 테스터](https://developer.apple.com/help/app-store-connect/test-a-beta-version/add-internal-testers/) 그룹과 대상 빌드를 선택하고 자동 배포 범위를 확인한다. 외부 테스트나 공개 심사로 넘어가지 않는다.
 5. 두 플랫폼에서 새 설치·기존 버전 업데이트·복귀·로그아웃·공유 철회·오프라인을 합성 회원으로 확인한다. 탈퇴 검사는 폐기 가능한 합성 회원에 한정한다. 가입 위치 거부·재시도, 복구 코드 재발급·동시 사용과 만료, 비밀번호 변경 후 기존 토큰 거부, 탈퇴 취소·성공·응답 유실을 점검한다. 삭제 요청은 자동 재전송하지 않는다. 알림 권한 거부, 예약 교체, 로그아웃·계정 전환, 잠금 화면과 배터리 절약 상태를 확인한다. 기기 결과를 받기 전에는 설치 검증을 완료 표시하지 않는다.
 
 ## 5. 역할과 권한 인계

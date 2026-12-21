@@ -1,3 +1,4 @@
+import { fileRequest } from './native';
 import {
   collection, doc, getDoc, query, where, orderBy, limit, startAfter, documentId,
   setDoc, deleteDoc, serverTimestamp,
@@ -41,7 +42,7 @@ export async function uploadBoardImage(file) {
   const fd = new FormData();
   fd.append('file', full, 'img.jpg');
   if (thumb) fd.append('thumb', thumb, 'thumb.jpg');
-  const res = await fetch('/api/board-upload', { method: 'POST', headers: await authHeaders(), body: fd });
+  const res = await fileRequest('/api/board-upload', { method: 'POST', headers: await authHeaders(), body: fd });
   if (!res.ok) throw new Error('이미지 업로드 실패');
   return (await res.json()).key;
 }
@@ -66,7 +67,7 @@ export function postImageKeys(post) {
 export async function boardImageObjectUrl(key, { thumb = false, post } = {}) {
   const blob = await readOnce(auth, 'board:' + post + ':' + Number(thumb) + ':' + key, async valid => {
     const options = { headers: await authHeaders(), cache: 'no-store', redirect: 'error' };
-    const get = name => fetch('/api/board-image?post=' + encodeURIComponent(post) + '&key=' + encodeURIComponent(name), options);
+    const get = name => fileRequest('/api/board-image?post=' + encodeURIComponent(post) + '&key=' + encodeURIComponent(name), options);
     if (!valid()) return null;
     let res = await get(thumb ? key + '.thumb' : key);
     if (thumb && res.status === 404 && valid()) res = await get(key);

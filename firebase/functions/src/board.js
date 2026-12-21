@@ -1,3 +1,4 @@
+import { isPushEndpoint } from './lib/pushEndpoint.js';
 import { createHash } from 'node:crypto';
 import { onCall, onRequest, HttpsError } from 'firebase-functions/v2/https';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
@@ -218,7 +219,7 @@ export const boardReact = onCall(callable({ secrets: [actorHashSalt, pushFanoutU
     const [freshPostSnap, reactSnap] = await Promise.all([tx.get(postRef), tx.get(reactionRef)]);
     if (!freshPostSnap.exists) return { status: 'NOT_FOUND' };
     if (reactSnap.exists) return { status: 'ALREADY' };
-    const reactExtra = (kind === 'report' && typeof endpoint === 'string' && endpoint.startsWith('https://') && endpoint.length <= 1024)
+    const reactExtra = (kind === 'report' && isPushEndpoint(endpoint))
       ? { subId: createHash('sha256').update(endpoint).digest('hex') } : {};
     tx.set(reactionRef, { kind, ...reactExtra, ...(kind === 'report' ? { young } : {}), createdAt: FieldValue.serverTimestamp() });
     // 문서 ID 를 (종류, 사람)으로 고정 — 취소 후 다시 눌러도 HOT 계산에는 한 건이다.

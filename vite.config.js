@@ -1,3 +1,4 @@
+import { rmSync } from 'node:fs';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
@@ -8,6 +9,9 @@ import { VitePWA } from 'vite-plugin-pwa';
 // 전 청크가 새 경로로 옮겨가 오염된 URL 을 통째로 버린다 — 캐시 퍼지 없이 쓰는 탈출구.
 // (오염이 또 생기면 e3, e4 … 로 올릴 것. 평상시엔 건드리지 않는다.)
 const ASSET_EPOCH = 'e2';
+
+// 앱에 내장하는 빌드는 서비스워커가 필요 없다(있으면 앱 업데이트 뒤에도 옛 화면이 남는다).
+const native = ['build:native', 'build:android', 'build:ios'].includes(process.env.npm_lifecycle_event);
 
 export default defineConfig({
   build: {
@@ -27,7 +31,17 @@ export default defineConfig({
   },
   plugins: [
     react(),
+    native && {
+      name: 'local-app-assets',
+      apply: 'build',
+      writeBundle() {
+        for (const file of ['push-sw.js', '_headers', '_redirects']) {
+          rmSync(new URL('./dist/' + file, import.meta.url), { force: true });
+        }
+      },
+    },
     VitePWA({
+      disable: native,
       // prompt: 새 SW 를 곧바로 강제 리로드하지 않고 '대기' 상태로 둔다 → UpdatePrompt 가
       // "새 버전이 나왔어요 [새로고침]" 배너를 띄우고, 사용자가 눌러 즉시 적용할 수 있다.
       // 누르지 않아도 대기 SW 는 앱을 완전히 닫았다 다시 열면 자동 활성화된다(자동 업데이트 유지).

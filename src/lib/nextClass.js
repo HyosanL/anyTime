@@ -18,7 +18,8 @@ import { getCatalog, buildMyTimetable, currentSemester } from './cache';
 import { listTimetables, listEntries } from './timetable';
 import { listCustomClasses, minToHM } from './customClass';
 import { parseHM } from './timetableLayout';
-import { META_CACHE, pushEnabled } from './push';
+import { META_CACHE, pushEnabled, sessionGuard, queueMirror } from './push';
+import { isNative, scheduleWeekly } from './native';
 
 export const NEXT_CLASS_LEADS = [0, 5, 10, 15];
 const LEAD_KEY = 'nextclass:lead';
@@ -86,11 +87,13 @@ export function blocksToSchedule(blocks, lead) {
   return { fireMinutes, slots };
 }
 
-async function mirrorSchedule(payload) {
+async function mirrorSchedule(payload, valid) {
   if (!('caches' in window)) return false;
   try {
     const c = await caches.open(META_CACHE);
+    if (!valid()) return false;
     await c.put(SCHEDULE_URL, new Response(JSON.stringify(payload)));
+    if (!valid()) { await c.delete(SCHEDULE_URL); return false; }
     return true;
   } catch { return false; }
 }
@@ -122,13 +125,25 @@ export function clearSig() { try { localStorage.removeItem(SIG_KEY); } catch { /
 // 캐시를 비운다. 낡음(다른 기기에서 시간표를 고쳐도 이 기기는 다음 실행에나 반영)은
 // 감수 — 학기 중 시간표는 거의 안 바뀐다. force=true 는 설정 변경처럼 즉시 반영이 필요할 때.
 export async function syncNextClassAlerts({ force = false } = {}) {
-  const user = auth.currentUser;
-  const valid = () => user && user === auth.currentUser && pushEnabled();
+  const current = sessionGuard(true);
+  const valid = () => current() && pushEnabled();
   if (!valid()) return;
-  if (!('serviceWorker' in navigator)) return;
+  if (!isNative && !('serviceWorker' in navigator)) return;
   if (!force) {
     const ranAt = Number(localStorage.getItem(RAN_KEY) || 0);
     if (Date.now() - ranAt < THROTTLE_MS) return;   // 포그라운드 복귀마다 카탈로그·시간표 재조회 방지
+  }
+  if (isNative) {
+    const lead = getLead();
+    const blocks = lead > 0 ? await alertBlocks() : [];
+    if (!valid() || getLead() !== lead) return;
+    const { slots } = blocksToSchedule(blocks, lead);
+    const stillValid = () => valid() && getLead() === lead;
+    await scheduleWeekly(1000, Object.entries(slots).map(([mow, s]) => ({
+      mow: Number(mow), title: '⏰ 다음 수업', body: [s.subject, s.room, s.start].filter(Boolean).join(' · '),
+    })), stillValid);
+    if (stillValid()) localStorage.setItem(RAN_KEY, String(Date.now()));
+    return;
   }
 
   const reg = await navigator.serviceWorker.ready;
@@ -148,9 +163,9 @@ export async function syncNextClassAlerts({ force = false } = {}) {
   const active = lead > 0 && fireMinutes.length > 0;
   if (active) {
     // 내용을 기기 캐시에 못 넣었으면 서버에 발동 시각도 올리지 않는다(내용 없는 빈 핑 방지).
-    if (!(await mirrorSchedule({ lead, tz: 'Asia/Seoul', slots, updatedAt: Date.now() }))) return;
+    if (!(await queueMirror(() => valid() && mirrorSchedule({ lead, tz: 'Asia/Seoul', slots, updatedAt: Date.now() }, valid)))) return;
   } else {
-    await clearSchedule();
+    await queueMirror(() => valid() && clearSchedule());
   }
   if (!valid()) return;
   const done = () => { try { localStorage.setItem(RAN_KEY, String(Date.now())); } catch { /* 무시 */ } };

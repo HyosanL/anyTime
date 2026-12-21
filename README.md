@@ -1,5 +1,7 @@
 # 애타 (AnyTime)
 
+[현재 Android·iPhone 내장형 앱 빌드와 배포 검사](NATIVE.md)
+
 [후임자 인계 · 새 clone 검사 · 빌드와 내부 시험 배포 · 권한 회수](mobile/HANDOFF.md)
 
 [Android·iOS 앱 개발과 스토어 출시 준비](mobile/README.md) · [네이티브 전환 작업표](mobile/ROADMAP.md)

@@ -1,10 +1,18 @@
-# 애타 · AnyTime 네이티브 앱
+# 애타 · AnyTime Android 및 iOS 검사
+
+> Android와 iPhone 10번부터 [내장형 회원 앱 절차](../NATIVE.md)를 우선한다. 아래 Compose와 과거 도구 버전 설명은 이전 빌드용이다.
+
+## iPhone · Capacitor
+
+현재 iPhone 앱은 루트 [ios/App](../ios/App)에서 빌드한다. [Capacitor 설정](../capacitor.config.js)의 `dist`를 앱에 포함하며 화면은 `src/`, 네이티브 연동은 `src/lib/native.js`, 위젯은 `ios/App/Widget`이 담당한다. 구형 회원판과 합성 예시판은 빌드하지 않는다. 아래 회원 빌드·저장·진단 설명은 별도 표시가 없으면 기존 Android Compose 기준이다.
+
+루트에서 `node mobile/verify.mjs`와 `node --test mobile/*.test.mjs`로 소스와 합성 계약을 검사한다. [Mac 준비와 무서명 검사](HANDOFF.md#iphone)를 참고한다.
 
 [개인정보·스토어·리소스 점검 및 공개 전 결정 사항](AUDIT.md)
 
 [게시판·첨부·알림의 기기 처리 범위와 공개 전 점검](ROADMAP.md#게시판첨부알림-출시-점검)
 
-## 개인 내부 시험 3
+## Android 개인 내부 시험
 
 [기존 서버를 쓰는 회원판 범위와 시험 항목](ROADMAP.md#웹앱-화면-복원-후보)을 먼저 확인한다. 기존 회원 로그인과 본인 주간 시간표, 강의·교수 검색, 빈 강의실 조회, 게시판 열람과 작성, 사진 첨부, 가입·비밀번호 변경·탈퇴, 선택형 전체 공지, 오프라인 저장, 위젯과 수업 알림을 제공한다. 전체 기능을 갖춘 공개 버전의 조건은 아래에 따로 적었다.
 
@@ -19,7 +27,7 @@
 
 ## 회원용 스토어 빌드
 
-Android는 Compose의 release, iPhone은 SwiftUI 회원용 프로젝트에서만 준비한다. Android의 connected는 과거 서비스 연결 비교용으로 서명·배포하지 않는다. TestFlight 2는 기존 서비스를 여는 내부 비교판이다. 현재 복원 후보는 Android 5와 iPhone 6이다. 웹 연결판의 서명 스크립트와 XcodeGen 설정은 제거했다.
+Android는 Compose release를 유지한다. Android connected는 과거 서비스 연결 비교용으로 서명·배포하지 않는다. iOS는 루트 Capacitor 프로젝트의 App 타깃만 사용한다.
 
 실제 회원 인증과 권한 거부, 로그아웃 시 기기 데이터·푸시 격리, 파일과 알림을 각 기기에서 확인한다. 권한이나 서버 설정이 미완료인 경우 웹 화면 또는 예시 자료로 대체 배포하지 않는다. 운영 웹과 도메인은 독립 앱의 전환 검증까지 유지한다.
 
@@ -27,8 +35,8 @@ Android는 Compose의 release, iPhone은 SwiftUI 회원용 프로젝트에서만
 
 - Debug는 별도 식별자 app.rokafa.anytime.preview로 실행한다. fixtures/today.json의 합성 시간표만 사용한다. 로그인, 서버 연결, 위치 요청은 없다.
 - Release에서 기존 회원 로그인과 서버 조회를 사용한다. 일반 Release는 설정 누락 시 빌드를 중단한다. 설정이 없는 무서명 검사본은 서비스 준비 중으로 표시한다. 앱에 운영용 비밀값, 서비스 계정, 가입 코드나 사용자 자료를 넣지 않는다.
-- Android는 빌드 환경 변수, iOS는 Release 빌드 설정으로 ANYTIME_MEMBER_PROJECT와 ANYTIME_MEMBER_CLIENT를 받는다. 각각 승인된 Firebase 시험 프로젝트 ID와 같은 프로젝트의 공개 클라이언트 API 키를 의미한다. 패키지에서 추출 가능한 값이다. 제한 설정과 허용 API를 별도 시험 환경에서 확인한다. 앱에 관리자 키를 제공하지 않는다.
-- Node.js 22로 빌드 전에 플랫폼에 맞게 `node mobile/release.mjs android` 또는 `node mobile/release.mjs ios`를 실행할 수 있다. iOS 검사에는 CONFIGURATION=Release가 필요하다. ANYTIME_EXPECTED_PROJECT에는 서비스 담당자가 별도로 확인한 대상 프로젝트 ID를 지정한다. 검사 범위와 무서명 절차는 [인계 문서](HANDOFF.md)를 따른다.
+- Android는 빌드 환경 변수 ANYTIME_MEMBER_PROJECT와 ANYTIME_MEMBER_CLIENT로 승인된 시험 프로젝트와 공개 클라이언트 설정을 받는다. 제한 설정과 허용 API를 별도 시험 환경에서 확인한다. 관리자 키는 앱에 넣지 않는다.
+- `node mobile/release.mjs android`는 Android 전용이다. ANYTIME_EXPECTED_PROJECT에는 별도로 확인한 대상 프로젝트 ID를 지정한다. iOS 빌드에는 이 설정 검사를 적용하지 않는다.
 - 이번 변경에서는 서버 함수를 배포하지 않았다. 승인된 시험 환경에서 mobileToday, setMobileSharing, editMobileClass가 제공되어야 회원 시간표 조회·공개 설정·직접 추가 수업 편집을 시험할 수 있다. 앱에는 운영 로그인으로 우회하는 경로가 없다.
 
 ## 인증과 권한
@@ -86,7 +94,7 @@ Mac 없음, USB 연결 불가, 내부 동일 네트워크 접근 불가 조건�
 
 ```sh
 node mobile/verify.mjs
-node --test mobile/release.test.mjs mobile/privacy.test.mjs mobile/local.test.mjs
+node --test mobile/*.test.mjs
 ./mobile/gradlew -p mobile/jvm check
 ```
 
@@ -99,6 +107,6 @@ Android는 로컬 검사를 우선한다. 두 플랫폼의 [수동 GitHub Action
 저장소 루트에서 node mobile/verify.mjs로 웹 형식과 네이티브 소스 분리를 확인한다. firebase/functions에서 의존성을 설치하고 node --test로 합성 서버 테스트를 실행한다.
 
 - Android는 저장소의 Wrapper와 JDK 17, Android SDK 36, Bash와 unzip이 필요한 bash mobile/check.sh android로 검사한다. testDebugUnitTest, assembleDebug, bundleRelease 및 패키지 내 자료 분리를 검사한다.
-- iPhone은 Mac의 Xcode 27 이상, iOS SDK 27 이상과 XcodeGen으로 bash mobile/check.sh ios를 실행한다. 최소 지원 버전은 iOS 16.0이다. 모델 테스트와 두 구성의 무서명 빌드, 합성 파일 제외 여부를 검사한다.
-- Debug에서 월요일 09시 10분 수업 중, 10시 공강 70분, 12시 40분 종료, 빈 일요일을 확인한다. 서울 현재 시각, 오류 후 재시도, 친구 공개 후 철회도 확인한다. 최대 글자 크기와 TalkBack·VoiceOver로 긴 과목명, 버튼과 읽기 순서를 확인한다.
+- iPhone은 [Capacitor 준비 절차](HANDOFF.md#iphone)를 거친 Mac에서 `bash mobile/check.sh ios`로 앱·위젯과 내장 웹 자료를 검사한다. 실제 기기 시작과 계정·알림은 별도로 확인한다.
+- Android Debug에서 합성 월요일 수업·공강·종료와 빈 일요일을 확인한다. 실제 기기에서 글자 확대와 TalkBack·VoiceOver 읽기 순서를 확인한다.
 - 시험용 Release에서 잘못된 로그인, 만료와 재확인, 위치 거부, 팔로우 해제와 비공개 전환, 계정 삭제·정지, 로그아웃 뒤 다른 계정, 오프라인·복귀를 검증한다. 웹을 차단한 기기에서도 실행·로그인·저장·시간표 조회가 독립적으로 되는지 확인한다. 실제 회원 계정은 사용하지 않는다.

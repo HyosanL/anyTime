@@ -1,3 +1,4 @@
+import { isPushEndpoint } from './lib/pushEndpoint.js';
 import { createHash } from 'node:crypto';
 import { onCall } from 'firebase-functions/v2/https';
 import { onDocumentWritten } from 'firebase-functions/v2/firestore';
@@ -161,7 +162,7 @@ export const reportReview = onCall(callable({ secrets: [actorHashSalt, pushFanou
   // now needs established accounts (accountAge.js, spec §C).
   const young = await isYoungAccount(uid);
 
-  const subId = (typeof endpoint === 'string' && endpoint.startsWith('https://') && endpoint.length <= 1024)
+  const subId = (isPushEndpoint(endpoint))
     ? createHash('sha256').update(endpoint).digest('hex') : null;
   const hash = actorHash(actorHashSalt.value(), uid, 'review-report', id);
   const reviewRef = db.collection('reviews').doc(id);

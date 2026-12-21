@@ -1,3 +1,4 @@
+import { isNative, shareBlob } from './native';
 // 시간표를 PNG 이미지로 렌더링해 저장/공유한다. 3단계로 나뉜다:
 //   renderTimetableGrid   — 격자만 canvas 2D 로 직접 그린다(바깥 투명, 배경색 인지).
 //   composeTimetableImage — 모드(일반/배경화면)·배경색으로 최종 이미지를 합성.
@@ -396,6 +397,7 @@ export async function saveComposedImage(canvas, filename, mime = 'image/png') {
     ? canvas.toDataURL('image/jpeg', 0.92)
     : canvas.toDataURL('image/png');
   const blob = dataURLtoBlob(dataUrl);
+  if (isNative) return shareBlob(blob, filename);
   const file = new File([blob], filename, { type: blob.type });
 
   // 모바일: 파일 공유 시트(아이폰=사진에 저장, 안드=이미지 공유/저장)

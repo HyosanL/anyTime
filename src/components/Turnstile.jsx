@@ -1,6 +1,8 @@
 import { useEffect, useRef } from 'react';
+import { isNative } from '../lib/native';
 
-const SITE_KEY = import.meta.env.VITE_TURNSTILE_SITE_KEY;
+// 네이티브 origin(localhost)은 위젯 도메인이 아니다 — 서버는 토큰이 없으면 건너뛴다(turnstile.js).
+const SITE_KEY = isNative ? '' : import.meta.env.VITE_TURNSTILE_SITE_KEY;
 const SCRIPT_SRC = 'https://challenges.cloudflare.com/turnstile/v0/api.js';
 
 // Cloudflare Turnstile 위젯. 사이트 키가 없으면 아무것도 렌더하지 않는다 — 그 경우 가입은

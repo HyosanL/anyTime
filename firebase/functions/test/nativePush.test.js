@@ -50,3 +50,24 @@ test('only current primary changes claim a generic data-only notification once',
   assert.equal(message.notification, undefined);
   assert.equal(await send(), null);
 });
+
+test('fcm: endpoints go through FCM, dead tokens are dropped, post text is not sent', async () => {
+  const { pushFanout } = await import('../src/lib/pushFanout.js');
+  const { isPushEndpoint } = await import('../src/lib/pushEndpoint.js');
+  const endpoint = 'fcm:' + 'a'.repeat(40);
+  assert.ok(isPushEndpoint(endpoint));
+  assert.ok(!isPushEndpoint('fcm:http://evil'));
+  const sent = [];
+  const dropped = [];
+  const messaging = () => ({ sendEach: async list => {
+    sent.push(...list);
+    return { responses: [{ success: false, error: { code: 'messaging/registration-token-not-registered' } }] };
+  } });
+  const results = await pushFanout('', '', { kind: 'comment', post_id: 'p1', body: 'secret' },
+    [{ endpoint, auth: '-', p256dh: '-' }],
+    { sync: true, messaging, drop: async e => dropped.push(e), send: async () => assert.fail('web sender') });
+  assert.equal(sent[0].data.path, '/board/post/p1');
+  assert.ok(!JSON.stringify(sent[0]).includes('secret'));
+  assert.deepEqual(dropped, [endpoint]);
+  assert.equal(results[0].status, 410);
+});

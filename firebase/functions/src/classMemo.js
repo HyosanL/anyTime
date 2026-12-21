@@ -1,3 +1,4 @@
+import { isPushEndpoint } from './lib/pushEndpoint.js';
 import { createHash } from 'node:crypto';
 import { onCall } from 'firebase-functions/v2/https';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
@@ -115,7 +116,7 @@ export const reportMemo = onCall(callable({ secrets: [actorHashSalt, pushFanoutU
   await assertUnderLimit(uid, 'reportContent');
   const young = await isYoungAccount(uid); // see reviews.js reportReview
 
-  const subId = (typeof endpoint === 'string' && endpoint.startsWith('https://') && endpoint.length <= 1024)
+  const subId = (isPushEndpoint(endpoint))
     ? createHash('sha256').update(endpoint).digest('hex') : null;
   // Mirrors reviews.js's reportReview shape exactly: dedup via "document ID =
   // actor hash" under reactions/, events/ subcollection doubling as the

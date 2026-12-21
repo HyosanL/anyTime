@@ -1,0 +1,64 @@
+# `xcodegen generate` 로 App.xcodeproj 를 다시 만든다(Capacitor 템플릿에 위젯 타깃을 더한 것).
+name: App
+options:
+  deploymentTarget:
+    iOS: "16.0"
+packages:
+  CapApp-SPM:
+    path: CapApp-SPM
+settings:
+  base:
+    GENERATE_INFOPLIST_FILE: NO
+    IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1"
+    MARKETING_VERSION: 1.0.0
+    CURRENT_PROJECT_VERSION: 10
+targets:
+  App:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+        excludes: [public, Info.plist, App.entitlements, PrivacyInfo.xcprivacy, capacitor.config.json, config.xml]
+      - path: App/PrivacyInfo.xcprivacy
+        buildPhase: resources
+      - path: App/capacitor.config.json
+        buildPhase: resources
+      - path: App/config.xml
+        optional: true
+        buildPhase: resources
+      - path: App/public
+        type: folder
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.rokafa.anytime
+        INFOPLIST_FILE: App/Info.plist
+        CODE_SIGN_ENTITLEMENTS: App/App.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        # Capacitor resolves plugin classes by Objective-C name at runtime.
+        OTHER_LDFLAGS: "$(inherited) -ObjC"
+        PROVISIONING_PROFILE_SPECIFIER: "$(ANYTIME_APP_PROFILE)"
+    dependencies:
+      - package: CapApp-SPM
+        product: CapApp-SPM
+      - target: TodayWidget
+        embed: true
+    scheme: {}
+  TodayWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Widget
+        excludes: [Info.plist, Widget.entitlements, PrivacyInfo.xcprivacy]
+      - path: Widget/PrivacyInfo.xcprivacy
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.rokafa.anytime.schedule
+        INFOPLIST_FILE: Widget/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Widget/Widget.entitlements
+        PROVISIONING_PROFILE_SPECIFIER: "$(ANYTIME_WIDGET_PROFILE)"
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES

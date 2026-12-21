@@ -1,4 +1,9 @@
+import { auth } from '../firebase';
 import { callFn } from './functions';
+import { isNative, nativeRegistration, notifyPermission, notifyNow, cancelAlerts, clearNativeData, forgetNativeToken } from './native';
+
+// 웹은 서비스워커, 네이티브는 같은 모양의 FCM 어댑터.
+export const pushRegistration = () => (isNative ? Promise.resolve(nativeRegistration) : navigator.serviceWorker.ready);
 
 // 웹푸시 클라이언트 — 익명성 원칙: 서버에 보내는 식별자는 endpoint(브라우저가 발급한
 // 임의 URL)뿐이고, 계정(uid)과는 어디서도 연결하지 않는다. "내가 지켜보는 글"의
@@ -18,11 +23,46 @@ export const META_CACHE = 'push-meta';
 export const DND_DEFAULT = { on: true, start: '22:30', end: '08:00' };
 
 export function pushSupported() {
-  return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  return isNative || 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 }
 export function pushEnabled() {
-  return pushSupported() && Notification.permission === 'granted'
+  return pushSupported() && (isNative || Notification.permission === 'granted')
     && localStorage.getItem(ENABLED_KEY) === '1';
+}
+
+let sessionVersion = 0;
+let pushVersion = 0;
+let owner;
+let login;
+let detached = false;
+let pendingRegistration;
+
+export function sessionGuard(forPush = false) {
+  const user = auth.currentUser;
+  const signedIn = user?.metadata?.lastSignInTime;
+  const current = sessionVersion;
+  const registration = pushVersion;
+  return () => !!user && (owner === undefined || owner === user) && !detached && current === sessionVersion &&
+    (!forPush || registration === pushVersion) &&
+    user === auth.currentUser && signedIn === user.metadata?.lastSignInTime;
+}
+
+// React 재마운트와 실제 로그인 교체를 구분한다. 정리 작업은 새 저장보다 먼저 큐에 넣는다.
+export function bindPushSession(user) {
+  const signedIn = user?.metadata?.lastSignInTime;
+  if (owner === user && login === signedIn) return;
+  if ((owner || !user) && !detached) void detachPush();
+  owner = user;
+  login = signedIn;
+  sessionVersion++;
+  detached = !user;
+}
+
+let mirrorTail = Promise.resolve();
+export function queueMirror(work) {
+  const pending = mirrorTail.then(work);
+  mirrorTail = pending.catch(() => {});
+  return pending;
 }
 
 function b64uToU8(s) {
@@ -36,8 +76,15 @@ function b64uToU8(s) {
 }
 
 async function getSubscription() {
-  const reg = await navigator.serviceWorker.ready;
-  return reg.pushManager.getSubscription();
+  const valid = sessionGuard(true);
+  if (!valid() || !pushEnabled()) return null;
+  if (isNative && pendingRegistration) {
+    const sub = await pendingRegistration;
+    return valid() ? sub : null;
+  }
+  const reg = await pushRegistration();
+  const sub = await reg.pushManager.getSubscription(isNative ? { valid } : undefined);
+  return valid() ? sub : null;
 }
 
 async function subscribe(reg) {
@@ -49,20 +96,29 @@ async function subscribe(reg) {
 
 // 구독을 가져오되, 서버 VAPID 키가 바뀌어 옛 키로 만든 구독이면 해지하고 새 키로 다시 만든다
 // (권한은 이미 있어 프롬프트 없이 조용히 끝난다). 키를 바꾼 뒤 사용자의 다음 방문에 자가치유.
-async function ensureSubscription(reg) {
+async function ensureSubscription(reg, valid) {
+  if (!valid()) return null;
+  if (isNative) return reg.pushManager.subscribe({ valid });
   const sub = await reg.pushManager.getSubscription();
+  if (!valid()) return null;
+  if (!import.meta.env.VITE_VAPID_PUBLIC_KEY) return sub;
   if (!sub) return subscribe(reg);
   const want = b64uToU8(import.meta.env.VITE_VAPID_PUBLIC_KEY);
   const have = sub.options?.applicationServerKey;
   if (have && have.byteLength === want.length && new Uint8Array(have).every((b, i) => b === want[i])) return sub;
   if (!have) return sub;   // 키를 읽을 수 없는 브라우저는 그대로 둔다
   await sub.unsubscribe();
-  return subscribe(reg);
+  return valid() ? subscribe(reg) : null;
 }
 
-async function registerToServer(sub) {
+async function registerToServer(sub, valid) {
+  if (!sub || !valid()) return;
   const j = sub.toJSON();
   await callFn('pushSubscribe', { endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth });
+  if (!valid()) {
+    if (!pushEnabled()) await callFn('pushUnsubscribe', { endpoint: j.endpoint }, undefined, { timeout: 3000 });
+    return;
+  }
   if (localStorage.getItem(HOT_KEY) === '0') {
     await callFn('pushSetHot', { endpoint: j.endpoint, on: false });
   }
@@ -71,13 +127,29 @@ async function registerToServer(sub) {
 // 푸시 켜기 — 반드시 사용자 제스처(버튼 클릭)에서 호출(권한 프롬프트 정책).
 // 반환: 'ON' | 'DENIED' | 'UNSUPPORTED' | 'ERROR'
 export async function enablePush() {
-  if (!pushSupported()) return 'UNSUPPORTED';
+  if (!pushSupported() || (!isNative && !import.meta.env.VITE_VAPID_PUBLIC_KEY)) return 'UNSUPPORTED';
+  const valid = sessionGuard(true);
+  if (!valid()) return 'ERROR';
   try {
+    if (isNative) {
+      if (!await notifyPermission()) return 'DENIED';
+      if (!valid()) return 'ERROR';
+      localStorage.setItem(ENABLED_KEY, '1');   // 수업 알림은 기기 예약이라 FCM 없이도 동작
+      // 원격 플러그인의 설정 누락·응답 지연은 기기 알림을 막지 않는다.
+      const pending = nativeRegistration.pushManager.subscribe({ prompt: true, valid })
+        .then(async sub => { await registerToServer(sub, valid); return sub; })
+        .catch(() => null);
+      pendingRegistration = pending;
+      pending.then(() => { if (pendingRegistration === pending) pendingRegistration = null; });
+      return 'ON';
+    }
     const perm = await Notification.requestPermission();
     if (perm !== 'granted') return 'DENIED';
     const reg = await navigator.serviceWorker.ready;
-    const sub = await ensureSubscription(reg);
-    await registerToServer(sub);
+    const sub = await ensureSubscription(reg, valid);
+    if (!sub || !valid()) return 'ERROR';
+    await registerToServer(sub, valid);
+    if (!valid()) return 'ERROR';
     localStorage.setItem(ENABLED_KEY, '1');
     mirrorDnd(getDnd());   // 켜자마자 방해금지 설정을 SW(Cache)로 내려둔다
     return 'ON';
@@ -87,6 +159,8 @@ export async function enablePush() {
 }
 
 export async function detachPush() {
+  detached = true;
+  sessionVersion++;
   try { localStorage.removeItem(WATCHED_KEY); } catch { /* unavailable */ }
   const clear = async () => {
     if (!('caches' in window)) return;
@@ -94,12 +168,14 @@ export async function detachPush() {
     await Promise.all(['/watch-reasons', '/next-class-schedule', '/today-summary-schedule'].map(key => cache.delete(key)));
   };
   await Promise.race([
-    Promise.allSettled([disablePush(), clear()]),
+    Promise.allSettled([disablePush(true), queueMirror(clear)]),
     new Promise(resolve => setTimeout(resolve, 1500)),
   ]);
 }
 
-export async function disablePush() {
+export async function disablePush(detach = false) {
+  pushVersion++;
+  pendingRegistration = null;
   try { localStorage.removeItem('nextclass:ranAt'); localStorage.removeItem('dailybrief:ranAt'); } catch { /* 무시 */ }
   try { localStorage.removeItem(ENABLED_KEY); } catch { /* 무시 */ }
   // 구독이 지워지면 서버 nextClassAlerts/todaySummaryAlerts 필드도 문서와 함께 사라진다 —
@@ -107,16 +183,18 @@ export async function disablePush() {
   try { localStorage.removeItem('nextclass:sig'); } catch { /* 무시 */ }
   try { localStorage.removeItem('dailybrief:sig'); } catch { /* 무시 */ }
   try {
-    const reg = await navigator.serviceWorker?.getRegistration();
-    const sub = await reg?.pushManager?.getSubscription();
+    const native = typeof isNative !== 'undefined' && isNative;
+    const cleanup = native ? (detach ? clearNativeData() : cancelAlerts()).catch(() => {}) : null;
+    const sub = native ? forgetNativeToken() : await (await navigator.serviceWorker?.getRegistration())?.pushManager?.getSubscription();
     if (sub) {
       const payload = { endpoint: sub.endpoint };
       await Promise.allSettled([
-        sub.unsubscribe(),
+        sub.unsubscribe?.(),
         callFn('pushUnsubscribe', payload, undefined, { timeout: 3000 }),
         callFn('adminPushUnsubscribe', payload, undefined, { timeout: 3000 }),
       ]);
     }
+    await cleanup;
   } catch { /* 이미 해지됐으면 무시 */ }
 }
 
@@ -138,15 +216,16 @@ export async function syncAdminPush() {
 // endpoint 회전 복구), 권한은 있는데 구독이 사라졌으면 조용히 재구독(프롬프트 안 뜸).
 // 앱/SW 업데이트로 구독이 끊기는 문제를 사용자의 다음 방문 시점으로 바운드한다.
 export async function syncPush() {
+  const valid = sessionGuard(true);
   if (!pushEnabled()) return;
   if ('caches' in window) caches.open(META_CACHE).then(c => c.delete('/watch-reasons')).catch(() => {});
   mirrorDnd(getDnd());           // 방해금지 설정도 SW(Cache)로 미러 — 조용한 알림 판정에 사용
   try {
-    const reg = await navigator.serviceWorker.ready;
-    if (!pushEnabled()) return;
-    const sub = await ensureSubscription(reg);
-    if (!pushEnabled()) { await sub.unsubscribe(); return; }
-    await registerToServer(sub);
+    const reg = await pushRegistration();
+    if (!valid() || !pushEnabled()) return;
+    const sub = await ensureSubscription(reg, valid);
+    if (!valid() || !pushEnabled() || !sub) return;
+    await registerToServer(sub, valid);
   } catch { /* 오프라인 등 — 다음 실행 때 재시도 */ }
 }
 
@@ -161,10 +240,13 @@ export function isWatched(postId) { return !!watchedMap()[postId]; }
 
 // reason: 'post'(내가 쓴 글)|'comment'(내가 댓글 단 글)|'watch'(수동 벨)
 export async function watchPost(postId, reason = 'watch') {
+  const valid = sessionGuard(true);
   const sub = await getSubscription();
   if (!sub) return;
   // postId 는 이제 Firestore 문서ID(문자열) — 옛 bigint 라 걸었던 Number() 변환은 버린다.
-  await callFn('pushWatch', { endpoint: sub.endpoint, postId });
+  if (!valid()) return;
+  const result = await callFn('pushWatch', { endpoint: sub.endpoint, postId });
+  if (!valid() || !result.ok) return;
   const all = watchedMap();
   all[postId] = reason;
   saveWatched(all);
@@ -234,6 +316,11 @@ export async function setDnd(patch) {
 // 실패면 구독 만료/거부/네트워크 등을 그대로 실어 준다(호출부가 문구로 변환).
 // kind: 'plain' | 'quiet' | 'next_class' | 'today_summary'
 export async function sendServerTestPush(kind) {
+  // 네이티브의 수업 알림은 서버를 거치지 않으므로 기기 알림으로 확인한다.
+  if (isNative && (kind === 'next_class' || kind === 'today_summary')) {
+    await notifyNow(kind === 'next_class' ? '⏰ 다음 수업' : '🌅 오늘 수업', '09:00 경제원론 · 302');
+    return { status: 'OK' };
+  }
   let sub;
   try {
     sub = await getSubscription();

@@ -1,5 +1,6 @@
-param([Parameter(Mandatory)][string]$Bundle,[Parameter(Mandatory)][string]$Bundletool,[string]$KeyFolder,[switch]$CheckOnly,[switch]$ExistingMember)
+param([Parameter(Mandatory)][string]$Bundle,[Parameter(Mandatory)][string]$Bundletool,[string]$KeyFolder,[switch]$CheckOnly,[switch]$ExistingMember,[switch]$CapacitorMember)
 $ErrorActionPreference='Stop'
+if($ExistingMember -and $CapacitorMember){throw 'Choose one release mode'}
 $id='app.rokafa.anytime'
 $activity='app.rokafa.anytime.TodayActivity'
 $assets=@('base/assets/today.json')
@@ -27,7 +28,9 @@ function Assert-InternalBundle([string]$path){
  }finally{$zip.Dispose()}
  Write-Output "$id $($m.versionCode) $($m.versionName) $activity $permissions $actual"
 }
-if ($ExistingMember) {
+if ($CapacitorMember) {
+  & "$PSScriptRoot/check-capacitor.ps1" -Bundle $Bundle -Bundletool $Bundletool -BeforeSigning
+} elseif ($ExistingMember) {
   & "$PSScriptRoot/check-member.ps1" -Bundle $Bundle -Bundletool $Bundletool -ExistingMember -BeforeSigning
 } else { Assert-InternalBundle $Bundle }
 & $java -jar $Bundletool validate "--bundle=$Bundle" | Out-Null
@@ -49,7 +52,9 @@ try{
 if($LASTEXITCODE){throw 'Signed bundle verification failed'}
 & $java -jar $Bundletool validate "--bundle=$dest" | Out-Null
 if($LASTEXITCODE){throw 'Bundle validation failed'}
-if ($ExistingMember) {
+if ($CapacitorMember) {
+  & "$PSScriptRoot/check-capacitor.ps1" -Bundle $dest -Bundletool $Bundletool
+} elseif ($ExistingMember) {
   & "$PSScriptRoot/check-member.ps1" -Bundle $dest -Bundletool $Bundletool -ExistingMember
 } else { Assert-InternalBundle $dest }
 Write-Output "Validated $dest"

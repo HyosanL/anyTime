@@ -1,3 +1,4 @@
+import { pushSupported, pushRegistration } from './push';
 import { callFn } from './functions';
 
 // 제안·신고 결과 회신 — 익명 유지. 서버는 제출자를 모르고, 이 기기가 자기 제안 ID·신고
@@ -77,8 +78,8 @@ function reportedContentRefs() {
 
 async function currentEndpoint() {
   try {
-    if (!('serviceWorker' in navigator)) return null;
-    const reg = await navigator.serviceWorker.ready;
+    if (!pushSupported()) return null;
+    const reg = await pushRegistration();
     const sub = await reg.pushManager.getSubscription();
     return sub?.endpoint ?? null;
   } catch { return null; }

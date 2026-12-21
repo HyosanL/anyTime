@@ -1,5 +1,7 @@
 # anyTime 내부 테스트 업데이트
 
+> Android와 iPhone 10번부터 [내장형 회원 앱 절차](../../../NATIVE.md)를 우선한다. 아래 Compose와 과거 도구 버전 설명은 이전 빌드용이다.
+
 [Google Play 참여](https://play.google.com/apps/internaltest/4701251810540190109) · [App Store Connect](https://appstoreconnect.apple.com/apps/6850094477/distribution)
 
 첫 Android 내부 테스트 빌드는 버전 코드 1, 앱 식별자는 `app.rokafa.anytime`이다. 1은 오프라인 예시이고 3은 소유자 1명에게 제공한 열람판이다. 다음 내부 업데이트와 회원용 전환 모두 콘솔 전체에서 사용한 가장 큰 버전 코드보다 큰 값으로 android/build.gradle의 versionCode를 올린다. 기존 설치를 유지하려면 식별자를 고정한다. 회원용 정식 버전에는 이 예시용 검사와 빌드를 사용하지 않는다.

@@ -2,8 +2,9 @@ import { useState, useEffect, lazy, Suspense } from 'react';
 import { Routes, Route, Navigate, Link, useNavigate, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuthContext } from './contexts/AuthContext';
 import { verifyGeo } from './lib/geo';
-import { syncPush, consumePendingNav } from './lib/push';
-import { syncNextClassAlerts } from './lib/nextClass';
+import { syncPush, consumePendingNav, bindPushSession, sessionGuard } from './lib/push';
+import { syncNextClassAlerts, alertBlocks } from './lib/nextClass';
+import { isNative, saveWidget, initNativeShell } from './lib/native';
 import { syncDailyBrief } from './lib/dailyBrief';
 import Home from './pages/Home';
 import Login from './pages/Login';
@@ -136,19 +137,32 @@ function BoardRoute({ children }) {
 // (시간표를 고치고 앱으로 돌아오면 다음 수업 알림도 곧 최신이 되도록). 바뀐 게 없으면
 // syncNextClassAlerts 내부 서명 대조로 네트워크 호출은 건너뛴다.
 function PushSync() {
-  const { session } = useAuthContext();
+  const { session, loading, geo } = useAuthContext();
+  const expired = !!geo?.expired;
+  const login = session?.metadata?.lastSignInTime;
   useEffect(() => {
-    if (!session) return undefined;
-    syncPush();
+    if (loading) return undefined;
+    bindPushSession(expired ? null : session);
+    if (!session || expired) return undefined;
+    let active = true;
+    const current = sessionGuard();
+    const valid = () => active && current();
+    if (!valid()) return undefined;
+    syncPush().catch(() => {});
     const sync = () => {
+      if (!valid()) return;
       syncNextClassAlerts().catch(() => { /* 다음 기회에 재시도 */ });
       syncDailyBrief().catch(() => { /* 다음 기회에 재시도 */ });
+      if (isNative) alertBlocks().then(blocks => valid() && saveWidget(blocks, valid)).catch(() => { /* 오프라인이면 지난 위젯 유지 */ });
     };
     sync();
     const onVisible = () => { if (document.visibilityState === 'visible') sync(); };
     document.addEventListener('visibilitychange', onVisible);
-    return () => document.removeEventListener('visibilitychange', onVisible);
-  }, [session]);
+    return () => {
+      active = false;
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [session, login, loading, expired]);
   return null;
 }
 
@@ -159,6 +173,7 @@ function PushSync() {
 // openWindow(경로)가 플랫폼(WebAPK·iOS PWA)에 따라 경로를 무시하는 문제의 우회로.
 function PushNavigator() {
   const navigate = useNavigate();
+  useEffect(() => (isNative ? initNativeShell(navigate) : undefined), [navigate]);
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return undefined;
     const go = (path) => {

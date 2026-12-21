@@ -164,3 +164,15 @@ scratchpad/
 
 # 교육안내서·시험시간표 원본 — 로컬 전용
 ref/
+
+# Local platform configuration and signed outputs
+/android/app/google-services.json
+/ios/App/App/GoogleService-Info.plist
+*.keystore
+*.jks
+*.p12
+*.p8
+*.mobileprovision
+*.aab
+*.ipa
+/android/.kotlin/

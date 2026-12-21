@@ -2,6 +2,8 @@
 // 첫 페인트 전 적용은 index.html 의 인라인 스크립트가 담당하고,
 // 여기서는 토글 + 시스템 변경 구독을 처리한다.
 import { useEffect, useState } from 'react';
+import { SystemBars, SystemBarsStyle } from '@capacitor/core';
+import { isNative } from './native';
 
 const KEY = 'theme'; // 'system' | 'light' | 'dark'
 // 상태바(theme-color)는 앱 상단바(헤더) 색과 맞춘다: 라이트=흰색, 다크=상단바 배경.
@@ -23,6 +25,8 @@ export function apply(pref = getPref()) {
   document.documentElement.setAttribute('data-theme', mode);
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.setAttribute('content', META[mode]);
+  // DARK = 어두운 배경용(밝은 글자)
+  if (isNative) SystemBars.setStyle({ style: mode === 'dark' ? SystemBarsStyle.Dark : SystemBarsStyle.Light }).catch(() => {});
 }
 
 export function setPref(pref) {

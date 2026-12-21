@@ -39,7 +39,25 @@ function tooMany(uid, now = Date.now()) {
   return false;
 }
 
+// 앱에 내장된 화면의 origin(iOS / Android). 토큰 검사는 그대로고 브라우저의 교차 출처 차단만 연다.
+const APP_ORIGINS = new Set(['capacitor://localhost', 'https://localhost']);
+
 export async function onRequest(context) {
+  const origin = context.request.headers.get('Origin');
+  if (!APP_ORIGINS.has(origin)) return gate(context);
+  const res = context.request.method === 'OPTIONS'
+    ? new Response(null, { status: 204 })
+    : await gate(context);
+  const out = new Response(res.body, res);
+  out.headers.set('Access-Control-Allow-Origin', origin);
+  out.headers.set('Access-Control-Allow-Headers', 'Authorization, Content-Type, If-None-Match');
+  out.headers.set('Access-Control-Allow-Methods', 'GET, POST, DELETE');
+  out.headers.set('Access-Control-Expose-Headers', 'ETag');
+  out.headers.append('Vary', 'Origin');
+  return out;
+}
+
+async function gate(context) {
   const { request, env, next, data } = context;
   if (request.method === 'OPTIONS') return next();
 

@@ -2,17 +2,10 @@ import { useState } from 'react';
 import { useAuthContext } from '../contexts/AuthContext';
 import useBoardVisible from '../hooks/useBoardVisible';
 import { pushSupported, pushEnabled, enablePush } from '../lib/push';
+import { isStandalone } from './InstallGate';
+import { isNative } from '../lib/native';
 
 const DISMISS_KEY = 'pushPromptDismissed';
-
-// 홈 화면 앱(standalone) 여부 — 설치 전 모바일 브라우저는 InstallGate 가 막고
-// 설치를 유도하므로, 알림 배너는 설치된 앱에서만 띄운다.
-function isStandalone() {
-  return (
-    window.navigator.standalone === true ||
-    window.matchMedia('(display-mode: standalone)').matches
-  );
-}
 
 // 알림 권한이 아직 없을 때(기본 상태) 켜기를 유도하는 배너.
 // 권한 프롬프트는 사용자 제스처에서만 요청하는 게 브라우저 정책상 안전하므로
@@ -27,7 +20,7 @@ export default function PushPrompt() {
       localStorage.getItem(DISMISS_KEY) !== '1' &&
       isStandalone() &&
       pushSupported() &&
-      Notification.permission === 'default' &&
+      (isNative || Notification.permission === 'default') &&
       !pushEnabled()
   );
   const [busy, setBusy] = useState(false);

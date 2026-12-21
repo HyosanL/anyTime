@@ -9,12 +9,12 @@
 //  이 알림은 다음 수업 알림과 독립적으로 켜고 끌 수 있다.
 //  설계: docs/superpowers/specs/2026-09-03-daily-brief-and-app-report-design.md
 // =====================================================================
-import { auth } from '../firebase';
 import { callFn } from './functions';
 import { minToHM } from './customClass';
 import { parseHM } from './timetableLayout';
-import { META_CACHE, pushEnabled } from './push';
+import { META_CACHE, pushEnabled, sessionGuard, queueMirror } from './push';
 import { alertBlocks } from './nextClass';
+import { isNative, scheduleWeekly } from './native';
 
 const ON_KEY = 'dailybrief:on';
 const TIME_KEY = 'dailybrief:hhmm';
@@ -63,11 +63,13 @@ export function buildBriefSchedule(blocks, hhmm) {
   return { fireMinutes: fireMinutes.sort((a, b) => a - b), byDay };
 }
 
-async function mirrorSchedule(payload) {
+async function mirrorSchedule(payload, valid) {
   if (!('caches' in window)) return false;
   try {
     const c = await caches.open(META_CACHE);
+    if (!valid()) return false;
     await c.put(SCHEDULE_URL, new Response(JSON.stringify(payload)));
+    if (!valid()) { await c.delete(SCHEDULE_URL); return false; }
     return true;
   } catch { return false; }
 }
@@ -83,13 +85,26 @@ export function clearBriefSig() { try { localStorage.removeItem(SIG_KEY); } catc
 // syncNextClassAlerts 와 완전히 같은 흐름이되, "다음 수업 알림"의 on/off 와는 무관하게
 // 독립적으로 동작한다(이 파일만의 on 플래그를 따로 둔다).
 export async function syncDailyBrief({ force = false } = {}) {
-  const user = auth.currentUser;
-  const valid = () => user && user === auth.currentUser && pushEnabled();
+  const current = sessionGuard(true);
+  const valid = () => current() && pushEnabled();
   if (!valid()) return;
-  if (!('serviceWorker' in navigator)) return;
+  if (!isNative && !('serviceWorker' in navigator)) return;
   if (!force) {
     const ranAt = Number(localStorage.getItem(RAN_KEY) || 0);
     if (Date.now() - ranAt < THROTTLE_MS) return;
+  }
+  if (isNative) {
+    const on = briefOn();
+    const blocks = on ? await alertBlocks() : [];
+    if (!valid() || briefOn() !== on) return;
+    const time = getBriefTime();
+    const { fireMinutes, byDay } = buildBriefSchedule(blocks, time);
+    const stillValid = () => valid() && briefOn() === on && getBriefTime() === time;
+    await scheduleWeekly(2000, fireMinutes.map((mow) => ({
+      mow, title: '🌅 오늘 수업', body: byDay[Math.floor(mow / 1440) + 1],
+    })), stillValid);
+    if (stillValid()) localStorage.setItem(RAN_KEY, String(Date.now()));
+    return;
   }
 
   const reg = await navigator.serviceWorker.ready;
@@ -109,9 +124,9 @@ export async function syncDailyBrief({ force = false } = {}) {
   const active = on && fireMinutes.length > 0;
   if (active) {
     // 내용을 기기 캐시에 못 넣었으면 서버에 발동 시각도 올리지 않는다(내용 없는 빈 핑 방지).
-    if (!(await mirrorSchedule({ hhmm: getBriefTime(), tz: 'Asia/Seoul', byDay, updatedAt: Date.now() }))) return;
+    if (!(await queueMirror(() => valid() && mirrorSchedule({ hhmm: getBriefTime(), tz: 'Asia/Seoul', byDay, updatedAt: Date.now() }, valid)))) return;
   } else {
-    await clearSchedule();
+    await queueMirror(() => valid() && clearSchedule());
   }
   if (!valid()) return;
   const done = () => { try { localStorage.setItem(RAN_KEY, String(Date.now())); } catch { /* 무시 */ } };
