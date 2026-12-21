@@ -83,6 +83,6 @@ Android는 로컬 검사를 우선한다. 두 플랫폼의 [수동 GitHub Action
 저장소 루트에서 node mobile/verify.mjs로 웹 형식과 네이티브 소스 분리를 확인한다. firebase/functions에서 의존성을 설치하고 node --test로 합성 서버 테스트를 실행한다.
 
 - Android는 저장소의 Wrapper와 JDK 17, Android SDK 36, Bash와 unzip이 필요한 bash mobile/check.sh android로 검사한다. testDebugUnitTest, assembleDebug, bundleRelease 및 패키지 내 자료 분리를 검사한다.
-- iPhone은 Mac의 Xcode 26 이상과 XcodeGen으로 bash mobile/check.sh ios를 실행한다. 모델 테스트와 두 구성의 무서명 빌드, 합성 파일 제외 여부를 검사한다.
+- iPhone은 Mac의 Xcode 27 이상, iOS SDK 27 이상과 XcodeGen으로 bash mobile/check.sh ios를 실행한다. 최소 지원 버전은 iOS 16.0이다. 모델 테스트와 두 구성의 무서명 빌드, 합성 파일 제외 여부를 검사한다.
 - Debug에서 월요일 09시 10분 수업 중, 10시 공강 70분, 12시 40분 종료, 빈 일요일을 확인한다. 서울 현재 시각, 오류 후 재시도, 친구 공개 후 철회도 확인한다. 최대 글자 크기와 TalkBack·VoiceOver로 긴 과목명, 버튼과 읽기 순서를 확인한다.
 - 시험용 Release에서 잘못된 로그인, 만료와 재확인, 위치 거부, 팔로우 해제와 비공개 전환, 계정 삭제·정지, 로그아웃 뒤 다른 계정, 오프라인·복귀를 검증한다. 웹을 차단한 기기에서도 실행·로그인·저장·시간표 조회가 독립적으로 되는지 확인한다. 실제 회원 계정은 사용하지 않는다.

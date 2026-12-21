@@ -19,6 +19,7 @@ case "${1:-}" in
     ;;
   ios)
     cd ios
+    bash check-toolchain.sh
     swiftc Sources/Today.swift Tests/main.swift -o "$tmp/testToday"
     "$tmp/testToday"
     xcodegen generate
