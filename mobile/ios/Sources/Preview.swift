@@ -1,4 +1,4 @@
-#if DEBUG
+#if DEBUG || INTERNAL_PREVIEW
 import SwiftUI
 
 private enum Sample: String, CaseIterable {
