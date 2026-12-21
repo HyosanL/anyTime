@@ -1,5 +1,16 @@
 import Foundation
 
+var cues = CueGate()
+precondition(cues.accept(.select, now: 0))
+precondition(!cues.accept(.select, now: 119))
+precondition(cues.accept(.select, now: 120))
+precondition(!cues.accept(.confirm, now: 160))
+precondition(cues.accept(.confirm, now: 200))
+precondition(!cues.accept(.confirm, now: 599))
+precondition(cues.accept(.confirm, now: 600))
+precondition(cues.accept(.reject, now: 700))
+precondition(!cues.accept(.reject, now: 720))
+
 let rows = try JSONDecoder().decode([Block].self, from: Data(contentsOf: URL(fileURLWithPath: "../fixtures/today.json")))
 func at(_ minute: Int, _ day: Int = 1) -> Today {
     try! Today(access: .owner, day: day, minute: minute) { rows }!

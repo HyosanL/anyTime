@@ -51,7 +51,7 @@ enum Quick {
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try JSONEncoder().encode(copy).write(to: file, options: [.atomic, .completeFileProtection])
         if widget { WidgetCenter.shared.reloadTimelines(ofKind: WidgetCopy.kind) }
-        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        Haptics.signal(.confirm)
     }
 }
 
@@ -68,7 +68,7 @@ struct QuickControls: View {
                     do {
                         try Quick.save(plan, widget: widget)
                         status = widget ? "홈 화면에 애타 위젯을 추가하세요." : "기기 잠금 확인 후 오프라인에서 볼 수 있습니다."
-                    } catch { status = "저장할 수 없습니다. 기기 잠금과 위젯 설정을 확인해 주세요." }
+                    } catch { Haptics.signal(.reject); status = "저장할 수 없습니다. 기기 잠금과 위젯 설정을 확인해 주세요." }
                 }
             }
             Button("오프라인 자료와 위젯 지우기") {

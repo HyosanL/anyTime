@@ -127,6 +127,8 @@ struct ChangeControls: View {
     let api: MemberAPI
     let member: Member
     @ObservedObject private var settings = ChangePush.shared
+    @Environment(\.openURL) private var openURL
+    @State private var unavailable = false
     var body: some View {
         Section("시간표 변경 알림") {
             Text("마지막으로 등록한 기기 한 대에서 로그인 중에만 받습니다. 과목과 장소는 표시되지 않습니다.").font(.footnote)
@@ -135,6 +137,12 @@ struct ChangeControls: View {
                 else { settings.enable(api: api, member: member) }
             }.disabled(settings.busy)
             if !settings.status.isEmpty { Text(settings.status) }
+            Button("기기 알림 설정 열기") {
+                if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
+                    openURL(url) { accepted in unavailable = !accepted }
+                } else { unavailable = true }
+            }
+            if unavailable { Text("기기 설정에서 애타의 알림 항목을 열어 주세요.") }
         }
     }
 }

@@ -22,7 +22,7 @@ case "${1:-}" in
   ios)
     cd ios
     bash check-toolchain.sh
-    swiftc Sources/Today.swift Tests/main.swift -o "$tmp/testToday"
+    swiftc Sources/Today.swift Sources/Haptics.swift Tests/main.swift -o "$tmp/testToday"
     "$tmp/testToday"
     swiftc -D ANYTIME_SOLO Solo/Summary.swift SoloTests/main.swift -o "$tmp/testSummary"
     "$tmp/testSummary"

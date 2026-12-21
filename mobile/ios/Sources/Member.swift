@@ -261,6 +261,7 @@ struct MemberScreen: View {
     @StateObject private var alerts = Reminders()
     @State private var name = ""
     @State private var password = ""
+    @FocusState private var passwordFocused: Bool
     @State private var input = ""
     @State private var friend = ""
     @State private var member: Member?
@@ -278,6 +279,15 @@ struct MemberScreen: View {
     @State private var plan: Today?
     @State private var failure: MemberFailure?
     @State private var task: Task<Void, Never>?
+
+    private func signIn() {
+        guard task == nil, !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !password.isEmpty else { return }
+        passwordFocused = false
+        notice = ""
+        deleted = false
+        load("", secret: password)
+    }
 
     private func stop() {
         tables = nil
@@ -335,6 +345,7 @@ struct MemberScreen: View {
                     Quick.clear()
                     alerts.clear()
                     member = session
+                    Haptics.signal(.confirm)
                     name = ""
                 }
                 guard let token else { throw MemberFailure.session }
@@ -348,6 +359,7 @@ struct MemberScreen: View {
                 }
             } catch {
                 guard !Task.isCancelled else { return }
+                if secret != nil && member == nil { Haptics.signal(.reject) }
                 let issue = error as? MemberFailure ?? .network
                 if (target.isEmpty && issue == .denied) || issue == .eligibility {
                     ChangePush.shared.clear(api: api, member: member)
@@ -433,6 +445,7 @@ struct MemberScreen: View {
                     profile(account).tabItem { Label("내 정보", systemImage: "person.crop.circle") }.tag(3)
                 }
                 .onChange(of: tab) { next in
+                    if member != nil { Haptics.signal(.select) }
                     if next == 2 { stop() }
                     else if task == nil || (!friend.isEmpty && next != 0) { load("") }
                 }
@@ -484,9 +497,12 @@ struct MemberScreen: View {
                         if !notice.isEmpty { Text(notice) }
                         if deleted { Text("회원 탈퇴가 완료되었습니다.") }
                         TextField("회원 아이디", text: $name)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                            .submitLabel(.next).onSubmit { passwordFocused = true }
                         SecureField("비밀번호", text: $password)
-                        Button("기존 회원 로그인") { notice = ""; deleted = false; load("", secret: password) }
-                            .disabled(task != nil || password.isEmpty)
+                            .focused($passwordFocused).submitLabel(.go).onSubmit { signIn() }
+                        Button("기존 회원 로그인", action: signIn)
+                            .disabled(task != nil || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || password.isEmpty)
                         Button("회원가입") { stop(); route = .join }.disabled(task != nil)
                         Button("계정 복구") { stop(); route = .reset }.disabled(task != nil)
                     } else {
@@ -495,7 +511,7 @@ struct MemberScreen: View {
                         Menu("요일 선택 · " + labels[day]) {
                             ForEach(labels.indices, id: \.self) { index in
                                 Button(labels[index]) {
-                                    if day != index { UISelectionFeedbackGenerator().selectionChanged() }
+                                    if day != index { Haptics.signal(.select) }
                                     day = index
                                     load(friend)
                                 }

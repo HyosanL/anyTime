@@ -63,6 +63,7 @@ final class Reminders: NSObject, ObservableObject, UNUserNotificationCenterDeleg
                 guard generation == version else { return }
                 guard allowed else { message = "기기 설정에서 알림을 허용해 주세요."; return }
                 guard let alarm = plan.reminder(lead: lead, now: Date()) else {
+                    Haptics.signal(.reject)
                     message = "다음 수업과 알림 시각을 확인해 주세요."
                     return
                 }
@@ -76,10 +77,10 @@ final class Reminders: NSObject, ObservableObject, UNUserNotificationCenterDeleg
                 try await center.add(UNNotificationRequest(identifier: identifier, content: content, trigger: trigger))
                 guard generation == version else { clear(); return }
                 pending = alarm
-                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                Haptics.signal(.confirm)
                 message = "다음 수업 알림을 예약했습니다."
             } catch {
-                if generation == version { message = "알림 설정을 확인해 주세요." }
+                if generation == version { Haptics.signal(.reject); message = "알림 설정을 확인해 주세요." }
             }
         }
     }
