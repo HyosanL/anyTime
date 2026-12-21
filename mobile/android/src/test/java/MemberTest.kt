@@ -94,6 +94,21 @@ class MemberTest {
         assertThrows(IllegalArgumentException::class.java) { client.image("self", "p", 10) }
     }
 
+    @Test fun remoteMessagesRequireLiveMatchingSession() {
+        val payload = mapOf("session" to "active", "kind" to "scheduleChanged", "until" to "200")
+        assertTrue(acceptChange(payload, "active", 100))
+        assertFalse(acceptChange(payload, "", 100))
+        assertFalse(acceptChange(payload, "other", 100))
+        assertFalse(acceptChange(payload, "active", 200))
+        assertFalse(acceptChange(payload + ("kind" to "unknown"), "active", 100))
+        val client = api { url, _, data ->
+            assertTrue(url.endsWith("/setNativePush"))
+            assertFalse(data.getJSONObject("data").has("device"))
+            200 to JSONObject().put("result", JSONObject().put("ok", true))
+        }
+        client.push("token", "active", null)
+    }
+
     @Test fun ownerSession() {
         val client = api { url, token, payload ->
             if (token == null) {

@@ -65,6 +65,10 @@ fun validInput(name: String, secret: String, again: String, code: String, join: 
     name.trim().matches(Regex("[A-Za-z0-9_]{3,20}")) && secret.length in 8..128 && secret == again &&
         cleanCode(code).matches(if (join) Regex("[A-Z0-9]+") else Regex("[A-F0-9]{32}"))
 
+fun acceptChange(data: Map<String, String>, session: String, now: Long): Boolean =
+    session.isNotBlank() && data["session"] == session && data["kind"] == "scheduleChanged" &&
+        (data["until"]?.toLongOrNull() ?: 0) in (now + 1)..(now + 120000)
+
 class MemberApi(private val project: String, private val clientKey: String, private val post: Post = ::postJson) {
     init {
         require(project.matches(Regex("[a-z][a-z0-9-]{4,28}[a-z0-9]")))
@@ -183,6 +187,11 @@ class MemberApi(private val project: String, private val clientKey: String, priv
         val encoded = service(token, "mobileLibrary", input).getString("image")
         require(encoded.length <= 2796204)
         return java.util.Base64.getDecoder().decode(encoded).also { require(it.size in 1..2097152) }
+    }
+
+    fun push(token: String, session: String, device: String?) {
+        val input = JSONObject().put("session", session).put("device", device)
+        check(service(token, "setNativePush", input).getBoolean("ok"))
     }
 
     fun hide(token: String, id: String?) {

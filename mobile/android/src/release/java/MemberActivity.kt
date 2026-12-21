@@ -20,6 +20,7 @@ class MemberActivity : ComponentActivity() {
     private var active by mutableStateOf(false)
     private var member by mutableStateOf<Member?>(null)
 
+    private var activeApi: MemberApi? = null
     private var offline by mutableStateOf<DayCopy?>(null)
     private val unlock = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) {
         if (it.resultCode == RESULT_OK) {
@@ -49,6 +50,7 @@ class MemberActivity : ComponentActivity() {
         val api = runCatching {
             MemberApi(config?.getString("memberProject").orEmpty(), config?.getString("memberClient").orEmpty())
         }.getOrNull()
+        activeApi = api
         setContent {
             MaterialTheme {
                 Surface {
@@ -57,6 +59,7 @@ class MemberActivity : ComponentActivity() {
                         val copy = offline
                         if (copy != null) OfflineView(copy) { offline = null }
                         else MemberScreen(api, member, ::openCopy) {
+                            ChangePush.clear(this@MemberActivity, api, member)
                             Quick.clear(this@MemberActivity)
                             Reminders.clear(this@MemberActivity)
                             member = it
@@ -69,7 +72,11 @@ class MemberActivity : ComponentActivity() {
 
     override fun onStart() { super.onStart(); generation++; active = true }
     override fun onStop() { offline = null; active = false; super.onStop() }
-    override fun onDestroy() { member = null; super.onDestroy() }
+    override fun onDestroy() {
+        activeApi?.let { ChangePush.clear(this, it, member) }
+        member = null
+        super.onDestroy()
+    }
 }
 
 @Composable
@@ -77,6 +84,7 @@ private fun MemberScreen(api: MemberApi, member: Member?, openCopy: () -> Unit, 
     val context = androidx.compose.ui.platform.LocalContext.current
     val token = member?.token
     val view = androidx.compose.ui.platform.LocalView.current
+    var tab by remember(token) { mutableIntStateOf(0) }
     var route by remember { mutableStateOf<Route?>(null) }
     var editing by remember { mutableStateOf<Editor?>(null) }
     var changing by remember { mutableStateOf(false) }
@@ -101,12 +109,14 @@ private fun MemberScreen(api: MemberApi, member: Member?, openCopy: () -> Unit, 
     }
     var courses by remember { mutableStateOf(false) }
     if (courses && token != null) {
+        androidx.activity.compose.BackHandler { courses = false; reload("") }
         CourseScreen(api, token, { Quick.clear(context); Reminders.clear(context) }) { courses = false; reload("") }
         return
     }
     var library by remember { mutableStateOf<Boolean?>(null) }
     val tables = library
     if (tables != null && token != null) {
+        androidx.activity.compose.BackHandler { library = null; reload("") }
         LibraryScreen(api, token, tables, { Quick.clear(context); Reminders.clear(context) }) { library = null; reload("") }
         return
     }
@@ -179,15 +189,30 @@ private fun MemberScreen(api: MemberApi, member: Member?, openCopy: () -> Unit, 
             issue = (e as? MemberError)?.issue ?: Issue.NETWORK
             if (issue == Issue.SESSION || issue == Issue.ELIGIBILITY ||
                 (friend.isEmpty() && issue == Issue.DENIED)) {
+                ChangePush.clear(context, api, member)
                 Quick.clear(context)
                 Reminders.clear(context)
             }
             if (issue == Issue.SESSION) { input = ""; friend = ""; session(null) }
         } finally { loading = false }
     }
-    Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState())
+    Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
+    if (member != null) {
+        TabRow(selectedTabIndex = tab) {
+            listOf("시간표", "수업", "게시판", "내 정보").forEachIndexed { index, title ->
+                Tab(selected = tab == index, onClick = {
+                    if (index == 2) { plan = null; library = false }
+                    else {
+                        if (friend.isNotEmpty()) { input = ""; reload("") }
+                        tab = index
+                    }
+                }, text = { Text(title) })
+            }
+        }
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(key(tab) { rememberScrollState() })
         .padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(if (day == null) "오늘 시간표" else "요일별 시간표", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
+        Text(when { token == null -> "애타"; tab == 1 -> "수업 관리"; tab == 3 -> "내 정보"; day == null -> "오늘 시간표"; else -> "요일별 시간표" }, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
         if (token == null) {
             if (notice.isNotEmpty()) Text(notice)
             if (deleted) Text("회원 탈퇴가 완료되었습니다.")
@@ -219,20 +244,29 @@ private fun MemberScreen(api: MemberApi, member: Member?, openCopy: () -> Unit, 
             OutlinedButton(enabled = !loading, onClick = { password = ""; route = Route.JOIN }) { Text("회원가입") }
             TextButton(enabled = !loading, onClick = { password = ""; route = Route.RESET }) { Text("계정 복구") }
         } else {
+            if (tab == 3) {
+                ChangeControls(api, requireNotNull(member))
+                HorizontalDivider()
+                Text("계정", style = MaterialTheme.typography.titleMedium)
             TextButton(onClick = { notice = ""; day = null; input = ""; reload(""); session(null) }) { Text("로그아웃") }
+            } else if (tab == 1) {
+            Text("친구 시간표", style = MaterialTheme.typography.titleMedium)
             OutlinedTextField(input, { input = it }, label = { Text("팔로우한 친구 아이디") }, singleLine = true)
-            Button(onClick = { reload(input.trim()) }, enabled = input.isNotBlank()) { Text("공개 시간표 보기") }
-            OutlinedButton(onClick = { input = ""; reload("") }) { Text("내 시간표 보기") }
+            Button(onClick = { tab = 0; reload(input.trim()) }, enabled = input.isNotBlank()) { Text("공개 시간표 보기") }
+            OutlinedButton(onClick = { tab = 0; input = ""; reload("") }) { Text("내 시간표 보기") }
+            HorizontalDivider()
+            Text("이번 학기", style = MaterialTheme.typography.titleMedium)
             OutlinedButton(onClick = { plan = null; library = true }) { Text("시간표 만들기 · 전환") }
             OutlinedButton(onClick = { plan = null; courses = true }) { Text("정규 분반 · 강의평") }
-            OutlinedButton(onClick = { plan = null; library = false }) { Text("익명 게시판") }
+            } else {
             if (notice.isNotEmpty()) Text(notice)
             WeekdayPicker(day) {
                 if (day != it) view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
                 day = it
                 reload(friend)
             }
-            Text(if (friend.isEmpty()) "내 시간표" else "친구 시간표 · $friend")
+            if (friend.isNotEmpty()) TextButton(onClick = { input = ""; reload("") }) { Text("친구 시간표 · $friend  /  내 시간표로") }
+            }
         }
 
         if ((token == null || issue == Issue.NETWORK) && !loading) {
@@ -257,21 +291,22 @@ private fun MemberScreen(api: MemberApi, member: Member?, openCopy: () -> Unit, 
             if (token != null) Button(onClick = { reload(friend) }) { Text("다시 시도") }
         }
         plan?.let {
-            if (it.isToday) Text("서울 · " + hm(it.minute))
-            TodayContent(it)
+            if (tab == 0 && it.isToday) Text("서울 · " + hm(it.minute))
+            if (tab == 0) TodayContent(it)
             if (friend.isEmpty() && it.isToday && it.editor != null) {
-                QuickControls(it)
-                ReminderControls(it)
+                if (tab == 3) QuickControls(it)
+                if (tab == 0) ReminderControls(it)
             }
-            if (friend.isEmpty() && it.editor != null) OutlinedButton(onClick = {
+            if (tab == 1 && friend.isEmpty() && it.editor != null) OutlinedButton(onClick = {
                 Quick.clear(context)
                 Reminders.clear(context)
                 editing = it.editor
                 plan = null
             }) { Text("직접 추가 수업 관리") }
-            if (friend.isEmpty() && it.sharing != null) Sharing(it.sharing, ::setSharing)
+            if (tab == 3 && friend.isEmpty() && it.sharing != null) Sharing(it.sharing, ::setSharing)
         }
-        if (member != null) TextButton(onClick = { plan = null; route = Route.ISSUE }) { Text("복구 코드 발급") }
-        if (member != null) TextButton(onClick = { Quick.clear(context); Reminders.clear(context); plan = null; closing = true }) { Text("회원 탈퇴") }
+        if (member != null && tab == 3) TextButton(onClick = { plan = null; route = Route.ISSUE }) { Text("복구 코드 발급") }
+        if (member != null && tab == 3) TextButton(onClick = { ChangePush.clear(context, api, member); Quick.clear(context); Reminders.clear(context); plan = null; closing = true }) { Text("회원 탈퇴") }
+    }
     }
 }
