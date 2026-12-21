@@ -47,6 +47,13 @@ for target, folder, bundle, profile in [
     if folder == 'App':
         assert rights['aps-environment'] == 'production'
         assert info['FirebaseMessagingAutoInitEnabled'] is False
+        key = 'UISupportedInterfaceOrientations'
+        portrait = ['UIInterfaceOrientationPortrait']
+        assert info[key] == portrait and info.get(key + '~iphone', portrait) == portrait
+        assert sorted(info[key + '~ipad']) == sorted([
+            'UIInterfaceOrientationPortrait', 'UIInterfaceOrientationPortraitUpsideDown',
+            'UIInterfaceOrientationLandscapeLeft', 'UIInterfaceOrientationLandscapeRight',
+        ])
         assert 'UIApplicationSceneManifest' in info and 'WindowGroup' in source('App/App.swift')
         ElementTree.parse(base / 'App/Base.lproj' / (info['UILaunchStoryboardName'] + '.storyboard'))
     else:
