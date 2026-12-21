@@ -84,9 +84,9 @@ async function currentEndpoint() {
   } catch { return null; }
 }
 
-export async function submitAppReport({ text, path, ua, standalone, sw }) {
-  const endpoint = await currentEndpoint();
-  const r = await callFn('submitAppReport', { text, path, ua, standalone, sw, ...(endpoint ? { endpoint } : {}) });
+export async function submitAppReport({ text, notifyReply = false }) {
+  const endpoint = notifyReply === true ? await currentEndpoint() : null;
+  const r = await callFn('submitAppReport', { text, ...(endpoint ? { notifyReply: true, endpoint } : {}) });
   if (r.ok && r.data?.id) recordSubmission('appReport', { id: r.data.id, summary: String(text).slice(0, 200) });
   return { ok: r.ok, id: r.data?.id, message: r.message };
 }
@@ -108,7 +108,7 @@ export async function pushEndpoint() { return currentEndpoint(); }
 
 // 스레드 답장 — 익명. ref: {correctionId} | {appReportId} | {contentRef:{type,id}}
 export async function replyToThread(channel, ref, text) {
-  const endpoint = await currentEndpoint();
+  const endpoint = channel === 'app_report' ? null : await currentEndpoint();
   const r = await callFn('replyFeedbackThread', {
     channel, text, ...ref, ...(endpoint ? { endpoint } : {}),
   });

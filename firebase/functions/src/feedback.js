@@ -1,3 +1,4 @@
+import { archiveAvailable } from './lib/archive.js';
 import { createHmac } from 'node:crypto';
 import { onCall } from 'firebase-functions/v2/https';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
@@ -74,7 +75,7 @@ async function lookupContentReports(refs, uid) {
     // note = 관리자가 남긴 자유 문구(있으면). removed 의 delSnap.reason 은 자동삭제 코드라 노출 안 함.
     let outcome = null;
     let note = null;
-    if (!delSnap.empty) { outcome = 'removed'; note = delSnap.docs[0].get('adminNote') ?? null; }
+    if (!delSnap.empty && archiveAvailable(delSnap.docs[0].get('expireAt'))) { outcome = 'removed'; note = delSnap.docs[0].get('adminNote') ?? null; }
     else if (!docSnap.exists) { outcome = 'removed'; } // 작성자 자삭 — 신고자엔 '사라짐'으로 동일
     else if (docSnap.get('reportEditedAt')) { outcome = 'edited'; note = docSnap.get('reportEditNote') ?? null; }
     else if (docSnap.get('reportDismissedAt')) { outcome = 'kept'; note = docSnap.get('reportDismissReason') ?? null; }

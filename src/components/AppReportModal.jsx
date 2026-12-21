@@ -1,38 +1,10 @@
 import { useState } from 'react';
 import { submitAppReport as submitReport } from '../lib/feedback';
-import { isStandalone } from './InstallGate';
 import '../styles/correction.css';
 
-// 기기의 서비스워커·알림 상태를 짧은 한 줄로. "알림이 안 온다" 류 리포트의 첫 단서 —
-// 특히 pushsw 버전(옛 SW 가 새 알림 종류를 조용히 흘리는 경우)과 controller 유무.
-async function collectSwInfo() {
-  const p = [];
-  try {
-    p.push(`perm=${(typeof Notification !== 'undefined' && Notification.permission) || 'n/a'}`);
-    const swc = navigator.serviceWorker;
-    if (!swc) return 'sw=unsupported';
-    p.push(`ctrl=${swc.controller ? 'y' : 'n'}`);
-    const reg = await swc.getRegistration();
-    if (reg) p.push(`wait=${reg.waiting ? 'y' : 'n'}`);
-    const target = swc.controller || reg?.active;
-    if (target) {
-      const v = await new Promise((res) => {
-        const ch = new MessageChannel();
-        ch.port1.onmessage = (e) => res(e.data?.pushSwVersion ?? '?');
-        setTimeout(() => res('to'), 1200);
-        target.postMessage({ type: 'GET_SW_INFO' }, [ch.port2]);
-      });
-      p.push(`pushsw=v${v}`);
-    }
-  } catch { p.push('err'); }
-  return p.join(' ');
-}
-
-// 앱 문제 리포트 — 정보 수정 제안(CorrectionModal, 강의 데이터 오류용)과는 별개 채널.
-// 앱 자체의 버그·오류를 익명으로 접수한다. 진단 정보(경로·기기환경)는 자동 첨부되고
-// 사용자가 편집하지 않는다(제출 시점에 채워 넣을 뿐).
 export default function AppReportModal({ onClose }) {
   const [text, setText] = useState('');
+  const [notifyReply, setNotifyReply] = useState(false);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const [err, setErr] = useState('');
@@ -41,13 +13,7 @@ export default function AppReportModal({ onClose }) {
     const t = text.trim();
     if (t.length < 5) return setErr('무엇이 문제였는지 5자 이상 적어주세요.');
     setBusy(true); setErr('');
-    const r = await submitReport({
-      text: t,
-      path: location.pathname,
-      ua: navigator.userAgent,
-      standalone: isStandalone(),
-      sw: await collectSwInfo(),
-    });
+    const r = await submitReport({ text: t, notifyReply });
     setBusy(false);
     if (!r.ok) return setErr(r.message || '제출에 실패했습니다.');
     setDone(true);
@@ -78,9 +44,13 @@ export default function AppReportModal({ onClose }) {
                 maxLength={500}
               />
             </label>
+            <p className="cor-hint">운영자가 오류 해결을 위해 내용을 확인합니다. 이름·비밀번호·인증 코드와 내부 자료는 적지 마세요. 답변 뒤 15일, 미답변 시 90일이 지나면 월간 정리 대상입니다. 추가 대화가 있으면 마지막 대화 15일 뒤부터 매일 정리 대상입니다.</p>
+            <label><input type="checkbox" checked={notifyReply} disabled={busy} onChange={e => setNotifyReply(e.target.checked)} />
+              [선택] 답변 알림에 동의합니다. 이미 구독한 기기의 푸시 주소로 만든 식별자를 문의에 연결해 정리할 때까지 보관합니다. 알림 설정에서 끌 수 있으며 거부해도 내 피드백에서 확인할 수 있습니다.
+            </label>
             {err && <p className="error-msg">{err}</p>}
             <button className="btn-add btn-block" disabled={busy} onClick={submit}>{busy ? '제출 중…' : '제출하기'}</button>
-            <p className="cor-hint">익명으로 접수됩니다(작성자 정보 미저장). 진단 정보(현재 화면 경로·기기환경·알림 상태)가 함께 전송돼요.</p>
+
           </>
         )}
       </div>

@@ -225,7 +225,7 @@ service cloud.firestore {
       allow write: if false;
     }
     match /deletedContent/{id} {
-      allow read: if isAdmin();
+      allow read: if isAdmin() && resource.data.expireAt is timestamp && request.time < resource.data.expireAt;
       allow write: if false;
     }
     match /courseProfessorRatings/{id} { allow read: if isSignedIn(); allow write: if false; }

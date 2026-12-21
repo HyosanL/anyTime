@@ -1,7 +1,7 @@
 import { FieldPath } from 'firebase-admin/firestore';
 import { db, FieldValue, invalid } from '../lib/context.js';
 import { applyCorrectionRowInternal } from '../corrections.js';
-import { archiveDeleted } from '../lib/archive.js';
+import { archiveAvailable, archiveDeleted } from '../lib/archive.js';
 import { pushFanout } from '../lib/pushFanout.js';
 import { pushFanoutUrl, pushFanoutSecret } from '../lib/secrets.js';
 import { askFeedbackQuestionInternal } from '../feedbackThreads.js';
@@ -405,7 +405,7 @@ async function replyAppReport(uid, payload) {
       const subSnap = await db.collection('pushSubscriptions').doc(subId).get();
       if (subSnap.exists) {
         await pushFanout(pushFanoutUrl.value(), pushFanoutSecret.value(),
-          { kind: 'app_report_reply', title: '📬 문의 답변', body: reply.length > 80 ? `${reply.slice(0, 80)}…` : reply, path: '/' },
+          { kind: 'app_report_reply', title: '📬 문의 답변', body: '내 피드백에서 답변을 확인해 주세요.', path: '/' },
           [{ endpoint: subSnap.get('endpoint'), p256dh: subSnap.get('p256dh'), auth: subSnap.get('auth') }]);
       }
     } catch (e) {
@@ -584,7 +584,7 @@ async function listDeleted() {
   const snap = await db.collection('deletedContent').orderBy('createdAt', 'desc').limit(200).get();
   return {
     status: 'OK',
-    items: snap.docs.map((d) => ({
+    items: snap.docs.filter(d => archiveAvailable(d.get('expireAt'))).map((d) => ({
       id: d.id,
       type: d.get('type'),
       origId: d.get('origId'),
@@ -610,7 +610,7 @@ async function restoreDeleted(uid, payload) {
 
   return db.runTransaction(async (tx) => {
     const archSnap = await tx.get(archRef);
-    if (!archSnap.exists) return { status: 'NOT_FOUND' };
+    if (!archSnap.exists || !archiveAvailable(archSnap.get('expireAt'))) return { status: 'NOT_FOUND' };
     const type = archSnap.get('type');
     const collectionName = RESTORE_COLLECTIONS[type];
     if (!collectionName) return { status: 'BAD_TYPE' };
@@ -636,6 +636,7 @@ async function restoreDeleted(uid, payload) {
     const targetSnap = await tx.get(targetRef);
     if (targetSnap.exists) return { status: 'ALREADY_EXISTS' }; // 이미 같은 id 로 복구됨
 
+    if (!archiveAvailable(archSnap.get('expireAt'))) return { status: 'NOT_FOUND' };
     tx.set(targetRef, snapshot);
     tx.delete(archRef);
     return { status: 'OK' };

@@ -15,24 +15,15 @@ import { subscriptionId, isPushEndpoint } from './lib/pushEndpoint.js';
 export const submitAppReport = onCall(callable({ secrets: [pushFanoutUrl, pushFanoutSecret] }), async (request) => {
   const uid = await requireActive(request);
   await assertUnderLimit(uid, 'submitAppReport');
-  const { text, path, ua, standalone, sw } = request.data ?? {};
+  const { text } = request.data ?? {};
 
   const t = String(text ?? '').trim();
   if (t.length < 5 || t.length > 500) invalid('문제 설명은 5자 이상 500자 이하로 입력하세요.');
-  const p = path != null ? String(path).slice(0, 200) : null;
-  const u = ua != null ? String(ua).slice(0, 300) : null;
-  // 진단: 기기의 서비스워커 상태(버전·컨트롤·알림권한). AppReportModal 이 조립한 짧은 문자열.
-  const s = sw != null ? String(sw).slice(0, 200) : null;
-
-  const { endpoint } = request.data ?? {};
+  const endpoint = request.data?.notifyReply === true ? request.data.endpoint : null;
   const subId = isPushEndpoint(endpoint) ? subscriptionId(endpoint) : null;
 
   const ref = await db.collection('appReports').add({
     text: t,
-    path: p,
-    ua: u,
-    sw: s,
-    standalone: !!standalone,
     status: 'pending',
     subId,
     reply: null,
@@ -45,7 +36,7 @@ export const submitAppReport = onCall(callable({ secrets: [pushFanoutUrl, pushFa
   await adminPush(db, { fanoutUrl: pushFanoutUrl.value(), fanoutSecret: pushFanoutSecret.value() }, {
     kind: 'app_report',
     title: '🐞 새 앱 문제 리포트',
-    body: t.length > 80 ? `${t.slice(0, 80)}…` : t,
+    body: '운영 화면에서 새 문의를 확인해 주세요.',
   });
 
   return { status: 'OK', id: ref.id };
@@ -81,7 +72,7 @@ export const getMyAppReports = onCall(callable(), async (request) => {
   return { status: 'OK', items };
 });
 
-// 앱 리포트 정리(월간) — 답변 후 30일, 방치된 pending 90일 경과분 삭제. 다른 월간 purge 와
+// 앱 리포트 정리(월간) — 답변 후 15일, 방치된 pending 90일 경과분 삭제. 다른 월간 purge 와
 // 같은 크론('0 18 1 * *' UTC = 매월 2일 03:00 KST). 컬렉션이 작아(버그 신고) 전체 스캔 +
 // 메모리 필터 — purgePastMemos 와 같은 패턴(복합색인 불필요).
 export const purgeAppReports = onSchedule({ schedule: '0 18 1 * *', timeZone: 'UTC' }, async () => {

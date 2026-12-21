@@ -78,7 +78,7 @@ export async function askFeedbackQuestionInternal(payload) {
     create = {
       channel,
       appReportId,
-      label: arSnap.get('path') || '앱 문제',
+      label: '앱 문제',
       summary: String(arSnap.get('text') ?? '').slice(0, 200),
     };
     await arSnap.ref.update({ threadId });
@@ -127,7 +127,7 @@ async function notifyQuestion(channel, payload, threadId, label) {
   if (!targets.length) return;
   try {
     await pushFanout(pushFanoutUrl.value(), pushFanoutSecret.value(),
-      { kind: 'feedback_question', title: '💬 피드백 확인 요청', body: `${label} · 관리자가 확인을 요청했어요`, path: '/feedback' },
+      { kind: 'feedback_question', title: '💬 피드백 확인 요청', body: '내 피드백에서 확인 요청을 확인해 주세요.', path: '/feedback' },
       targets);
   } catch (e) {
     console.error('[notifyQuestion] push failed', e);
@@ -186,7 +186,7 @@ export const replyFeedbackThread = onCall(
 
     // 현재 푸시 구독을 스레드 subIds 에 등록(다음 관리자 메시지 때 이 기기에 알림)
     const { endpoint } = d;
-    if (typeof endpoint === 'string' && endpoint.startsWith('https://') && endpoint.length <= 1024) {
+    if (channel !== 'app_report' && typeof endpoint === 'string' && endpoint.startsWith('https://') && endpoint.length <= 1024) {
       await db.collection('feedbackThreads').doc(threadId)
         .update({ subIds: FieldValue.arrayUnion(sha256hex(endpoint)) });
     }
@@ -198,7 +198,7 @@ export const replyFeedbackThread = onCall(
     const burstContinuation = prev && prev.from === 'user' && prev.authorKey === authorKey;
     if (!burstContinuation) {
       await adminPush(db, { fanoutUrl: pushFanoutUrl.value(), fanoutSecret: pushFanoutSecret.value() }, {
-        kind: 'feedback_reply', title: '💬 피드백 답변 도착', body: threadSnap.get('label') || '제출자가 답했어요',
+        kind: 'feedback_reply', title: '💬 피드백 답변 도착', body: '운영 화면에서 답변을 확인해 주세요.',
       });
     }
     return { status: 'OK' };

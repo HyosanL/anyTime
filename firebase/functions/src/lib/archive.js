@@ -2,6 +2,11 @@ import { FieldValue } from './context.js';
 
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 
+export function archiveAvailable(expiry, now = Date.now()) {
+  const ms = typeof expiry?.toMillis === 'function' ? expiry.toMillis() : NaN;
+  return Number.isFinite(ms) && ms > now;
+}
+
 // Port of archive_deleted(): snapshots content that's about to be hard-deleted
 // by a report-threshold breach, for admin recovery. No author identity is
 // ever stored — only "what", never "who" (design doc §4).
