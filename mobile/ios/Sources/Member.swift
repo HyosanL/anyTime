@@ -302,7 +302,10 @@ struct MemberScreen: View {
         load("", secret: password)
     }
 
-    private func stop() {
+    @State private var days = OwnerDays()
+
+    private func stop(keepDays: Bool = false) {
+        if !keepDays { days = OwnerDays() }
         tables = nil
         courses = false
         editing = nil
@@ -347,8 +350,8 @@ struct MemberScreen: View {
         }
     }
 
-    private func load(_ target: String, secret: String? = nil) {
-        stop()
+    private func load(_ target: String, secret: String? = nil, browsing: Bool = false) {
+        stop(keepDays: browsing && friend.isEmpty && target.isEmpty && secret == nil)
         friend = target
         task = Task { @MainActor in
             do {
@@ -363,15 +366,28 @@ struct MemberScreen: View {
                 }
                 guard let token else { throw MemberFailure.session }
                 while !Task.isCancelled {
-                    let result = try await api.fetch(token, friend: target, selected: day)
+                    let start = Int(ProcessInfo.processInfo.systemUptime * 1000)
+                    let minute = Int(Date().timeIntervalSince1970 / 60)
+                    let hit = target.isEmpty ? days.read(day, now: start, minute: minute) : nil
+                    let result: Today
+                    if let hit { result = hit }
+                    else {
+                        result = try await api.fetch(token, friend: target, selected: day)
+                        try Task.checkCancellation()
+                        if target.isEmpty { days.put(result, now: start, minute: minute) }
+                    }
                     try Task.checkCancellation()
                     if target.isEmpty { alerts.reconcile(result) }
                     plan = result
-                    try await Task.sleep(nanoseconds: 60_000_000_000)
+                    let wait = hit == nil ? 60000 : days.remaining(Int(ProcessInfo.processInfo.systemUptime * 1000))
+                    try await Task.sleep(nanoseconds: UInt64(wait) * 1_000_000)
+                    try Task.checkCancellation()
+                    days = OwnerDays()
                     plan = nil
                 }
             } catch {
                 guard !Task.isCancelled else { return }
+                days = OwnerDays()
                 if secret != nil && member == nil { Haptics.signal(.reject) }
                 let issue = error as? MemberFailure ?? .network
                 if (target.isEmpty && issue == .denied) || issue == .eligibility {
@@ -526,9 +542,11 @@ struct MemberScreen: View {
                         Menu("요일 선택 · " + labels[day]) {
                             ForEach(labels.indices, id: \.self) { index in
                                 Button(labels[index]) {
-                                    if day != index { Haptics.signal(.select) }
-                                    day = index
-                                    load(friend)
+                                    if day != index {
+                                        Haptics.signal(.select)
+                                        day = index
+                                        load(friend, browsing: true)
+                                    } else if failure != nil { load(friend) }
                                 }
                             }
                         }

@@ -11,6 +11,30 @@ precondition(cues.accept(.confirm, now: 600))
 precondition(cues.accept(.reject, now: 700))
 precondition(!cues.accept(.reject, now: 720))
 
+var days = OwnerDays()
+var calls = 0
+for selected in [0, 2, 0, 2, 1] {
+    if days.read(selected, now: 1000 + calls, minute: 12) == nil {
+        calls += 1
+        let number = selected == 0 ? 1 : selected
+        let editor = EditableDay(table: "one", day: number, items: [])
+        let plan = try Today(access: .owner, isToday: number == 1, sharing: false, editor: editor,
+                             day: number, minute: 540) { [] }!
+        days.put(plan, now: 1000 + calls, minute: 12)
+    }
+}
+precondition(calls == 2)
+precondition(days.read(2, now: 61000, minute: 12) != nil)
+precondition(days.read(2, now: 61001, minute: 12) == nil)
+let trial = try Today(access: .owner, sharing: false, editor: EditableDay(table: "one", day: 1, items: []),
+                      day: 1, minute: 540) { [] }!
+days.put(trial, now: 70000, minute: 13)
+precondition(days.read(1, now: 70001, minute: 14) == nil)
+days.put(trial, now: 80000, minute: 15)
+let publicDay = try Today(access: .sharedPrimary, day: 1, minute: 540) { [] }!
+days.put(publicDay, now: 80001, minute: 15)
+precondition(days.read(1, now: 80002, minute: 15) == nil)
+
 let rows = try JSONDecoder().decode([Block].self, from: Data(contentsOf: URL(fileURLWithPath: "../fixtures/today.json")))
 func at(_ minute: Int, _ day: Int = 1) -> Today {
     try! Today(access: .owner, day: day, minute: minute) { rows }!

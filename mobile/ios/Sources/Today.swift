@@ -125,6 +125,35 @@ struct EditableDay: Decodable {
     }
 }
 
+// Value scoped to one foreground member screen. Shared responses have no editor.
+struct OwnerDays {
+    private var days: [Int: Today] = [:]
+    private var started = 0
+    private var wallMinute = 0
+
+    func remaining(_ now: Int) -> Int { max(0, min(60000, 60000 - (now - started))) }
+
+    mutating func read(_ day: Int, now: Int, minute: Int) -> Today? {
+        if now < started || remaining(now) == 0 || minute != wallMinute { days.removeAll() }
+        return days[day]
+    }
+
+    mutating func put(_ plan: Today, now: Int, minute: Int) {
+        guard let editor = plan.editor, plan.sharing != nil, (1...7).contains(editor.day) else {
+            days.removeAll()
+            return
+        }
+        _ = read(0, now: now, minute: minute)
+        if let prior = days.values.first,
+           prior.editor?.table != editor.table || prior.sharing != plan.sharing || prior.minute != plan.minute {
+            days.removeAll()
+        }
+        if days.isEmpty { started = now; wallMinute = minute }
+        days[editor.day] = plan
+        if plan.isToday { days[0] = plan }
+    }
+}
+
 struct Today {
     let rows: [Block]
     let minute: Int
