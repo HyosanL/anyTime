@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Bundle,[Parameter(Mandatory)][string]$Bundletool,[string]$KeyFolder,[switch]$CheckOnly)
+param([Parameter(Mandatory)][string]$Bundle,[Parameter(Mandatory)][string]$Bundletool,[string]$KeyFolder,[switch]$CheckOnly,[switch]$ExistingMember)
 $ErrorActionPreference='Stop'
 $id='app.rokafa.anytime'
 $activity='app.rokafa.anytime.TodayActivity'
@@ -27,7 +27,9 @@ function Assert-InternalBundle([string]$path){
  }finally{$zip.Dispose()}
  Write-Output "$id $($m.versionCode) $($m.versionName) $activity $permissions $actual"
 }
-Assert-InternalBundle $Bundle
+if ($ExistingMember) {
+  & "$PSScriptRoot/check-member.ps1" -Bundle $Bundle -Bundletool $Bundletool -ExistingMember -BeforeSigning
+} else { Assert-InternalBundle $Bundle }
 & $java -jar $Bundletool validate "--bundle=$Bundle" | Out-Null
 if($LASTEXITCODE){throw 'Bundle validation failed'}
 if($CheckOnly){return}
@@ -47,5 +49,7 @@ try{
 if($LASTEXITCODE){throw 'Signed bundle verification failed'}
 & $java -jar $Bundletool validate "--bundle=$dest" | Out-Null
 if($LASTEXITCODE){throw 'Bundle validation failed'}
-Assert-InternalBundle $dest
+if ($ExistingMember) {
+  & "$PSScriptRoot/check-member.ps1" -Bundle $dest -Bundletool $Bundletool -ExistingMember
+} else { Assert-InternalBundle $dest }
 Write-Output "Validated $dest"

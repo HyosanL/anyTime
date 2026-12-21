@@ -7,7 +7,15 @@
 ## 개인 내부 테스트 3 후보
 
 - [x] Android 무서명 버전 3 구조와 권한을 검사하고 배포용 검사에서 미설정 번들이 거절됨을 확인했다. iOS 앱과 위젯 번호를 일치시키고 내부 시험 전용 로컬 내보내기 설정을 추가했다. 이후 웹·출시 검사 합계는 19개다.
-- [ ] 공식 Firebase 조회에서 웹 한 개만 확인했다. 회원용 함수 미등록과 플랫폼별 설정 부재로 실제 회원 빌드·업로드를 보류한다. [Play](android/play/README.md)와 [TestFlight](ios/INTERNAL.md)의 기존 자격과 단독 테스터, 번호·서버 연결을 확인한다. 운영 서버와 배포 상태는 변경하지 않았다.
+- [x] 기존 Firebase 프로젝트에 app.rokafa.anytime Android와 iOS 앱을 등록했다. 기존 웹 등록과 서버 함수·계정·데이터·권한은 유지했다. [공개 클라이언트 설정](https://firebase.google.com/docs/projects/api-keys)은 CLI 결과에서 앱·프로젝트·플랫폼을 대조하고 빌드에만 공급했다. 서버 키는 생성하지 않았다.
+- [x] 버전 3은 소유자 한 명의 기존 회원 열람 시험이다. Google Auth가 확인한 회원 ID, 기존 searchSharedUsers의 빈 검색에 적용되는 requireActive, [Firestore 사용자 토큰 규칙](https://firebase.google.com/docs/firestore/use-rest-api)을 적용한다. 빈 검색은 사용자 목록을 읽기 전에 종료된다. 서버 응답의 시각에 맞춰 [문서 일괄 읽기](https://firebase.google.com/docs/firestore/reference/rest/v1/projects.databases.documents/batchGet)와 [조회](https://firebase.google.com/docs/firestore/reference/rest/v1/projects.databases.documents/runQuery)를 사용한다. 오류 발생 시 다른 경로로 재시도하지 않는다. 기존 권한으로 확인한 본인 확정 시간표와 게시판만 표시한다. getPost는 view=false로 호출한다. 자격 확인 실패 시 재확인 화면은 별도다.
+- [x] Android 단위 검사 30개와 Release 32개를 통과했다. 기존 업로드 인증서로 서명한 227개 항목과 번들 구조를 확인했다. 버전 3 SHA-256은 `794949C01AA7C3611D355B201EF0E02ADFCD2874331959FD55BF76B7F591D1C2`다. [Play](android/play/README.md)와 [TestFlight](ios/INTERNAL.md)로의 실제 업로드는 공통 담당자가 진행한다.
+- [ ] 소유자 실기기에서 신규·업데이트 설치, 실제 로그인, 앱 키 제한, 학기·분반과 교시·직접 입력 수업, 공강, 게시판 권한 거부와 갱신, 기기 잠금, 로그아웃, 위젯과 로컬 수업 알림을 확인한다. iOS는 구문만 확인했다. 실제 로그인·기기 사용과 스토어 배포 결과는 여기서 확인하지 않았다.
+- [ ] 쓰기, 친구 공유, 게시판 첨부·신고·숨김, 강의평, 원격 푸시, 가입·계정 복구·탈퇴는 전체 회원판의 별도 검증 대상이다. 내부 열람 시험에서 해당 메뉴를 숨겼다. 기존 서비스는 유지한다. 새 Functions·트리거는 배포하지 않았다. [사용량별 비용](https://firebase.google.com/docs/projects/billing/firebase-pricing-plans)과 기존 보안 규칙을 대조한 뒤 별도로 전환한다.
+
+### 전력과 발열 측정 범위
+
+합성 시간 진행에서 게시판·강의평에 30번의 1분 주기를 주면 자동 읽기는 최대 3번으로 제한된다. 권한 창은 60초 그대로이고 만료 후 내용을 숨긴다. 내부 시험 시간표는 요청 1회 후 수동 갱신한다. 빈 날 서울 18시부터 자정까지 360회 분 단위 갱신 대신 자정에 1회 만료를 예약한다. 수업이 남아 있을 때는 분 단위 표시를 유지한다. iOS 임시 연결은 쿠키·인증 저장소 없이 재사용하고 두 앱 모두 첨부 디코딩 크기를 표시 폭에 맞춰 제한했다. 단일 열람에 여러 API 호출이 포함되므로 위 수치는 통신량이나 요금 절감률이 아니다. 실제 발열·전력과 서버 과금 변화는 미측정이다.
 
 ## 게시판·첨부·알림 출시 점검
 
