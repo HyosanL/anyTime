@@ -111,13 +111,13 @@ fun ChangeControls(api: MemberApi, member: Member) {
         if (it) ChangePush.enable(context, api, member)
     }
     Text("시간표 변경 알림", style = MaterialTheme.typography.titleMedium)
-    Text("마지막으로 등록한 기기 한 대에서 로그인 중인 동안만 받습니다. 과목과 장소는 표시되지 않습니다.")
+    Text("[선택] 시간표 변경 알림을 위해 기기 푸시 토큰과 임시 식별자를 서버에 등록합니다. 로그인 중 최대 1시간 사용합니다. 끄거나 로그아웃하면 등록 해제를 요청합니다. 연결 실패 시 만료된 기록은 다음 변경·재등록·계정 삭제까지 남을 수 있습니다. 거부해도 시간표를 이용할 수 있습니다. 마지막 기기 한 대만 받습니다.")
     OutlinedButton(enabled = !ChangePush.busy, onClick = {
         if (ChangePush.enabled) ChangePush.clear(context, api, member)
         else if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             permission.launch(Manifest.permission.POST_NOTIFICATIONS)
         else ChangePush.enable(context, api, member)
-    }) { Text(if (ChangePush.enabled) "변경 알림 끄기" else "변경 알림 켜기") }
+    }) { Text(if (ChangePush.enabled) "변경 알림 끄기" else "동의하고 변경 알림 켜기") }
     if (ChangePush.status.isNotEmpty()) Text(ChangePush.status)
     val unavailable = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     androidx.compose.material3.TextButton(onClick = {

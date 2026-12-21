@@ -28,6 +28,7 @@ fun AccessScreen(api: MemberApi, member: Member?, route: Route, finish: (String)
     val context = LocalContext.current
     val issue = route == Route.ISSUE
     val join = route == Route.JOIN
+    var accepted by remember(route) { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState())
         .padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text(route.title, style = MaterialTheme.typography.headlineMedium)
@@ -38,13 +39,17 @@ fun AccessScreen(api: MemberApi, member: Member?, route: Route, finish: (String)
             return@Column
         }
         Text(when (route) {
-            Route.JOIN -> "가입 코드와 현재 위치로 회원 자격을 확인합니다. 가입을 누르면 위치를 한 번 전송합니다."
+            Route.JOIN -> "계정 생성·인증에 아이디와 비밀번호를 사용하고 가입 코드는 자격 확인에 사용합니다. 아이디와 인증 정보는 탈퇴 또는 장기 미인증 정리까지 유지합니다. 입력하지 않으면 가입할 수 없습니다."
             Route.ISSUE -> "현재 비밀번호로 확인합니다. 새 코드는 90일간 한 번만 사용할 수 있고 이전 코드는 즉시 만료됩니다."
             Route.RESET -> "로그인 후 발급해 둔 일회용 코드로 새 비밀번호를 설정합니다. 이전 세션이 종료됩니다. 코드가 없으면 지원팀에 문의하세요. 비밀번호와 코드는 보내지 마세요."
         })
         if (!join) Text("계정 지원 · rokafaapp@gmail.com")
         OutlinedButton(enabled = !busy, onClick = { finish("") }) { Text("돌아가기") }
-        if (join && !SignupLocationPermission()) return@Column
+        if (join && error.isNotEmpty()) Text(error)
+        if (join) {
+            LocationChoice(accepted, busy) { accepted = it }
+            if (!accepted || !SignupLocationPermission()) return@Column
+        }
         if (!issue) {
             OutlinedTextField(name, { name = it }, enabled = !busy, singleLine = true,
                 label = { Text("아이디 · 영문, 숫자, 밑줄 3~20자") })
@@ -57,8 +62,9 @@ fun AccessScreen(api: MemberApi, member: Member?, route: Route, finish: (String)
             visualTransformation = PasswordVisualTransformation())
         if (!issue) OutlinedTextField(again, { again = it }, enabled = !busy, singleLine = true,
             label = { Text("비밀번호 확인") }, visualTransformation = PasswordVisualTransformation())
-        if (error.isNotEmpty()) Text(error)
+        if (!join && error.isNotEmpty()) Text(error)
         Button(enabled = !busy && secret.isNotEmpty(), onClick = {
+            if (join && !accepted) return@Button
             if (!issue && !validInput(name, secret, again, code, join)) {
                 error = "아이디와 코드 형식, 비밀번호 길이와 일치 여부를 확인해 주세요."
                 return@Button
@@ -94,7 +100,7 @@ fun AccessScreen(api: MemberApi, member: Member?, route: Route, finish: (String)
                     throw e
                 } catch (e: Exception) {
                     error = (e as? MemberError)?.issue?.messageKo ?: Issue.NETWORK.messageKo
-                } finally { busy = false }
+                } finally { busy = false; accepted = false }
             }
         }) {
             Text(if (busy) "처리 중…" else when (route) {

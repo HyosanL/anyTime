@@ -22,10 +22,11 @@ struct AccessScreen: View {
     @State private var message = ""
     @State private var operation: Task<Void, Never>?
 
+    @State private var accepted = false
     private var busy: Bool { operation != nil || location.busy }
 
     private func submit() {
-        guard !busy else { return }
+        guard !busy, route != .join || accepted else { return }
         message = ""
         guard route == .issue || validInput(name, secret, again, code, join: route == .join) else {
             message = "아이디와 코드 형식, 비밀번호 길이와 일치 여부를 확인해 주세요."
@@ -35,6 +36,7 @@ struct AccessScreen: View {
         let proof = code
         if route == .join {
             location.begin { point in
+                accepted = false
                 secret = ""
                 code = ""
                 again = ""
@@ -80,7 +82,8 @@ struct AccessScreen: View {
             } else {
                 switch route {
                 case .join:
-                    Text("가입 코드와 현재 위치로 회원 자격을 확인합니다. 가입을 누르면 위치를 한 번 전송합니다.")
+                    Text("계정 생성·인증에 아이디와 비밀번호를 사용하고 가입 코드는 자격 확인에 사용합니다. 아이디와 인증 정보는 탈퇴 또는 장기 미인증 정리까지 유지합니다. 입력하지 않으면 가입할 수 없습니다.")
+                    LocationChoice(accepted: $accepted)
                 case .reset:
                     Text("미리 발급받은 일회용 코드를 사용합니다. 이전 세션은 종료됩니다. 코드가 없으면 지원팀에 문의하세요. 비밀번호와 코드는 보내지 마세요.")
                 case .issue:
@@ -98,7 +101,7 @@ struct AccessScreen: View {
                 if !location.message.isEmpty { Text(location.message) }
                 Button(route == .join ? "현재 위치 확인 후 가입" :
                     (route == .issue ? "기존 코드 폐기 후 발급" : "비밀번호 재설정"), action: submit)
-                    .disabled(secret.isEmpty)
+                    .disabled(secret.isEmpty || (route == .join && !accepted))
                 if busy { ProgressView("처리 중…") }
             }
         }.disabled(busy)

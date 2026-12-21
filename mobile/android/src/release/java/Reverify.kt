@@ -39,6 +39,15 @@ internal suspend fun locate(context: Context): Location = withTimeout(20000) {
 }
 
 @Composable
+internal fun LocationChoice(accepted: Boolean, busy: Boolean, change: (Boolean) -> Unit) {
+    Text("가입·자격 재확인 때 정확한 위치(위도·경도)를 한 번 서버로 보내 허용 구역인지 확인합니다. 좌표는 판정에만 쓰고 회원 기록에는 저장하지 않습니다. 마지막 확인 시각은 다음 확인 또는 계정 삭제까지 보관합니다. 거부하면 가입이나 자격 갱신이 제한됩니다. 기기 설정에서 권한을 끄고 지원 창구에 철회·삭제를 요청할 수 있습니다.")
+    androidx.compose.material3.TextButton(enabled = !busy, onClick = { change(!accepted) }) {
+        androidx.compose.material3.Checkbox(checked = accepted, onCheckedChange = null)
+        Text("[필수] 이번 자격 확인을 위한 개인위치정보 수집·이용에 동의합니다.")
+    }
+}
+
+@Composable
 fun SignupLocationPermission(): Boolean {
     val context = LocalContext.current
     val fine = Manifest.permission.ACCESS_FINE_LOCATION
@@ -65,11 +74,14 @@ fun Reverify(api: MemberApi, token: String, success: () -> Unit) {
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         if (it[fine] != true) problem = Issue.LOCATION
     }
-    Text("자격 재확인에만 현재 위치를 한 번 전송합니다. 권한을 허용한 뒤 다시 눌러 주세요.")
-    Button(enabled = !busy, onClick = {
+    var accepted by remember { mutableStateOf(false) }
+    LocationChoice(accepted, busy) { accepted = it }
+    Button(enabled = accepted && !busy, onClick = {
+        if (!accepted || busy) return@Button
         if (context.checkSelfPermission(fine) != PackageManager.PERMISSION_GRANTED) {
             permission.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, fine))
         } else {
+            accepted = false
             busy = true
             problem = null
             scope.launch {

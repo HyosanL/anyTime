@@ -21,6 +21,18 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.*
 
+@Composable
+private fun PrivacySummary() {
+    var open by remember { mutableStateOf(false) }
+    TextButton(onClick = { open = !open }) { Text(if (open) "개인정보 안내 닫기" else "개인정보 처리 안내") }
+    if (open) {
+        Text("회원 인증과 개인 시간표를 위해 아이디·인증 정보·수업 및 설정을 처리합니다. 가입과 자격 갱신에만 위치 확인을 요청합니다. 시간표는 가입 시 비공개입니다.")
+        Text("시간표 공유, 기기 보관과 알림은 선택입니다. 내 정보에서 공유와 알림을 끄거나 저장본을 지울 수 있습니다. 위젯에 표시한 시간은 기기를 보는 다른 사람도 볼 수 있습니다.")
+        Text("인증과 저장에는 Google Firebase를, 첨부 처리에는 Cloudflare를 이용합니다. 원격 알림을 켜면 Google FCM을 사용하며 iPhone에서는 Apple을 통해 전달합니다.")
+        Text("내 정보에서 탈퇴하면 계정과 개인 시간표가 삭제됩니다. 게시물·강의평·첨부 등은 남을 수 있으니 먼저 삭제하세요. 열람·정정·삭제·처리정지와 동의 철회는 계정 지원 창구로 요청하세요. 비밀번호와 복구 코드는 보내지 마세요.")
+    }
+}
+
 class MemberActivity : ComponentActivity() {
     private var generation by mutableIntStateOf(0)
     private var active by mutableStateOf(false)
@@ -226,6 +238,7 @@ private fun MemberScreen(api: MemberApi, member: Member?, openCopy: () -> Unit, 
         if (token == null) {
             if (notice.isNotEmpty()) Text(notice)
             if (deleted) Text("회원 탈퇴가 완료되었습니다.")
+            PrivacySummary()
             val passwordFocus = remember { FocusRequester() }
             val focus = androidx.compose.ui.platform.LocalFocusManager.current
             fun signIn() {
@@ -267,6 +280,7 @@ private fun MemberScreen(api: MemberApi, member: Member?, openCopy: () -> Unit, 
             TextButton(enabled = !loading, onClick = { password = ""; route = Route.RESET }) { Text("계정 복구") }
         } else {
             if (tab == 3) {
+                PrivacySummary()
                 ChangeControls(api, requireNotNull(member))
                 HorizontalDivider()
                 Text("계정", style = MaterialTheme.typography.titleMedium)

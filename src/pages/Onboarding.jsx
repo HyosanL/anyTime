@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { signup, login, getPosition, normalizeCode, CODE_INPUT_PROPS } from '../lib/auth';
+import LocationChoice from '../components/LocationChoice';
 import LocationHelp from '../components/LocationHelp';
 import Turnstile from '../components/Turnstile';
 
@@ -25,6 +26,7 @@ export default function Onboarding() {
   const [submitting, setSubmitting] = useState(false);
   const [geoFailed, setGeoFailed] = useState(false); // 위치 실패 → 권한 안내 링크 노출
   const [showGeoHelp, setShowGeoHelp] = useState(false);
+  const [accepted, setAccepted] = useState(false);
   const [tsToken, setTsToken] = useState('');
 
   function resetTurnstile() {
@@ -34,6 +36,7 @@ export default function Onboarding() {
 
   async function handleSubmit(e) {
     e.preventDefault();
+    if (!accepted || submitting) return;
     setError('');
     setGeoFailed(false);
     setSubmitting(true);
@@ -66,6 +69,7 @@ export default function Onboarding() {
     } catch (err) {
       setError(err.message || STATUS_MSG.ERROR);
     } finally {
+      setAccepted(false);
       setSubmitting(false);
       setStatus('');
     }
@@ -118,6 +122,8 @@ export default function Onboarding() {
           />
         </label>
 
+        <p>계정 생성·인증에 아이디와 비밀번호를 사용하고 가입 코드는 자격 확인에 사용합니다. 아이디와 인증 정보는 탈퇴 또는 장기 미인증 정리까지 유지합니다. 입력하지 않으면 가입할 수 없습니다. 자동 가입 방지 과정에서 Cloudflare가 IP 주소와 기기 정보를 처리할 수 있습니다.</p>
+        <LocationChoice checked={accepted} disabled={submitting} onChange={setAccepted} />
         <Turnstile onToken={setTsToken} />
 
         <div className="auth-actions">
@@ -129,7 +135,7 @@ export default function Onboarding() {
             </button>
           )}
 
-          <button type="submit" className="btn-add btn-block btn-lg" disabled={submitting}>
+          <button type="submit" className="btn-add btn-block btn-lg" disabled={submitting || !accepted}>
             {submitting ? '진행 중…' : '가입하기'}
           </button>
         </div>

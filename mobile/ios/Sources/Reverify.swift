@@ -62,22 +62,35 @@ final class Reverification: NSObject, ObservableObject, CLLocationManagerDelegat
     }
 }
 
+struct LocationChoice: View {
+    @Binding var accepted: Bool
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("가입·자격 재확인 때 정확한 위치(위도·경도)를 한 번 서버로 보내 허용 구역인지 확인합니다. 좌표는 판정에만 쓰고 회원 기록에는 저장하지 않습니다. 마지막 확인 시각은 다음 확인 또는 계정 삭제까지 보관합니다. 거부하면 가입이나 자격 갱신이 제한됩니다. 기기 설정에서 권한을 끄고 지원 창구에 철회·삭제를 요청할 수 있습니다.")
+            Toggle("[필수] 이번 자격 확인을 위한 개인위치정보 수집·이용에 동의합니다.", isOn: $accepted)
+        }
+    }
+}
+
 struct Reverify: View {
     let api: MemberAPI
     let token: String
     let success: () -> Void
     @StateObject private var check = Reverification()
+    @State private var accepted = false
 
     var body: some View {
         VStack(alignment: .leading) {
-            Text("자격 재확인에만 현재 위치를 한 번 전송합니다.")
+            LocationChoice(accepted: $accepted).disabled(check.busy)
             Button("현재 위치로 자격 재확인") {
+                guard accepted else { return }
                 check.begin { point in
+                    accepted = false
                     try await api.reverify(token, lat: point.latitude, lng: point.longitude)
                     try Task.checkCancellation()
                     success()
                 }
-            }.disabled(check.busy)
+            }.disabled(check.busy || !accepted)
             Text(check.message)
         }.onDisappear { check.cancel() }
     }

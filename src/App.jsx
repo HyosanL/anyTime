@@ -11,6 +11,7 @@ import ErrorBoundary from './components/ErrorBoundary';
 import InstallGate from './components/InstallGate';
 import PushPrompt from './components/PushPrompt';
 import UpdatePrompt from './components/UpdatePrompt';
+import LocationChoice from './components/LocationChoice';
 import LocationHelp from './components/LocationHelp';
 import TabBar from './components/TabBar';
 
@@ -47,9 +48,14 @@ function GeoVerifyButton({ onDone, label }) {
   const [msg, setMsg] = useState('');
   const [geoFailed, setGeoFailed] = useState(false); // 위치 실패 → 권한 안내 링크 노출
   const [showGeoHelp, setShowGeoHelp] = useState(false);
+  const [review, setReview] = useState(false);
+  const [accepted, setAccepted] = useState(false);
   async function go() {
+    if (!review || !accepted || busy) return;
+    setAccepted(false);
     setBusy(true); setMsg('위치 확인 중…');
-    const r = await verifyGeo();
+    const r = await verifyGeo().catch(() => 'ERROR');
+    if (r === 'OK') setReview(false);
     setBusy(false);
     setGeoFailed(r === 'NO_LOCATION');
     if (r === 'OK') { setMsg('인증됨'); onDone?.(); }
@@ -57,7 +63,11 @@ function GeoVerifyButton({ onDone, label }) {
   }
   return (
     <span>
-      <button className="btn-add" disabled={busy} onClick={go}>{label || '위치 확인'}</button>
+      {review ? <>
+        <LocationChoice checked={accepted} disabled={busy} onChange={setAccepted} />
+        <button className="btn-add" disabled={busy || !accepted} onClick={go}>이번 위치 확인</button>
+        <button className="link-btn" disabled={busy} onClick={() => { setAccepted(false); setReview(false); }}>취소</button>
+      </> : <button className="btn-add" onClick={() => setReview(true)}>{label || '위치 확인'}</button>}
       {msg && <span className="muted" style={{ marginLeft: 8, fontSize: '0.8rem' }}>{msg}</span>}
       {geoFailed && (
         <button type="button" className="link-btn" onClick={() => setShowGeoHelp(true)}>

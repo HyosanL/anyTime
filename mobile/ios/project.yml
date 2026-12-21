@@ -13,6 +13,8 @@ targets:
     sources:
       - Sources
       - Solo
+      - path: PrivacyInfo.xcprivacy
+        buildPhase: resources
       - path: ../fixtures/today.json
         buildPhase: resources
     settings:
