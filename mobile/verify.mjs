@@ -4,6 +4,40 @@ import assert from 'node:assert/strict'
 import { runInNewContext } from 'node:vm'
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8')
+// Both supported app targets must launch through SwiftUI. The archived Store
+// app has a separate UIKit entry point that must never be linked here.
+for (const [spec, entry] of [['project.yml', 'Sources/SchoolApp.swift'], ['internal.yml', 'Internal/PreviewApp.swift']]) {
+  const project = read('ios/' + spec)
+  assert.match(project, /INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES/)
+  assert.doesNotMatch(project, /\bStore\b|UIApplicationMain/)
+  assert.match(read('ios/' + entry), /@main\s+struct \w+: App [\s\S]*WindowGroup\s*\{/)
+}
+const { readdirSync: swiftFiles } = await import('node:fs')
+for (const dir of ['Sources', 'Solo', 'Internal']) {
+  for (const name of swiftFiles(new URL('ios/' + dir + '/', import.meta.url), { recursive: true })) {
+    if (!name.endsWith('.swift')) continue
+    const source = read('ios/' + dir + '/' + name.replaceAll('\\', '/'))
+    assert.doesNotMatch(source, /UIApplicationMain|@main\s+(?:final\s+)?class/)
+    if (!['SchoolApp.swift', 'PreviewApp.swift'].includes(name)) assert.doesNotMatch(source, /@main/)
+  }
+}
+assert.match(read('android/build.gradle'), /release\.java\.srcDir\(solo \? '\.\.\/solo\/android' : '\.\.\/solo\/off'\)/)
+assert.doesNotMatch(read('ios/project.yml'), /ANYTIME_SOLO/)
+for (const file of ['solo/android/Solo.kt', 'ios/Solo/Solo.swift']) {
+  const source = read(file)
+  assert.equal(source.match(/https:\/\/[^"]+/g)?.join(), 'https://aceteam.rokafa.app/api/solo-diagnostics')
+  for (const field of ['X-Ace-Consent', 'solo-v1', 'application/json', 'POST']) assert.ok(source.includes(field))
+  assert.doesNotMatch(source, /Authorization|Bearer|password|username|\.token|latitude|longitude/)
+  if (file.endsWith('.swift')) {
+    assert.match(source, /^#if ANYTIME_SOLO && !DEBUG/)
+    assert.match(source, /httpCookieStorage = nil/)
+    assert.match(source, /urlCredentialStorage = nil/)
+    assert.match(source, /delegate: NoRedirect\(\)/)
+  } else {
+    assert.match(source, /instanceFollowRedirects = false/)
+    assert.match(source, /CookieHandler.getDefault\(\) != null/)
+  }
+}
 const web = read('../src/lib/nextClass.js')
 const normalizer = web.slice(web.indexOf('export function computeBlocks'), web.indexOf('// 블록 목록'))
 const gap = Number(web.match(/const MERGE_GAP_MIN = (\d+)/)[1])
