@@ -7,6 +7,7 @@ import {
 } from 'firebase/auth';
 import { auth, authFunctions } from '../firebase';
 import { callFn } from './functions.js';
+import { detachPush } from './push';
 
 // 아이디 → 합성 이메일 매핑. Firebase Auth 는 이메일/비번 로그인만 지원.
 export function synthEmail(username) {
@@ -79,13 +80,8 @@ export async function login(username, password) {
   return signInWithEmailAndPassword(auth, synthEmail(username), password);
 }
 
-// 로그인 실패 뒤에만 부른다. 확인에 실패하면 false — 기본 안내 문구가 나간다.
-export async function wasPurged(username) {
-  const r = await callFn('checkPurged', { username: username.trim() }, authFunctions, { timeout: 8000 });
-  return r.data?.purged === true;
-}
-
 export async function logout() {
+  await detachPush();
   await signOut(auth);
 }
 
@@ -97,9 +93,7 @@ export async function changePassword(newPassword) {
 }
 
 // 회원 탈퇴: 비번 재확인 후 서버에서 계정 삭제(users 서브트리 + Auth 계정).
-// deleteAccount Cloud Function 은 비번을 다시 검증하지 않는다(Admin SDK 로 해시
-// 비교할 방법이 없음) — 대신 클라이언트에서 reauthenticateWithCredential 로 먼저
-// 재인증해, 옛 'BAD_PASSWORD' 두 갈래 UX 를 그대로 재현한다.
+// 웹에서 비밀번호를 재확인하고 서버에서도 토큰 취소 여부와 최근 인증 시각을 검사한다.
 // 반환 status: 'OK' | 'BAD_PASSWORD' | 'UNAUTH' | 'ERROR'
 export async function deleteAccount(password) {
   const user = auth.currentUser;
@@ -109,6 +103,8 @@ export async function deleteAccount(password) {
   } catch {
     return 'BAD_PASSWORD';
   }
+  await detachPush();
+  if (auth.currentUser?.uid !== user.uid) return 'UNAUTH';
   const r = await callFn('deleteAccount', {}, authFunctions);
   return r.ok ? 'OK' : 'ERROR';
 }

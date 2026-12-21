@@ -1,3 +1,4 @@
+import { verifySession } from './mobileToday.js';
 // Port of: supabase/functions/signup, supabase/functions/delete-account,
 // db/schema.sql's geo_verify/verify_gate/haversine_m/set_signup_code/
 // purge_expired_accounts/is_admin (design doc §2, §3).
@@ -64,11 +65,19 @@ function assertGeoConfigured(secrets) {
 // partway, the account is already unable to log back in, which is the
 // security invariant that matters most; a stray Firestore doc can be cleaned
 // up by an admin. Shared by deleteAccount and purgeExpiredAccounts.
+async function dropAdminSubscriptions(uid) {
+  const rows = await db.collection('adminPushSubscriptions').where('uid', '==', uid).get();
+  await Promise.all(rows.docs.map(doc => doc.ref.delete({ lastUpdateTime: doc.updateTime })));
+}
+
 export async function deleteUserFully(uid) {
   await auth.deleteUser(uid).catch((e) => {
     if (e.code !== 'auth/user-not-found') throw e;
   });
-  await db.recursiveDelete(db.collection('users').doc(uid));
+  await Promise.all([
+    db.recursiveDelete(db.collection('users').doc(uid)),
+    dropAdminSubscriptions(uid),
+  ]);
 }
 
 // Signup is a signed-out join-code and geofence gate. Review App Check
@@ -164,8 +173,8 @@ export const signup = onCall(callable({ region: REGION, secrets: [turnstileSecre
       });
     });
   } catch (e) {
-    await auth.deleteUser(created.uid).catch((rollbackErr) => {
-      console.error('[signup] rollback deleteUser failed', created.uid, rollbackErr);
+    await auth.deleteUser(created.uid).catch(() => {
+      console.error('[signup] rollback deleteUser failed');
     });
     throw e;
   }
@@ -173,35 +182,27 @@ export const signup = onCall(callable({ region: REGION, secrets: [turnstileSecre
   return { status: 'OK', username };
 });
 
-// 로그인에 실패한 아이디가 장기 미인증으로 삭제된 것인지 알려준다. 로그인 전 호출이라 공개 함수.
-// 같은 아이디로 다시 가입한 계정이 있으면 false(비밀번호를 틀린 것이다).
-export const checkPurged = onCall(callable({ region: REGION }), async (request) => {
-  const username = String(request.data?.username ?? '').trim().toLowerCase();
-  if (!USERNAME_RE.test(username)) return { purged: false };
-  const ip = request.rawRequest?.ip;
-  if (ip) await assertUnderLimit(`ip_${createHash('sha256').update(ip).digest('hex').slice(0, 16)}`, 'checkPurged');
-  // 비밀번호만 틀린 흔한 경우는 여기서 끝난다(Firestore 읽기 0회).
-  const exists = await auth.getUserByEmail(`${username}@anytime.app`).then(() => true, (e) => {
-    if (e.code === 'auth/user-not-found') return false;
-    throw e;
-  });
-  if (exists) return { purged: false };
-  const hit = await db.collection('accountPurgeLog').where('usernameLower', '==', username).limit(1).get();
-  return { purged: !hit.empty };
-});
+// Preserve old clients without revealing account history before authentication.
+export const checkPurged = onCall(callable({ region: REGION }), async () => ({ purged: false }));
 
-// The old Edge Function re-verified the caller's password (via
-// signInWithPassword against GoTrue) before deleting. There is no Admin SDK
-// equivalent for verifying a password against Firebase's own hash — doing so
-// would mean a second REST call to Identity Toolkit with a Web API key, which
-// isn't part of this migration's secret set. request.auth already proves a
-// live, unexpired ID token, so that check is dropped here; a client-side
-// reauthenticateWithCredential() immediately before this call is the standard
-// Firebase-native way to restore the "confirm password" UX if still wanted.
+export function recentPassword(claims, now) {
+  const age = now - claims.auth_time * 1000;
+  if (claims.firebase?.sign_in_provider !== 'password' || !Number.isFinite(age) || age < -30000 || age > 120000) {
+    throw new HttpsError('unauthenticated', '비밀번호를 다시 확인해 주세요.');
+  }
+}
+
+export async function closeAccount(request, uid, identity, remove, now) {
+  if (request.data && Object.keys(request.data).length) invalid('탈퇴 요청을 확인해 주세요.');
+  const claims = await verifySession(request, uid, identity);
+  recentPassword(claims, now);
+  await remove(uid);
+  return { status: 'OK' };
+}
+
 export const deleteAccount = onCall(callable({ region: REGION }), async (request) => {
   const uid = requireAuth(request);
-  await deleteUserFully(uid);
-  return { status: 'OK' };
+  return closeAccount(request, uid, auth, deleteUserFully, Date.now());
 });
 
 // geo_verify: unlike signup, "missing location" and "outside radius" were
@@ -264,6 +265,7 @@ export const syncAdminClaim = onDocumentUpdated({ document: 'users/{uid}', regio
   if (!before || !after) return;
   if (before.isAdmin === after.isAdmin) return;
   await auth.setCustomUserClaims(event.params.uid, { admin: after.isAdmin === true });
+  if (!after.isAdmin) await dropAdminSubscriptions(event.params.uid);
 });
 
 // purge_expired_accounts, run monthly. Old schedule was pg_cron
@@ -302,31 +304,8 @@ export const purgeExpiredAccounts = onSchedule(
     }
 
     const results = await Promise.allSettled(targets.map((doc) => deleteUserFully(doc.id)));
-    let deleted = 0;
-    let failed = 0;
-    for (let i = 0; i < results.length; i++) {
-      const doc = targets[i];
-      if (results[i].status === 'rejected') {
-        failed++;
-        console.error('[purgeExpiredAccounts] failed uid=', doc.id, results[i].reason);
-        continue;
-      }
-      deleted++;
-      // 삭제 감사 기록 — 누가(아이디) 언제 마지막으로 인증했고 언제 지워졌는지만 남긴다.
-      // 게시물·IP 등 활동 정보는 남기지 않는다(익명성). 관리자 전용(Rules: 클라이언트 접근 없음).
-      const entry = {
-        uid: doc.id,
-        username: doc.get('username') ?? null,
-        usernameLower: doc.get('username')?.toLowerCase() ?? null,
-        lastGeoVerifiedAt: doc.get('geoVerifiedAt') ?? null,
-        reason: 'geo-expired',
-        deletedAt: FieldValue.serverTimestamp(),
-      };
-      console.log('[purgeExpiredAccounts] deleted', JSON.stringify({ uid: entry.uid, username: entry.username }));
-      await db.collection('accountPurgeLog').add(entry).catch((e) => {
-        console.error('[purgeExpiredAccounts] audit write failed uid=', doc.id, e);
-      });
-    }
+    const failed = results.filter(r => r.status === 'rejected').length;
+    const deleted = results.length - failed;
     console.log('[purgeExpiredAccounts] summary', JSON.stringify({
       cutoff: cutoff.toISOString(), candidates: expiredSnap.size, deleted, failed, skippedAdmins,
     }));

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { login, wasPurged } from '../lib/auth';
+import { login } from '../lib/auth';
 
 export default function Login() {
   const navigate = useNavigate();
@@ -26,9 +26,7 @@ export default function Login() {
       } else if (code === 'auth/network-request-failed') {
         setError('네트워크 오류입니다. 연결을 확인하고 다시 시도하세요.');
       } else {
-        setError(await wasPurged(username)
-          ? '오랫동안 위치 인증을 하지 않아 삭제된 계정입니다. 다시 가입해 주세요. 이전 시간표와 성적 기록은 복구할 수 없습니다.'
-          : '아이디 또는 비밀번호가 올바르지 않습니다.');
+        setError('아이디 또는 비밀번호를 확인해 주세요. 장기 미인증으로 정리된 계정은 재가입이 필요합니다.');
       }
     } finally {
       setSubmitting(false);

@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { deleteAccount, closeAccount } from '../src/auth.js';
 import { issue, redeem, recentPassword, issueMobileRecovery, closeMobile, deleteMobileAccount } from '../src/mobileRecovery.js';
 
 const now = Date.UTC(2026, 0, 1);
@@ -99,4 +100,10 @@ test('mobile deletion only removes the recently authenticated account', async ()
   assert.deepEqual(calls, []);
   await closeMobile(request, 'self', identity, remove, now);
   assert.deepEqual(calls, ['self']);
+});
+
+test('web and native deletion share the same revocation and fresh password gate', async () => {
+  assert.equal(closeMobile, closeAccount);
+  await assert.rejects(deleteAccount.run({}), { code: 'unauthenticated' });
+  await assert.rejects(deleteAccount.run({ auth: { uid: 'sample' }, rawRequest: { headers: {} } }), { code: 'unauthenticated' });
 });

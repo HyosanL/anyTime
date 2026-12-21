@@ -86,6 +86,19 @@ export async function enablePush() {
   }
 }
 
+export async function detachPush() {
+  try { localStorage.removeItem(WATCHED_KEY); } catch { /* unavailable */ }
+  const clear = async () => {
+    if (!('caches' in window)) return;
+    const cache = await caches.open(META_CACHE);
+    await Promise.all(['/watch-reasons', '/next-class-schedule', '/today-summary-schedule'].map(key => cache.delete(key)));
+  };
+  await Promise.race([
+    Promise.allSettled([disablePush(), clear()]),
+    new Promise(resolve => setTimeout(resolve, 1500)),
+  ]);
+}
+
 export async function disablePush() {
   try { localStorage.removeItem(ENABLED_KEY); } catch { /* 무시 */ }
   // 구독이 지워지면 서버 nextClassAlerts/todaySummaryAlerts 필드도 문서와 함께 사라진다 —
@@ -93,11 +106,15 @@ export async function disablePush() {
   try { localStorage.removeItem('nextclass:sig'); } catch { /* 무시 */ }
   try { localStorage.removeItem('dailybrief:sig'); } catch { /* 무시 */ }
   try {
-    const sub = await getSubscription();
+    const reg = await navigator.serviceWorker?.getRegistration();
+    const sub = await reg?.pushManager?.getSubscription();
     if (sub) {
-      await callFn('pushUnsubscribe', { endpoint: sub.endpoint });
-      await callFn('adminPushUnsubscribe', { endpoint: sub.endpoint }); // 관리자 구독도 정리(관리자 아니면 무해)
-      await sub.unsubscribe();
+      const payload = { endpoint: sub.endpoint };
+      await Promise.allSettled([
+        sub.unsubscribe(),
+        callFn('pushUnsubscribe', payload, undefined, { timeout: 3000 }),
+        callFn('adminPushUnsubscribe', payload, undefined, { timeout: 3000 }),
+      ]);
     }
   } catch { /* 이미 해지됐으면 무시 */ }
 }
@@ -125,7 +142,9 @@ export async function syncPush() {
   mirrorDnd(getDnd());           // 방해금지 설정도 SW(Cache)로 미러 — 조용한 알림 판정에 사용
   try {
     const reg = await navigator.serviceWorker.ready;
+    if (!pushEnabled()) return;
     const sub = await ensureSubscription(reg);
+    if (!pushEnabled()) { await sub.unsubscribe(); return; }
     await registerToServer(sub);
   } catch { /* 오프라인 등 — 다음 실행 때 재시도 */ }
 }

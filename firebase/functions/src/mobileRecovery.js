@@ -4,20 +4,14 @@ import { auth, db, requireAuth } from './lib/context.js';
 import { callable } from './lib/opts.js';
 import { requireActive } from './lib/geoGate.js';
 import { assertUnderLimit } from './lib/rateLimit.js';
-import { deleteUserFully } from './auth.js';
+import { deleteUserFully, recentPassword, closeAccount as closeMobile } from './auth.js';
+export { recentPassword, closeMobile };
 import { verifySession } from './mobileToday.js';
 
 const digest = text => createHash('sha256').update(text).digest();
 const lifetime = 90 * 86400000;
 function reject() {
   throw new HttpsError('permission-denied', '아이디와 복구 코드를 확인해 주세요.');
-}
-
-export function recentPassword(claims, now) {
-  const age = now - claims.auth_time * 1000;
-  if (claims.firebase?.sign_in_provider !== 'password' || !Number.isFinite(age) || age < -30000 || age > 120000) {
-    throw new HttpsError('unauthenticated', '비밀번호를 다시 확인해 주세요.');
-  }
 }
 
 function eligible(user, profile) {
@@ -84,14 +78,6 @@ export const recoverMobileAccount = onCall(callable(), async request => {
   await assertUnderLimit('ip_' + digest(ip).toString('hex'), 'recoverMobileAccount');
   return redeem(db, auth, request.data, Date.now());
 });
-
-export async function closeMobile(request, uid, identity, remove, now) {
-  if (request.data && Object.keys(request.data).length) reject();
-  const claims = await verifySession(request, uid, identity);
-  recentPassword(claims, now);
-  await remove(uid);
-  return { status: 'OK' };
-}
 
 export const deleteMobileAccount = onCall(callable(), async request => {
   const uid = requireAuth(request);
