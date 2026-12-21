@@ -94,6 +94,20 @@ class MemberTest {
         assertThrows(IllegalArgumentException::class.java) { client.image("self", "p", 10) }
     }
 
+    @Test fun attachmentNeedsConfirmedVersionAndPushCannotReplay() {
+        val tag = "a".repeat(32)
+        val client = api { _, _, raw ->
+            assertTrue(raw.getJSONObject("data").has("etag"))
+            200 to JSONObject().put("result", JSONObject().put("unchanged", true).put("etag", tag))
+        }
+        assertNull(client.imageVersion("self", "p", 0, tag).second)
+        assertThrows(IllegalArgumentException::class.java) { client.imageVersion("self", "p", 0, "b".repeat(32)) }
+        val event = mapOf("session" to "s", "kind" to "scheduleChanged", "until" to "200")
+        assertTrue(acceptChange(event, "s", 100, 199))
+        assertFalse(acceptChange(event, "s", 100, 200))
+        assertFalse(acceptChange(event, "s", 100, 201))
+    }
+
     @Test fun remoteMessagesRequireLiveMatchingSession() {
         val payload = mapOf("session" to "active", "kind" to "scheduleChanged", "until" to "200")
         assertTrue(acceptChange(payload, "active", 100))

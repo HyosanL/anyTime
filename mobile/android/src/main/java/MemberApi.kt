@@ -65,9 +65,9 @@ fun validInput(name: String, secret: String, again: String, code: String, join: 
     name.trim().matches(Regex("[A-Za-z0-9_]{3,20}")) && secret.length in 8..128 && secret == again &&
         cleanCode(code).matches(if (join) Regex("[A-Z0-9]+") else Regex("[A-F0-9]{32}"))
 
-fun acceptChange(data: Map<String, String>, session: String, now: Long): Boolean =
+fun acceptChange(data: Map<String, String>, session: String, now: Long, delivered: Long = 0): Boolean =
     session.isNotBlank() && data["session"] == session && data["kind"] == "scheduleChanged" &&
-        (data["until"]?.toLongOrNull() ?: 0) in (now + 1)..(now + 120000)
+        (data["until"]?.toLongOrNull() ?: 0) in (maxOf(now, delivered) + 1)..(now + 120000)
 
 internal enum class RequestKind { API, AUTH, FILE, PUSH }
 
@@ -200,12 +200,21 @@ class MemberApi(private val project: String, private val clientKey: String, priv
         }
     }
 
-    fun image(token: String, id: String, index: Int): ByteArray {
+    fun image(token: String, id: String, index: Int): ByteArray = requireNotNull(imageVersion(token, id, index, null).second)
+
+    fun imageVersion(token: String, id: String, index: Int, previous: String?): Pair<String?, ByteArray?> {
         require(index in 0..9)
         val input = JSONObject().put("action", "image").put("id", id).put("index", index)
-        val encoded = service(token, "mobileLibrary", input).getString("image")
+        if (previous != null) input.put("etag", previous)
+        val result = service(token, "mobileLibrary", input)
+        val tag = result.optString("etag").takeIf { it.matches(Regex("[0-9a-f]{32}")) }
+        if (result.optBoolean("unchanged")) {
+            require(tag != null && tag == previous)
+            return tag to null
+        }
+        val encoded = result.getString("image")
         require(encoded.length <= 2796204)
-        return java.util.Base64.getDecoder().decode(encoded).also { require(it.size in 1..2097152) }
+        return tag to java.util.Base64.getDecoder().decode(encoded).also { require(it.size in 1..2097152) }
     }
 
     fun push(token: String, session: String, device: String?) {

@@ -7,6 +7,7 @@ struct LibraryScreen: View {
     let tables: Bool
     let switched: () -> Void
     let close: () -> Void
+    @State private var query = ""
     @State private var board: String?
     @State private var post: String?
     @State private var page: LibraryPage?
@@ -59,6 +60,7 @@ struct LibraryScreen: View {
                 target = nil
                 password = ""
                 content = ""
+                query = ""
                 self.error = (error as? MemberFailure)?.rawValue ?? MemberFailure.network.rawValue
                 return
             }
@@ -90,16 +92,17 @@ struct LibraryScreen: View {
             Text(item.title).font(.headline)
             Text(item.detail ?? "")
             if first, let count = item.attachments, count > 0 {
-                Attachment(api: api, token: token, post: item.id, count: count)
+                Attachment(api: api, token: token, post: item.id, count: count).id(item.id)
             }
             if first { Button("게시글 신고") { report = true; target = nil; password = "" } }
-            Button(first ? "게시글 삭제" : "댓글 삭제") { password = ""; target = item; report = false }
+            Button(first ? "게시글 삭제" : "댓글 삭제", role: .destructive) { password = ""; target = item; report = false }
         } else if item.selected == true {
             Text("확정 · " + item.title)
         } else {
             Button((tables ? "확정하기 · " : "") + item.title + " " + (item.detail ?? "")) {
                 if tables { target = item }
                 else {
+                    query = ""
                     if board == nil { board = item.id } else { post = item.id }
                     reload()
                 }
@@ -154,6 +157,7 @@ struct LibraryScreen: View {
             Button("내 시간표로 돌아가기", action: close).disabled(write != nil)
             if board != nil {
                 Button(post == nil ? "게시판 목록" : "글 목록") {
+                    query = ""
                     if post != nil { post = nil } else { board = nil }
                     reload()
                 }.disabled(write != nil)
@@ -173,12 +177,27 @@ struct LibraryScreen: View {
                         save("mobileLibrary", ["action": "hide", "id": post], "게시글을 숨겼습니다.")
                     }
                 }
-                ForEach(page.items.indices, id: \.self) { i in row(page.items[i], first: i == 0) }
+                let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+                let rows = page.items.indices.filter { term.isEmpty || page.items[$0].title.localizedCaseInsensitiveContains(term) }
+                if action == "boards" || action == "posts" {
+                    HStack {
+                        TextField(board == nil ? "게시판 이름 검색" : "최근 글 제목 검색", text: $query)
+                            .autocorrectionDisabled().submitLabel(.search)
+                        if !query.isEmpty {
+                            Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }
+                                .accessibilityLabel("검색어 지우기")
+                        }
+                    }
+                    if rows.isEmpty && !page.items.isEmpty { Text("검색 결과가 없습니다.") }
+                }
+                ForEach(rows, id: \.self) { i in row(page.items[i], first: i == 0) }
                 commands(page)
             }
         }
+        .controlSize(.large)
+        .fixedSize(horizontal: false, vertical: true)
         .task(id: attempt) { await refresh() }
-        .onDisappear { write?.cancel(); password = ""; content = ""; page = nil }
+        .onDisappear { write?.cancel(); query = ""; password = ""; content = ""; page = nil }
     }
 }
 #endif

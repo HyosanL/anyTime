@@ -11,12 +11,14 @@ final class ChangePush: NSObject, ObservableObject {
     @Published private(set) var busy = false
     @Published private(set) var enabled = false
     @Published private(set) var status = ""
+    private var delivered: Double = 0
     private var session = ""
     private var register: ((Data) -> Void)?
     private let identifier = "schedule-change"
 
     func clear(api: MemberAPI, member: Member?) {
         let previous = session
+        delivered = 0
         session = ""
         enabled = false
         register = nil
@@ -37,6 +39,7 @@ final class ChangePush: NSObject, ObservableObject {
             return
         }
         let nonce = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+        delivered = 0
         session = nonce
         busy = true
         status = "기기 등록 중…"
@@ -83,6 +86,7 @@ final class ChangePush: NSObject, ObservableObject {
     private func failed() {
         busy = false
         register = nil
+        delivered = 0
         session = ""
         status = "기기 등록에 실패했습니다. 다시 시도해 주세요."
     }
@@ -98,15 +102,22 @@ final class ChangePush: NSObject, ObservableObject {
     func receive(_ info: [AnyHashable: Any], completion: @escaping (UIBackgroundFetchResult) -> Void) {
         guard enabled, !session.isEmpty, info["session"] as? String == session,
               info["kind"] as? String == "scheduleChanged",
-              let raw = info["until"] as? String, let end = Double(raw),
+              let raw = info["until"] as? String, let end = Double(raw), end > delivered,
               end > Date().timeIntervalSince1970 * 1000,
               end <= Date().timeIntervalSince1970 * 1000 + 120000 else { completion(.noData); return }
+        delivered = end
         let content = UNMutableNotificationContent()
         content.title = "애타 · 시간표 변경"
         content.body = "앱에서 최신 시간표를 확인하세요."
         content.sound = .default
         let request = UNNotificationRequest(identifier: identifier, content: content, trigger: nil)
-        UNUserNotificationCenter.current().add(request) { error in completion(error == nil ? .newData : .failed) }
+        let nonce = session
+        UNUserNotificationCenter.current().add(request) { error in
+            DispatchQueue.main.async {
+                if error != nil, self.session == nonce, self.delivered == end { self.delivered = 0 }
+                completion(error == nil ? .newData : .failed)
+            }
+        }
     }
 }
 

@@ -105,13 +105,22 @@ struct MemberAPI {
         return result
     }
 
-    func image(_ token: String, id: String, index: Int) async throws -> Data {
+    func image(_ token: String, id: String, index: Int, previous: String?) async throws -> (String?, Data?) {
         guard (0..<10).contains(index) else { throw MemberFailure.restricted }
-        let result = try await access("mobileLibrary", ["action": "image", "id": id, "index": index], token: token)
+        var input: [String: Any] = ["action": "image", "id": id, "index": index]
+        if let previous { input["etag"] = previous }
+        let result = try await access("mobileLibrary", input, token: token)
+        let tag = (result["etag"] as? String).flatMap { value in
+            value.utf8.count == 32 && value.allSatisfy({ "0123456789abcdef".contains($0) }) ? value : nil
+        }
+        if result["unchanged"] as? Bool == true {
+            guard let tag, tag == previous else { throw MemberFailure.network }
+            return (tag, nil)
+        }
         guard let encoded = result["image"] as? String, encoded.utf8.count <= 2796204,
               let bytes = Data(base64Encoded: encoded), (1...2097152).contains(bytes.count)
         else { throw MemberFailure.network }
-        return bytes
+        return (tag, bytes)
     }
 
     func library(_ token: String, action: String, id: String?) async throws -> LibraryPage {

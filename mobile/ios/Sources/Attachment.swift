@@ -9,6 +9,7 @@ struct Attachment: View {
     let post: String
     let count: Int
     @State private var selected: Int?
+    @State private var cached: (index: Int, tag: String, image: UIImage)?
     @State private var image: UIImage?
     @State private var failed = false
 
@@ -33,7 +34,7 @@ struct Attachment: View {
                     image = nil
                     failed = false
                     selected = selected == index ? nil : index
-                }
+                }.controlSize(.large)
             }
             if let selected {
                 if let image {
@@ -44,15 +45,21 @@ struct Attachment: View {
         }.task(id: selected) {
             guard let selected else { return }
             do {
-                let bytes = try await api.image(token, id: post, index: selected)
+                let old = cached?.index == selected ? cached : nil
+                cached = nil
+                let (tag, bytes) = try await api.image(token, id: post, index: selected, previous: old?.tag)
                 try Task.checkCancellation()
-                let result = try await decode(bytes)
+                let result: UIImage
+                if let bytes { result = try await decode(bytes) }
+                else if let old { result = old.image }
+                else { throw MemberFailure.network }
                 try Task.checkCancellation()
+                if let tag { cached = (selected, tag, result) }
                 image = result
             } catch {
                 if !Task.isCancelled { failed = true }
             }
-        }
+        }.onDisappear { cached = nil; image = nil; selected = nil }
     }
 }
 #endif

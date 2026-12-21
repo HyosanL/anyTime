@@ -11,7 +11,8 @@ import kotlinx.coroutines.*
 
 @Composable
 fun Attachment(api: MemberApi, token: String, post: String, count: Int) {
-    var selected by remember(post) { mutableIntStateOf(-1) }
+    var cached by remember(token, post) { mutableStateOf<Triple<Int, String, android.graphics.Bitmap>?>(null) }
+    var selected by remember(token, post) { mutableIntStateOf(-1) }
     Text("첨부 이미지 · JPEG, PNG, WebP · 각 2MB 이하")
     repeat(count.coerceIn(0, 10)) { index ->
         OutlinedButton(onClick = { selected = if (selected == index) -1 else index }) {
@@ -20,20 +21,25 @@ fun Attachment(api: MemberApi, token: String, post: String, count: Int) {
     }
     if (selected < 0) return
     val index = selected
-    val bytes = remember(index) { mutableStateOf<android.graphics.Bitmap?>(null) }
-    var failed by remember(index) { mutableStateOf(false) }
-    LaunchedEffect(index) {
+    val bytes = remember(token, post, index) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var failed by remember(token, post, index) { mutableStateOf(false) }
+    LaunchedEffect(token, post, index) {
         try {
-            bytes.value = withContext(Dispatchers.IO) {
-                val raw = api.image(token, post, index)
+            val old = cached?.takeIf { it.first == index }
+            cached = null
+            val (tag, bitmap) = withContext(Dispatchers.IO) {
+                val (etag, raw) = api.imageVersion(token, post, index, old?.second)
+                if (raw == null) return@withContext etag to requireNotNull(old).third
                 val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeByteArray(raw, 0, raw.size, options)
                 require(options.outWidth in 1..12000 && options.outHeight in 1..12000)
                 options.inJustDecodeBounds = false
                 options.inSampleSize = 1
                 while (maxOf(options.outWidth, options.outHeight) / options.inSampleSize > 1600) options.inSampleSize *= 2
-                requireNotNull(BitmapFactory.decodeByteArray(raw, 0, raw.size, options))
+                etag to requireNotNull(BitmapFactory.decodeByteArray(raw, 0, raw.size, options))
             }
+            cached = tag?.let { Triple(index, it, bitmap) }
+            bytes.value = bitmap
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) { failed = true }
     }

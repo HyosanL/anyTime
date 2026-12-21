@@ -26,6 +26,7 @@ fun LibraryScreen(api: MemberApi, token: String, tables: Boolean, switched: () -
     var attempt by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     val action = when { tables -> "tables"; post != null -> "thread"; board != null -> "posts"; else -> "boards" }
+    var query by remember(token, board, post) { mutableStateOf("") }
     fun reload(note: String = "") {
         list = null; error = ""; message = note; text = ""; password = ""; confirm = null; report = false
         attempt++
@@ -47,6 +48,16 @@ fun LibraryScreen(api: MemberApi, token: String, tables: Boolean, switched: () -
             finally { busy = false }
         }
     }
+    fun back() {
+        if (post != null) post = null else board = null
+        reload()
+    }
+    androidx.activity.compose.BackHandler(enabled = busy || board != null || report || confirm != null) {
+        if (!busy) {
+            if (report || confirm != null) { report = false; confirm = null; password = "" }
+            else back()
+        }
+    }
     LaunchedEffect(attempt, busy) {
         if (busy) return@LaunchedEffect
         while (isActive) {
@@ -54,7 +65,7 @@ fun LibraryScreen(api: MemberApi, token: String, tables: Boolean, switched: () -
                 list = withContext(Dispatchers.IO) { api.library(token, action, post ?: board) }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
-                list = null; text = ""; password = ""; confirm = null; message = ""
+                list = null; query = ""; text = ""; password = ""; confirm = null; message = ""
                 error = if (e is MemberError) e.issue.messageKo else Issue.NETWORK.messageKo
                 return@LaunchedEffect
             }
@@ -63,17 +74,14 @@ fun LibraryScreen(api: MemberApi, token: String, tables: Boolean, switched: () -
             list = null
         }
     }
-    Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().verticalScroll(rememberScrollState())
+    Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().verticalScroll(key(board, post) { rememberScrollState() })
         .padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(when (action) { "tables" -> "이번 학기 시간표"; "boards" -> "익명 게시판"; "posts" -> "최근 글 30개"; else -> "게시글과 최근 댓글 30개" },
             style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
         TextButton(enabled = !busy, onClick = close) { Text("내 시간표로 돌아가기") }
-        if (board != null) TextButton(enabled = !busy, onClick = {
-            if (post != null) post = null else board = null
-            reload()
-        }) { Text(if (post != null) "글 목록" else "게시판 목록") }
+        if (board != null) TextButton(enabled = !busy, onClick = ::back) { Text(if (post != null) "글 목록" else "게시판 목록") }
         if (message.isNotEmpty()) Text(message, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-        if (error.isNotEmpty()) Text(error)
+        if (error.isNotEmpty()) Text(error, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         if (busy || (error.isEmpty() && list == null)) Text("확인 중…")
         else OutlinedButton(onClick = { reload() }) { Text("새로고침") }
         val page = list ?: return@Column
@@ -86,7 +94,14 @@ fun LibraryScreen(api: MemberApi, token: String, tables: Boolean, switched: () -
             val id = requireNotNull(post)
             save("게시글을 숨겼습니다.", hiding = true) { api.hide(token, id) }
         }) { Text("내 목록에서 이 글 숨기기") }
-        page.items.forEachIndexed { index, item ->
+        if (action == "boards" || action == "posts") {
+            OutlinedTextField(query, { query = it.take(100) }, Modifier.fillMaxWidth(), singleLine = true,
+                label = { Text(if (board == null) "게시판 이름 검색" else "최근 글 제목 검색") },
+                trailingIcon = { if (query.isNotEmpty()) TextButton(onClick = { query = "" }) { Text("지우기") } })
+        }
+        val rows = page.items.filter { it.title.contains(query.trim(), ignoreCase = true) }
+        if (rows.isEmpty() && page.items.isNotEmpty()) Text("검색 결과가 없습니다.", Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        rows.forEachIndexed { index, item ->
             if (action == "thread") {
                 HorizontalDivider()
                 Text(item.title, style = MaterialTheme.typography.titleMedium)

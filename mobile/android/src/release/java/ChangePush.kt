@@ -26,6 +26,7 @@ private const val ID = 708
 
 object ChangePush {
     private val work = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var delivered = 0L
     @Volatile private var session = ""
     var enabled by mutableStateOf(false)
         private set
@@ -36,6 +37,7 @@ object ChangePush {
 
     fun clear(context: Context, api: MemberApi, member: Member?) {
         val previous = session
+        delivered = 0L
         session = ""
         enabled = false
         busy = false
@@ -62,6 +64,7 @@ object ChangePush {
             return
         }
         val nonce = UUID.randomUUID().toString().replace("-", "")
+        delivered = 0L
         session = nonce
         busy = true
         status = "이 기기를 등록하고 있습니다."
@@ -86,7 +89,7 @@ object ChangePush {
     }
 
     fun receive(context: Context, data: Map<String, String>) {
-        if (!enabled || !acceptChange(data, session, System.currentTimeMillis())) return
+        if (!enabled || !acceptChange(data, session, System.currentTimeMillis(), delivered)) return
         if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val open = PendingIntent.getActivity(context, ID, Intent(context, MemberActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
@@ -94,7 +97,7 @@ object ChangePush {
             .setContentTitle("애타 · 시간표 변경").setContentText("앱에서 최신 시간표를 확인하세요.")
             .setVisibility(Notification.VISIBILITY_PRIVATE).setOnlyAlertOnce(true).setTimeoutAfter(120000)
             .setContentIntent(open).setAutoCancel(true).build()
-        runCatching { context.getSystemService(NotificationManager::class.java)?.notify(ID, notification) }
+        runCatching { context.getSystemService(NotificationManager::class.java)?.notify(ID, notification)?.also { delivered = data.getValue("until").toLong() } }
     }
 }
 
