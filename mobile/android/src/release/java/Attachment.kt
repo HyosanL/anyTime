@@ -1,6 +1,6 @@
 package app.rokafa.anytime
 
-import android.graphics.BitmapFactory
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.*
@@ -11,6 +11,9 @@ import kotlinx.coroutines.*
 
 @Composable
 fun Attachment(api: MemberApi, token: String, post: String, count: Int) {
+    val context = LocalContext.current
+    val origin = remember(context) { boardOrigin(context) }
+    if (api.existing && origin == null) { Text("첨부 서버 설정을 확인할 수 없습니다."); return }
     var cached by remember(token, post) { mutableStateOf<Triple<Int, String, android.graphics.Bitmap>?>(null) }
     var selected by remember(token, post) { mutableIntStateOf(-1) }
     Text("첨부 이미지 · JPEG, PNG, WebP · 각 2MB 이하")
@@ -25,20 +28,21 @@ fun Attachment(api: MemberApi, token: String, post: String, count: Int) {
     var failed by remember(token, post, index) { mutableStateOf(false) }
     val width = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
     val bound = (width * androidx.compose.ui.platform.LocalDensity.current.density).toInt().coerceIn(720, 1600)
-    LaunchedEffect(token, post, index) {
+    var retry by remember(token, post, index) { mutableIntStateOf(0) }
+    LaunchedEffect(token, post, index, retry) {
+        failed = false
         try {
             val old = cached?.takeIf { it.first == index }
             cached = null
-            val (tag, bitmap) = withContext(Dispatchers.IO) {
+            val (tag, bitmap) = runInterruptible(Dispatchers.IO) {
+                if (api.existing) {
+                    val key = api.existingImage(token, post, index)
+                    val (mime, data) = BoardFiles(requireNotNull(origin)).download(token, post, key)
+                    return@runInterruptible null to sampledBoardImage(data, bound, mime)
+                }
                 val (etag, raw) = api.imageVersion(token, post, index, old?.second)
-                if (raw == null) return@withContext etag to requireNotNull(old).third
-                val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeByteArray(raw, 0, raw.size, options)
-                require(options.outWidth in 1..12000 && options.outHeight in 1..12000)
-                options.inJustDecodeBounds = false
-                options.inSampleSize = 1
-                while (maxOf(options.outWidth, options.outHeight) / options.inSampleSize > bound) options.inSampleSize *= 2
-                etag to requireNotNull(BitmapFactory.decodeByteArray(raw, 0, raw.size, options))
+                if (raw == null) return@runInterruptible etag to requireNotNull(old).third
+                etag to sampledBoardImage(raw, bound)
             }
             cached = tag?.let { Triple(index, it, bitmap) }
             bytes.value = bitmap
@@ -47,5 +51,8 @@ fun Attachment(api: MemberApi, token: String, post: String, count: Int) {
     }
     val image = bytes.value
     if (image != null) Image(image.asImageBitmap(), "게시글 첨부 이미지 ${index + 1}", Modifier.fillMaxWidth())
-    else Text(if (failed) "이미지를 열 수 없습니다. 권한, 형식 및 연결을 확인해 주세요." else "이미지를 여는 중…")
+    else if (failed) {
+        Text("이미지를 열 수 없습니다. 권한, 형식 및 연결을 확인해 주세요.")
+        OutlinedButton(onClick = { retry++ }) { Text("이미지 다시 열기") }
+    } else Text("이미지를 여는 중…")
 }

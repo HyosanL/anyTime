@@ -14,6 +14,7 @@ struct Attachment: View {
     @State private var cached: (index: Int, tag: String, image: UIImage)?
     @State private var image: UIImage?
     @State private var failed = false
+    @State private var retry = 0
 
     private nonisolated func decode(_ bytes: Data, bound: Int) async throws -> UIImage {
         let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -22,7 +23,7 @@ struct Attachment: View {
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               let width = properties[kCGImagePropertyPixelWidth] as? Int,
               let height = properties[kCGImagePropertyPixelHeight] as? Int,
-              (1...12000).contains(width), (1...12000).contains(height),
+              (1...12000).contains(width), (1...12000).contains(height), width * height <= 50_000_000,
               let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
         else { throw MemberFailure.network }
         return UIImage(cgImage: cg)
@@ -41,7 +42,10 @@ struct Attachment: View {
             if let selected {
                 if let image {
                     Image(uiImage: image).resizable().scaledToFit().accessibilityLabel("게시글 첨부 이미지 \(selected + 1)")
-                } else if failed { Text("이미지를 열 수 없습니다. 권한, 형식 및 연결을 확인해 주세요.") }
+                } else if failed {
+                    Text("이미지를 열 수 없습니다. 권한, 형식 및 연결을 확인해 주세요.")
+                    Button("이미지 다시 열기") { failed = false; retry += 1 }
+                }
                 else { ProgressView("이미지를 여는 중…") }
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
@@ -49,12 +53,19 @@ struct Attachment: View {
             Color.clear.onAppear { width = geometry.size.width }
                 .onChange(of: geometry.size.width) { width = $0 }
         })
-        .task(id: selected) {
+        .task(id: [selected ?? -1, retry]) {
             guard let selected else { return }
             do {
                 let old = cached?.index == selected ? cached : nil
                 cached = nil
-                let (tag, bytes) = try await api.image(token, id: post, index: selected, previous: old?.tag)
+                let tag: String?
+                let bytes: Data?
+                if api.existing {
+                    tag = nil
+                    bytes = try await BoardFiles.image(api, token: token, post: post, index: selected)
+                } else {
+                    (tag, bytes) = try await api.image(token, id: post, index: selected, previous: old?.tag)
+                }
                 try Task.checkCancellation()
                 let result: UIImage
                 if let bytes { result = try await decode(bytes, bound: min(1600, max(720, Int(width * displayScale)))) }
@@ -66,7 +77,7 @@ struct Attachment: View {
             } catch {
                 if !Task.isCancelled { failed = true }
             }
-        }.onDisappear { cached = nil; image = nil; selected = nil }
+        }.privacySensitive().onDisappear { cached = nil; image = nil; selected = nil }
     }
 }
 #endif

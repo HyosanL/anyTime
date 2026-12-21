@@ -12,7 +12,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.*
 
 enum class Route(val title: String) {
-    JOIN("회원가입"), ISSUE("복구 코드 발급"), RESET("계정 복구")
+    JOIN("회원가입"), CHANGE("비밀번호 변경"), ISSUE("복구 코드 발급"), RESET("계정 복구")
 }
 
 @Composable
@@ -27,6 +27,7 @@ fun AccessScreen(api: MemberApi, member: Member?, route: Route, finish: (String)
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val issue = route == Route.ISSUE
+    val change = route == Route.CHANGE
     val join = route == Route.JOIN
     var accepted by remember(route) { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState())
@@ -39,18 +40,22 @@ fun AccessScreen(api: MemberApi, member: Member?, route: Route, finish: (String)
             return@Column
         }
         Text(when (route) {
+            Route.CHANGE -> "현재 비밀번호로 본인을 확인한 후 변경합니다. 저장되면 이 기기에서 로그아웃됩니다."
             Route.JOIN -> "계정 생성·인증에 아이디와 비밀번호를 사용하고 가입 코드는 자격 확인에 사용합니다. 아이디와 인증 정보는 탈퇴 또는 장기 미인증 정리까지 유지합니다. 입력하지 않으면 가입할 수 없습니다."
             Route.ISSUE -> "현재 비밀번호로 확인합니다. 새 코드는 90일간 한 번만 사용할 수 있고 이전 코드는 즉시 만료됩니다."
             Route.RESET -> "로그인 후 발급해 둔 일회용 코드로 새 비밀번호를 설정합니다. 이전 세션이 종료됩니다. 코드가 없으면 지원팀에 문의하세요. 비밀번호와 코드는 보내지 마세요."
         })
-        if (!join) Text("계정 지원 · rokafaapp@gmail.com")
+        if (!join && !change) Text("계정 지원 · rokafaapp@gmail.com")
         OutlinedButton(enabled = !busy, onClick = { finish("") }) { Text("돌아가기") }
         if (join && error.isNotEmpty()) Text(error)
         if (join) {
             LocationChoice(accepted, busy) { accepted = it }
             if (!accepted || !SignupLocationPermission()) return@Column
         }
-        if (!issue) {
+        if (change) {
+            OutlinedTextField(code, { code = it }, enabled = !busy, singleLine = true, label = { Text("현재 비밀번호") },
+                visualTransformation = PasswordVisualTransformation())
+        } else if (!issue) {
             OutlinedTextField(name, { name = it }, enabled = !busy, singleLine = true,
                 label = { Text("아이디 · 영문, 숫자, 밑줄 3~20자") })
             OutlinedTextField(code, { code = it }, enabled = !busy, singleLine = true,
@@ -65,7 +70,11 @@ fun AccessScreen(api: MemberApi, member: Member?, route: Route, finish: (String)
         if (!join && error.isNotEmpty()) Text(error)
         Button(enabled = !busy && secret.isNotEmpty(), onClick = {
             if (join && !accepted) return@Button
-            if (!issue && !validInput(name, secret, again, code, join)) {
+            if (change && (code.isEmpty() || secret == code || secret != again || secret.isBlank() || secret.length !in 8..128)) {
+                error = "현재와 다른 새 비밀번호 8~128자를 두 번 동일하게 입력해 주세요."
+                return@Button
+            }
+            if (!issue && !change && !validInput(name, secret, again, code, join)) {
                 error = "아이디와 코드 형식, 비밀번호 길이와 일치 여부를 확인해 주세요."
                 return@Button
             }
@@ -79,6 +88,10 @@ fun AccessScreen(api: MemberApi, member: Member?, route: Route, finish: (String)
             scope.launch {
                 try {
                     when (route) {
+                        Route.CHANGE -> {
+                            withContext(Dispatchers.IO) { api.changePassword(requireNotNull(member), proof, password) }
+                            finish("변경했습니다. 새 비밀번호로 다시 로그인해 주세요.")
+                        }
                         Route.JOIN -> {
                             val point = locate(context)
                             withContext(Dispatchers.IO) { api.signup(name, password, proof, point.latitude, point.longitude) }
@@ -104,6 +117,7 @@ fun AccessScreen(api: MemberApi, member: Member?, route: Route, finish: (String)
             }
         }) {
             Text(if (busy) "처리 중…" else when (route) {
+                Route.CHANGE -> "비밀번호 변경 후 로그아웃"
                 Route.JOIN -> "현재 위치 확인 후 가입"
                 Route.ISSUE -> "기존 코드 폐기 후 발급"
                 Route.RESET -> "비밀번호 재설정"

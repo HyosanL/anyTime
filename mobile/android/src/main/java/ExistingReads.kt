@@ -6,7 +6,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.text.Normalizer
 
-// Explicit read-only internal build. Never retry a denied callable on a different interface.
+// Existing service reads. Never retry a denied callable on a different interface.
 internal class ExistingReads(private val project: String, private val key: String,
                              private val token: String, private val post: Post) {
     private val root = "projects/$project/databases/(default)/documents"
@@ -146,6 +146,34 @@ internal class ExistingReads(private val project: String, private val key: Strin
     private fun clean(text: String) = Normalizer.normalize(text, Normalizer.Form.NFKC)
         .replace(Regex("[\\u200b-\\u200f\\u202a-\\u202e\\ufeff]"), "")
         .replace(Regex("(?i)(?:\\+82[ .-]?1[016789]|01[016789])[ .-]?\\d{3,4}[ .-]?\\d{4}|[\\w.+-]+@[\\w.-]+\\.[a-z]{2,}"), "[연락처 숨김]")
+    private fun title(row: JSONObject, fallback: String) =
+        if (row.isNull("title")) fallback else row.optString("title").ifBlank { fallback }
+
+    private fun community() {
+        val config = docs(listOf("config/app"), "boardOpen,boardEnabled").single()
+        if (!config.optBoolean("boardOpen", config.optBoolean("boardEnabled", true))) throw MemberError(Issue.RESTRICTED)
+    }
+
+    private fun boardPost(postId: String): JSONObject {
+        require(boardPostId.matches(postId))
+        val result = call("getPost", JSONObject().put("postId", postId).put("view", false))
+            .optJSONObject("result") ?: throw MemberError(Issue.RESTRICTED)
+        require(result.get("id") == postId)
+        return result
+    }
+
+    // Only the existing mode uses this. Full mode must keep mobileLibrary's hidden-post check.
+    fun imageKey(id: String, index: Int): String {
+        require(index in 0..9 && boardPostId.matches(id))
+        authorize()
+        community()
+        val images = boardPost(id).getJSONArray("images")
+        require(images.length() in 1..10)
+        val key = images.getJSONObject(index).get("objectKey")
+        require(key is String && boardObjectKey.matches(key))
+        return key
+    }
+
     fun library(action: String, value: String?): LibraryPage {
         val uid = authorize()
         fun item(row: JSONObject, title: String, detail: String = "", selected: Boolean = false) =
@@ -156,19 +184,18 @@ internal class ExistingReads(private val project: String, private val key: Strin
                 item(it, it.optString("name", "시간표"), selected = it.optBoolean("isPrimary"))
             })
         }
-        val config = docs(listOf("config/app"), "boardOpen,boardEnabled").single()
-        if (!config.optBoolean("boardOpen", config.optBoolean("boardEnabled", true))) throw MemberError(Issue.RESTRICTED)
+        community()
         val rows = when (action) {
             "boards" -> query("boards", 40, "name", order = "lastActivityAt").map { item(it, it.getString("name")) }
             "posts" -> query("boardPosts", 30, "title,content,commentCount", "boardId", id(requireNotNull(value)), "createdAt").map {
-                item(it, it.optString("title", "").ifBlank { it.optString("content") }.take(100), "댓글 " + it.optInt("commentCount"))
+                item(it, title(it, it.optString("content")).take(100), "댓글 " + it.optInt("commentCount"))
             }
             "thread" -> {
                 val postId = id(requireNotNull(value))
-                val main = call("getPost", JSONObject().put("postId", postId).put("view", false)).getJSONObject("result")
-                require(main.getString("id") == postId)
+                val main = boardPost(postId)
                 val comments = query("boardPosts/$postId/comments", 30, "content,parentId", order = "createdAt")
-                listOf(item(main.put("_id", postId), main.optString("title", "게시글"), main.getString("content"))) +
+                listOf(item(main.put("_id", postId), title(main, "게시글"), main.getString("content"))
+                    .copy(attachments = main.optJSONArray("images")?.length()?.takeIf { it in 1..10 } ?: 0)) +
                     comments.reversed().map { item(it, if (it.isNull("parentId")) "댓글" else "답글", it.getString("content")) }
             }
             else -> throw MemberError(Issue.RESTRICTED)
@@ -176,3 +203,6 @@ internal class ExistingReads(private val project: String, private val key: Strin
         return LibraryPage("", rows)
     }
 }
+
+internal val boardPostId = Regex("""[\p{L}\p{N}_()-][\p{L}\p{N}_.()-]{0,127}""")
+internal val boardObjectKey = Regex("""board/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:\.[a-z0-9]{1,12})?""")

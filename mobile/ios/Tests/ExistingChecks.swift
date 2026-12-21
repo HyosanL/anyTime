@@ -61,5 +61,36 @@ struct ExistingChecks {
             _ = try await denied.library("boards", nil)
             preconditionFailure("An expired member must not reach Firestore")
         } catch MemberFailure.restricted { precondition(count == 8) }
+
+        let image = "board/01234567-89ab-cdef-0123-456789abcdef.jpg"
+        precondition(ExistingReads.validImageKey(image))
+        for key in [image + ".thumb", image + "\n", "../" + image, image + "?path=other"] {
+            precondition(!ExistingReads.validImageKey(key))
+        }
+        var community = true
+        var postCalls = 0
+        let pictures: ExistingReads.Send = { url, body, bearer in
+            if url.hasSuffix("/getPost") {
+                postCalls += 1
+                let input = body["data"] as? [String: Any]
+                precondition(bearer == token && input?["postId"] as? String == "p" && input?["view"] as? Bool == false)
+                let post: [String: Any] = ["id": "p", "images": [["objectKey": image]]]
+                return try JSONSerialization.data(withJSONObject: ["result": post])
+            }
+            if url.hasSuffix(":batchGet"), let path = (body["documents"] as? [String])?.first {
+                let field = path.hasSuffix("/users/self") ? "communityEnabled" : "boardOpen"
+                let doc: [String: Any] = ["name": path, "fields": [field: ["booleanValue": community]]]
+                let row: [String: Any] = ["readTime": time, "found": doc]
+                return try JSONSerialization.data(withJSONObject: [row])
+            }
+            return try await transport(url, body, bearer)
+        }
+        let key = try await ExistingReads("demo-local", "mock", token, pictures).imageKey("p", 0)
+        precondition(key == image && postCalls == 1)
+        community = false
+        do {
+            _ = try await ExistingReads("demo-local", "mock", token, pictures).imageKey("p", 0)
+            preconditionFailure("Revoked permission must prevent a post lookup")
+        } catch MemberFailure.restricted { precondition(postCalls == 1) }
     }
 }

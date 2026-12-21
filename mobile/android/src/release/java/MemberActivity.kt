@@ -25,9 +25,8 @@ import kotlinx.coroutines.*
 private fun PrivacySummary(existing: Boolean) {
     var open by remember { mutableStateOf(false) }
     TextButton(onClick = { open = !open }) { Text(if (open) "개인정보 안내 닫기" else "개인정보 처리 안내") }
-    if (open && existing) {
-        Text("Firebase에서 회원 자격과 열람 권한을 확인합니다. 기기 저장·위젯·수업 알림은 선택입니다. 위젯의 시간은 기기를 보는 사람도 볼 수 있습니다. 계정 관리와 탈퇴는 기존 서비스에서 진행해 주세요.")
-    } else if (open) {
+    if (open) {
+        if (existing) Text("게시글과 댓글은 게시판 회원에게 보입니다. 사진을 선택하면 업로드 전 크기를 줄입니다. 첨부에 개인정보를 넣지 마세요.")
         Text("회원 인증과 개인 시간표를 위해 아이디·인증 정보·수업 및 설정을 처리합니다. 가입과 자격 갱신에만 위치 확인을 요청합니다. 시간표는 가입 시 비공개입니다.")
         Text("시간표 공유, 기기 보관과 알림은 선택입니다. 내 정보에서 공유와 알림을 끄거나 저장본을 지울 수 있습니다. 위젯에 표시한 시간은 기기를 보는 다른 사람도 볼 수 있습니다.")
         Text("인증과 저장에는 Google Firebase를, 첨부 처리에는 Cloudflare를 이용합니다. 원격 알림을 켜면 Google FCM을 사용하며 iPhone에서는 Apple을 통해 전달합니다.")
@@ -36,6 +35,22 @@ private fun PrivacySummary(existing: Boolean) {
 }
 
 class MemberActivity : ComponentActivity() {
+    private var choosingPhoto = false
+    private val timer = android.os.Handler(android.os.Looper.getMainLooper())
+    private val expireChoice = Runnable {
+        choosingPhoto = false
+        if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) active = false
+    }
+    fun beginPhotoChoice() {
+        choosingPhoto = true
+        timer.removeCallbacks(expireChoice)
+        timer.postDelayed(expireChoice, 120000L)
+    }
+    fun endPhotoChoice() {
+        timer.removeCallbacks(expireChoice)
+        choosingPhoto = false
+    }
+
     private var generation by mutableIntStateOf(0)
     private var active by mutableStateOf(false)
     private var member by mutableStateOf<Member?>(null)
@@ -93,9 +108,10 @@ class MemberActivity : ComponentActivity() {
         }
     }
 
-    override fun onStart() { super.onStart(); generation++; active = true }
-    override fun onStop() { offline = null; active = false; super.onStop() }
+    override fun onStart() { super.onStart(); if (!active) generation++; active = true }
+    override fun onStop() { offline = null; if (!choosingPhoto) active = false; super.onStop() }
     override fun onDestroy() {
+        endPhotoChoice()
         activeApi?.let { ChangePush.clear(this, it, member) }
         member = null
         super.onDestroy()
@@ -150,6 +166,7 @@ private fun MemberScreen(api: MemberApi, member: Member?, openCopy: () -> Unit, 
             notice = message
             deleted = false
             password = ""
+            if (access == Route.CHANGE && message.isNotEmpty()) { day = null; input = ""; session(null) }
             reload("")
         }
         return
@@ -293,13 +310,12 @@ private fun MemberScreen(api: MemberApi, member: Member?, openCopy: () -> Unit, 
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Go),
                 keyboardActions = KeyboardActions(onGo = { signIn() }))
             Button(enabled = !loading && name.isNotBlank() && password.isNotEmpty(), onClick = ::signIn) { Text("기존 회원 로그인") }
-            if (api.existing) Text("기존 회원 내부 시험 · 내 시간표와 게시판 열람, 기기 저장 및 수업 알림을 지원합니다.")
-            else OutlinedButton(enabled = !loading, onClick = { password = ""; route = Route.JOIN }) { Text("회원가입") }
+            OutlinedButton(enabled = !loading, onClick = { password = ""; route = Route.JOIN }) { Text("회원가입") }
             if (!api.existing) TextButton(enabled = !loading, onClick = { password = ""; route = Route.RESET }) { Text("계정 복구") }
         } else {
             if (tab == 3) {
                 PrivacySummary(api.existing)
-                if (!api.existing) ChangeControls(api, requireNotNull(member))
+                ChangeControls(api, requireNotNull(member))
                 HorizontalDivider()
                 Text("계정", style = MaterialTheme.typography.titleMedium)
             TextButton(onClick = { notice = ""; day = null; input = ""; reload(""); session(null) }) { Text("로그아웃") }
@@ -365,7 +381,8 @@ private fun MemberScreen(api: MemberApi, member: Member?, openCopy: () -> Unit, 
             if (!api.existing && tab == 3 && friend.isEmpty() && it.sharing != null) Sharing(it.sharing, ::setSharing)
         }
         if (!api.existing && member != null && tab == 3) TextButton(onClick = { plan = null; route = Route.ISSUE }) { Text("복구 코드 발급") }
-        if (!api.existing && member != null && tab == 3) TextButton(onClick = { ChangePush.clear(context, api, member); Quick.clear(context); Reminders.clear(context); plan = null; closing = true }) { Text("회원 탈퇴") }
+        if (member != null && tab == 3) OutlinedButton(onClick = { plan = null; route = Route.CHANGE }) { Text("비밀번호 변경") }
+        if (member != null && tab == 3) TextButton(onClick = { plan = null; closing = true }) { Text("회원 탈퇴") }
     }
     }
 }

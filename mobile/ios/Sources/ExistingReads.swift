@@ -184,6 +184,39 @@ final class ExistingReads {
         return plan
     }
 
+    private func community(_ uid: String) async throws {
+        let profile = try await docs(["users/" + uid], "communityEnabled")
+        guard profile.first?["communityEnabled"] as? Bool == true else { throw MemberFailure.restricted }
+        let config = try await docs(["config/app"], "boardOpen,boardEnabled")
+        guard let app = config.first, (app["boardOpen"] as? Bool ?? app["boardEnabled"] as? Bool ?? true)
+        else { throw MemberFailure.restricted }
+    }
+
+    private func thread(_ postID: String) async throws -> Object {
+        let response = try await call("getPost", ["postId": postID, "view": false])
+        guard let main = response["result"] as? Object, main["id"] as? String == postID
+        else { throw MemberFailure.restricted }
+        return main
+    }
+
+    // The worker generates a random UUID followed by the sanitized extension.
+    static func validImageKey(_ key: String) -> Bool {
+        key.range(of: #"\Aboard/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:\.[a-z0-9]{1,39})?\z"#,
+                  options: .regularExpression) != nil
+    }
+
+    func imageKey(_ value: String, _ index: Int) async throws -> String {
+        guard (0..<10).contains(index) else { throw MemberFailure.restricted }
+        let postID = try id(value)
+        let uid = try await authorize()
+        try await community(uid)
+        let main = try await thread(postID)
+        guard let images = main["images"] as? [Object], images.indices.contains(index),
+              let key = images[index]["objectKey"] as? String, Self.validImageKey(key)
+        else { throw MemberFailure.restricted }
+        return key
+    }
+
     func library(_ action: String, _ value: String?) async throws -> LibraryPage {
         let uid = try await authorize()
         func clean(_ input: String) -> String {
@@ -191,18 +224,16 @@ final class ExistingReads {
                 .replacingOccurrences(of: "[\\u200b-\\u200f\\u202a-\\u202e\\ufeff]", with: "", options: .regularExpression)
                 .replacingOccurrences(of: "(?i)(?:\\+82[ .-]?1[016789]|01[016789])[ .-]?\\d{3,4}[ .-]?\\d{4}|[\\w.+-]+@[\\w.-]+\\.[a-z]{2,}", with: "[연락처 숨김]", options: .regularExpression)
         }
-        func item(_ row: Object, _ title: String, _ detail: String = "") throws -> LibraryItem {
+        func item(_ row: Object, _ title: String, _ detail: String = "", attachments: Int? = nil) throws -> LibraryItem {
             LibraryItem(id: try id(row["_id"] ?? row["id"]), title: clean(title), detail: clean(detail),
-                        selected: row["isPrimary"] as? Bool, attachments: nil, course: nil)
+                        selected: row["isPrimary"] as? Bool, attachments: attachments, course: nil)
         }
         if action == "tables" {
             let (year, term, tables) = try await activeTables(uid)
             let items = try tables.map { try item($0, $0["name"] as? String ?? "시간표") }
             return LibraryPage(semester: "\(year)_\(term)", table: nil, items: items)
         }
-        let config = try await docs(["config/app"], "boardOpen,boardEnabled")
-        guard let app = config.first, (app["boardOpen"] as? Bool ?? app["boardEnabled"] as? Bool ?? true)
-        else { throw MemberFailure.restricted }
+        try await community(uid)
         var items: [LibraryItem] = []
         switch action {
         case "boards":
@@ -216,10 +247,10 @@ final class ExistingReads {
             }
         case "thread":
             let postID = try id(value)
-            let response = try await call("getPost", ["postId": postID, "view": false])
-            guard let main = response["result"] as? Object, main["id"] as? String == postID else { throw MemberFailure.restricted }
+            let main = try await thread(postID)
             let comments = try await query("boardPosts/" + postID + "/comments", 30, "content,parentId", order: "createdAt")
-            items.append(try item(main, main["title"] as? String ?? "게시글", main["content"] as? String ?? ""))
+            items.append(try item(main, main["title"] as? String ?? "게시글", main["content"] as? String ?? "",
+                                  attachments: min(10, (main["images"] as? [Object])?.count ?? 0)))
             for row in comments.reversed() {
                 items.append(try item(row, row["parentId"] is String ? "답글" : "댓글", row["content"] as? String ?? ""))
             }

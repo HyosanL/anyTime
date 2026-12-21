@@ -236,10 +236,19 @@ class MemberApi(private val project: String, private val clientKey: String, priv
         check(service(token, "mobileLibrary", input).getBoolean("ok"))
     }
 
-    fun publish(token: String, parent: String, comment: Boolean, content: String, password: String) {
+    fun existingImage(token: String, id: String, index: Int): String {
+        require(existing && index in 0..9)
+        return ExistingReads(project, clientKey, token, ::post).imageKey(id, index)
+    }
+
+    fun publish(token: String, parent: String, comment: Boolean, content: String, password: String,
+                imageKeys: List<String> = emptyList()) {
+        require(imageKeys.size <= 10 && (!comment || imageKeys.isEmpty()))
+        require(imageKeys.distinct().size == imageKeys.size && imageKeys.all { it.matches(Regex("board/[a-f0-9-]{36}[.a-z0-9]{0,40}")) })
         require(content.isNotBlank() && content.length <= 3000 && password.length in 8..16)
         val input = JSONObject().put(if (comment) "postId" else "boardId", parent)
             .put("content", content).put("postPassword", password)
+        if (imageKeys.isNotEmpty()) input.put("imageKeys", org.json.JSONArray(imageKeys))
         check(service(token, if (comment) "createComment" else "createPost", input).getString("id").isNotBlank())
     }
 
@@ -260,9 +269,20 @@ class MemberApi(private val project: String, private val clientKey: String, priv
         return fresh
     }
 
+    fun changePassword(member: Member, current: String, password: String) {
+        require(current.isNotEmpty() && password.length in 8..128 && password != current && password.isNotBlank())
+        val fresh = reauthenticate(member, current)
+        val input = JSONObject().put("idToken", fresh.token).put("password", password).put("returnSecureToken", false)
+        val (status, response) = post("https://identitytoolkit.googleapis.com/v1/accounts:update?key=$clientKey", null, input)
+        if (status != 200 || response.has("error") || response.optString("localId") != member.uid)
+            throw MemberError(if (status == 429) Issue.BUSY else Issue.NETWORK)
+    }
+
     fun closeAccount(member: Member, fresh: Member) {
         if (member.uid != fresh.uid || member === fresh) throw MemberError(Issue.SESSION)
-        val (status, body) = post("https://asia-northeast3-$project.cloudfunctions.net/deleteMobileAccount",
+        val url = if (existing) "https://asia-northeast3-$project.cloudfunctions.net/deleteAccount"
+            else "https://asia-northeast3-$project.cloudfunctions.net/deleteMobileAccount"
+        val (status, body) = post(url,
             fresh.token, JSONObject().put("data", JSONObject()))
         if (status == 401) throw MemberError(Issue.SESSION)
         check(status == 200 && !body.has("error") && body.optJSONObject("result")?.optString("status") == "OK")

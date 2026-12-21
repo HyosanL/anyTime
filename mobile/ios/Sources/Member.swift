@@ -140,7 +140,18 @@ struct MemberAPI {
         return page
     }
 
+    func existingImage(_ token: String, id: String, index: Int) async throws -> String {
+        guard existing, (0..<10).contains(index) else { throw MemberFailure.restricted }
+        return try await ExistingReads(project, client, token, post).imageKey(id, index)
+    }
+
     func libraryWrite(_ token: String, route: String, input: [String: Any]) async throws {
+        if let raw = input["imageKeys"] {
+            guard route == "createPost", let keys = raw as? [String], keys.count <= 10,
+                  Set(keys).count == keys.count,
+                  keys.allSatisfy({ $0.range(of: "^board/[a-f0-9-]{36}[.a-z0-9]{0,40}$", options: .regularExpression) != nil })
+            else { throw MemberFailure.restricted }
+        }
         let result = try await access(route, input, token: token)
         let success: Bool
         switch route {
@@ -199,6 +210,18 @@ struct MemberAPI {
         return Member(token: session.idToken, uid: session.localId, name: id)
     }
 
+    func changePassword(_ member: Member, current: String, next: String) async throws {
+        guard !current.isEmpty, (8...128).contains(next.utf16.count), next != current,
+              !next.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw MemberFailure.restricted }
+        let fresh = try await login(member.name, password: current)
+        guard fresh.uid == member.uid else { throw MemberFailure.session }
+        try Task.checkCancellation()
+        let data = try await post("https://identitytoolkit.googleapis.com/v1/accounts:update?key=" + client,
+                                  ["idToken": fresh.token, "password": next, "returnSecureToken": false])
+        let result = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        guard result?["localId"] as? String == member.uid else { throw MemberFailure.network }
+    }
+
     func closeAccount(_ member: Member, password: String) async throws {
         struct Reply: Decodable {
             struct Status: Decodable { let status: String }
@@ -207,7 +230,9 @@ struct MemberAPI {
         let fresh = try await login(member.name, password: password)
         guard fresh.uid == member.uid else { throw MemberFailure.session }
         try Task.checkCancellation()
-        let data = try await post("https://asia-northeast3-\(project).cloudfunctions.net/deleteMobileAccount",
+        let url = existing ? "https://asia-northeast3-\(project).cloudfunctions.net/deleteAccount"
+            : "https://asia-northeast3-\(project).cloudfunctions.net/deleteMobileAccount"
+        let data = try await post(url,
                                   ["data": [String: String]()], token: fresh.token)
         guard try JSONDecoder().decode(Reply.self, from: data).result.status == "OK"
         else { throw MemberFailure.network }
@@ -281,6 +306,7 @@ private struct PrivacySummary: View {
             VStack(alignment: .leading, spacing: 12) {
                 Text("회원 인증과 개인 시간표를 위해 아이디·인증 정보·수업 및 설정을 처리합니다. 가입과 자격 갱신에만 위치 확인을 요청합니다. 시간표는 가입 시 비공개입니다.")
                 Text("시간표 공유, 기기 보관과 알림은 선택입니다. 내 정보에서 공유와 알림을 끄거나 저장본을 지울 수 있습니다. 위젯에 표시한 시간은 기기를 보는 다른 사람도 볼 수 있습니다.")
+                Text("게시글과 댓글은 게시판 회원에게 보입니다. 사진을 선택하면 업로드 전에 크기를 줄입니다. 첨부에 개인정보를 넣지 마세요.")
                 Text("인증과 저장에는 Google Firebase를, 첨부 처리에는 Cloudflare를 이용합니다. 원격 알림을 켜면 Google FCM을 사용하며 iPhone에서는 Apple을 통해 전달합니다.")
                 Text("내 정보에서 탈퇴하면 계정과 개인 시간표가 삭제됩니다. 게시물·강의평·첨부 등은 남을 수 있으니 먼저 삭제하세요. 열람·정정·삭제·처리정지와 동의 철회는 계정 지원 창구로 요청하세요. 비밀번호와 복구 코드는 보내지 마세요.")
             }
@@ -464,9 +490,9 @@ struct MemberScreen: View {
     private func profile(_ account: Member) -> some View {
         NavigationStack {
             Form {
-                if api.existing { Text("기존 회원 내부 시험 · Firebase로 회원 자격과 열람 권한을 확인합니다. 내 시간표와 게시판 열람, 선택적 기기 저장·위젯과 수업 알림을 지원합니다. 위젯의 시간은 기기를 보는 사람에게 보입니다. 계정 관리와 탈퇴는 기존 서비스에서 진행하세요.") } else { PrivacySummary() }
+                PrivacySummary()
                 if paused { Button("시간표 다시 확인") { load("") } }
-                if !api.existing { ChangeControls(api: api, member: account) }
+                ChangeControls(api: api, member: account)
                 if friend.isEmpty, let plan {
                     if plan.isToday && plan.editor != nil {
                         Section("기기 저장") { QuickControls(plan: plan) }
@@ -478,10 +504,8 @@ struct MemberScreen: View {
                 Section("내 계정") {
                     if !api.existing { Button("복구 코드 발급") { stop(); route = .issue } }
                     Button("로그아웃", action: logout)
-                    if !api.existing { Button("회원 탈퇴", role: .destructive) {
-                        ChangePush.shared.clear(api: api, member: account)
-                        Quick.clear(); alerts.clear(); stop(); closing = true
-                    } }
+                    Button("비밀번호 변경") { stop(); route = .change }
+                    Button("회원 탈퇴", role: .destructive) { stop(); closing = true }
                 }
             }.navigationTitle("내 정보")
         }
@@ -497,8 +521,9 @@ struct MemberScreen: View {
                     classes().tabItem { Label("수업", systemImage: "books.vertical") }.tag(1)
                     NavigationStack {
                         ScrollView {
-                            if tab == 2 && phase == .active {
+                            if tab == 2 && phase != .background {
                                 LibraryScreen(api: api, token: account.token, tables: false, switched: {}) { tab = 0 }
+                                    .opacity(phase == .active ? 1 : 0)
                                     .padding().buttonStyle(.bordered).textFieldStyle(.roundedBorder)
                             }
                         }.navigationTitle("게시판")
@@ -536,6 +561,7 @@ struct MemberScreen: View {
                 } else if let route {
                     AccessScreen(api: api, member: member, route: route) { message in
                         self.route = nil
+                        if route == .change && !message.isEmpty { logout() }
                         deleted = false
                         notice = message
                         if member != nil { load("") }
@@ -557,7 +583,7 @@ struct MemberScreen: View {
                     if token == nil {
                         if !notice.isEmpty { Text(notice) }
                         if deleted { Text("회원 탈퇴가 완료되었습니다.") }
-                        if api.existing { Text("기존 회원 내부 시험 · Firebase로 회원 자격과 열람 권한을 확인합니다. 내 시간표와 게시판 열람, 선택적 기기 저장·위젯과 수업 알림을 지원합니다. 위젯의 시간은 기기를 보는 사람에게 보입니다. 계정 관리와 탈퇴는 기존 서비스에서 진행하세요.") } else { PrivacySummary() }
+                        PrivacySummary()
                         TextField("회원 아이디", text: $name)
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
                             .submitLabel(.next).onSubmit { passwordFocused = true }
@@ -565,10 +591,8 @@ struct MemberScreen: View {
                             .focused($passwordFocused).submitLabel(.go).onSubmit { signIn() }
                         Button("기존 회원 로그인", action: signIn)
                             .disabled(task != nil || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || password.isEmpty)
-                        if !api.existing {
                         Button("회원가입") { stop(); route = .join }.disabled(task != nil)
-                        Button("계정 복구") { stop(); route = .reset }.disabled(task != nil)
-                        }
+                        if !api.existing { Button("계정 복구") { stop(); route = .reset }.disabled(task != nil) }
                     } else {
                         if !friend.isEmpty { Button("내 시간표 보기") { input = ""; load("") } }
                         if !notice.isEmpty { Text(notice) }

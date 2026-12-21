@@ -1,5 +1,6 @@
 #if !DEBUG
 import SwiftUI
+import PhotosUI
 
 struct LibraryScreen: View {
     let api: MemberAPI
@@ -20,6 +21,58 @@ struct LibraryScreen: View {
     @State private var attempt = 0
     @State private var write: Task<Void, Never>?
 
+    @State private var selection: PhotosPickerItem?
+    @State private var photo: BoardPhoto?
+    @State private var preview: UIImage?
+    @State private var composing = false
+    @State private var photoError = ""
+    @State private var uploading = false
+
+    private func clearPhoto() {
+        selection = nil
+        photo = nil
+        preview = nil
+        photoError = ""
+    }
+
+    @MainActor private func prepareSelection() async {
+        guard let selection else { return }
+        do {
+            guard let result = try await selection.loadTransferable(type: BoardPhoto.self)
+            else { throw MemberFailure.network }
+            try Task.checkCancellation()
+            guard self.selection == selection else { return }
+            guard let thumbnail = UIImage(data: result.thumb) else { throw MemberFailure.network }
+            preview = thumbnail
+            photo = result
+            photoError = ""
+        } catch {
+            guard !Task.isCancelled, self.selection == selection else { return }
+            photoError = "사진을 준비하지 못했습니다. 40MB·5천만 화소 이하의 JPEG, HEIC, PNG 또는 WebP를 다시 선택하세요."
+        }
+        self.selection = nil
+    }
+
+    @ViewBuilder private var photoControls: some View {
+        if photo != nil {
+            if let preview {
+                Image(uiImage: preview).resizable().scaledToFit().frame(maxHeight: 180)
+                    .accessibilityLabel("첨부할 사진 미리보기").privacySensitive()
+            }
+            Button("사진 빼기", role: .destructive) { clearPhoto() }
+        } else if selection != nil {
+            ProgressView("사진을 준비하는 중…")
+            Button("사진 준비 취소") { clearPhoto() }
+        } else {
+            PhotosPicker(selection: $selection, matching: .images, preferredItemEncoding: .current) {
+                Label("사진 한 장 선택", systemImage: "photo")
+            }
+        }
+        if !photoError.isEmpty { Text(photoError) }
+        Text("등록할 때만 위치 등 원본 정보를 뺀 JPEG와 미리보기를 전송합니다. 사진에 얼굴이나 개인정보가 보이지 않는지 확인하세요.")
+            .font(.footnote).foregroundStyle(.secondary)
+    }
+
     private var action: String {
         if tables { return "tables" }
         if post != nil { return "thread" }
@@ -34,6 +87,8 @@ struct LibraryScreen: View {
         }
     }
     private func reload(_ note: String = "") {
+        clearPhoto()
+        composing = false
         page = nil
         content = ""
         password = ""
@@ -51,6 +106,11 @@ struct LibraryScreen: View {
             do {
                 let result = try await api.library(token, action: action, id: post ?? board)
                 try Task.checkCancellation()
+                guard write == nil else { return }
+                if let target, !result.items.contains(where: { $0.id == target.id }) {
+                    self.target = nil
+                    password = ""
+                }
                 page = result
                 try await Task.sleep(nanoseconds: 60_000_000_000)
                 try Task.checkCancellation()
@@ -59,8 +119,11 @@ struct LibraryScreen: View {
                 guard !Task.isCancelled else { return }
                 page = nil
                 target = nil
+                if (error as? MemberFailure) != .network && !(error is URLError) {
+                    clearPhoto()
+                    content = ""
+                }
                 password = ""
-                content = ""
                 query = ""
                 self.error = (error as? MemberFailure)?.rawValue ?? MemberFailure.network.rawValue
                 return
@@ -76,11 +139,32 @@ struct LibraryScreen: View {
 
     private func save(_ route: String, _ data: [String: Any], _ note: String) {
         guard write == nil else { return }
-        reload()
+        guard selection == nil else { return }
+        uploading = route == "createPost" && photo != nil
+        password = ""
+        message = ""
+        page = nil
+        attempt += 1
         write = Task { @MainActor in
             do {
-                try await api.libraryWrite(token, route: route, input: data)
                 try Task.checkCancellation()
+                var input = data
+                if route == "createPost", let photo, let board {
+                    // The upload worker checks the token only. Recheck active membership,
+                    // the community switch and board visibility before sending any pixels.
+                    let visible = try await api.library(token, action: "boards", id: nil)
+                    try Task.checkCancellation()
+                    guard visible.items.contains(where: { $0.id == board }) else { throw MemberFailure.restricted }
+                    let key = try await BoardFiles.upload(photo, token: token)
+                    try Task.checkCancellation()
+                    input["imageKeys"] = [key]
+                }
+                uploading = false
+                try Task.checkCancellation()
+                try await api.libraryWrite(token, route: route, input: input)
+                try Task.checkCancellation()
+                Haptics.signal(.confirm)
+                if route == "createPost" { query = "" }
                 if tables { switched() }
                 if route == "deletePost" || data["action"] as? String == "hide" { post = nil }
                 write = nil
@@ -88,21 +172,39 @@ struct LibraryScreen: View {
             } catch {
                 guard !Task.isCancelled else { return }
                 write = nil
-                reload("처리 결과를 확인할 수 없습니다. 다시 보내기 전에 목록을 확인해 주세요.")
+                Haptics.signal(.reject)
+                let denied = (error as? MemberFailure).map { [MemberFailure.restricted, .session, .eligibility, .denied].contains($0) } ?? false
+                if denied {
+                    uploading = false
+                    reload("권한을 확인할 수 없습니다. 회원 자격과 로그인을 확인해 주세요.")
+                } else if uploading {
+                    uploading = false
+                    message = "사진 전송을 확인할 수 없어 글을 등록하지 않았습니다. 삭제 암호를 다시 입력해 재시도하거나 사진을 빼세요."
+                    attempt += 1
+                } else if route == "createPost" || route == "createComment" {
+                    message = "등록 여부를 확인할 수 없습니다. 중복 등록을 피하려면 목록을 확인한 후 삭제 암호를 다시 입력해 주세요."
+                    attempt += 1
+                } else {
+                    reload("처리 결과를 확인할 수 없습니다. 다시 보내기 전에 목록을 확인해 주세요.")
+                }
             }
         }
     }
 
-    @ViewBuilder private func row(_ item: LibraryItem, first: Bool) -> some View {
+    @ViewBuilder private func row(_ item: LibraryItem, first: Bool, page: LibraryPage) -> some View {
         if action == "thread" {
             Divider()
             Text(item.title).font(.headline)
             Text(item.detail ?? "")
-            if first, let count = item.attachments, count > 0 {
+            if first, let count = item.attachments, count > 0, !api.existing || BoardFiles.origin != nil {
                 Attachment(api: api, token: token, post: item.id, count: count).id(item.id)
             }
-            if !api.existing && first { Button("게시글 신고") { report = true; target = nil; password = "" } }
-            if !api.existing { Button(first ? "게시글 삭제" : "댓글 삭제", role: .destructive) { password = ""; target = item; report = false } }
+            if (first && report) || target?.id == item.id {
+                commands(page)
+            } else {
+                if first { Button("게시글 신고") { report = true; target = nil; password = "" } }
+                Button(first ? "게시글 삭제" : "댓글 삭제", role: .destructive) { password = ""; target = item; report = false }
+            }
         } else if item.selected == true {
             Text("확정 · " + item.title)
         } else if tables && api.existing {
@@ -151,12 +253,14 @@ struct LibraryScreen: View {
         } else if let board {
             Text("개인정보·비방·불법 게시물을 올리지 마세요. 계정과 다른 삭제 암호를 따로 보관하세요.")
             TextField(post == nil ? "새 글" : "새 댓글", text: $content, axis: .vertical)
+                .lineLimit(2...8).privacySensitive()
+            if post == nil, BoardFiles.origin != nil { photoControls }
             SecureField("삭제 암호 8~16자", text: $password)
             Button("익명으로 등록") {
                 var data = ["content": content, "postPassword": password]
                 if let post { data["postId"] = post } else { data["boardId"] = board }
                 save(post == nil ? "createPost" : "createComment", data, "등록했습니다.")
-            }.disabled(!validPublication(content, password))
+            }.buttonStyle(.borderedProminent).disabled(selection != nil || !validPublication(content, password))
         }
     }
 
@@ -173,8 +277,17 @@ struct LibraryScreen: View {
             }
             if !message.isEmpty { Text(message) }
             if !error.isEmpty { Text(error) }
-            if write != nil || (page == nil && error.isEmpty) { ProgressView("확인 중…") }
-            else { Button("새로고침") { if error.isEmpty { reload() } else { error = ""; attempt += 1 } } }
+            if uploading {
+                ProgressView("권한 확인 및 사진 전송 중…")
+                Button("전송 취소") {
+                    write?.cancel()
+                    write = nil
+                    uploading = false
+                    message = "글 등록을 취소했습니다. 이미 전송된 사진은 서버에 남을 수 있습니다."
+                    attempt += 1
+                }
+            } else if write != nil || (page == nil && error.isEmpty) { ProgressView("확인 중…") }
+            else { Button("새로고침") { error = ""; page = nil; attempt += 1 } }
             if let page {
                 if page.items.isEmpty { Text(tables && !api.existing ? "첫 시간표를 만들면 확정 시간표가 됩니다." : "아직 등록된 항목이 없습니다.") }
                 if tables && !api.existing { Text("확정 시간표가 내 수업과 공유 화면에 표시됩니다. 공개 설정은 유지됩니다.") }
@@ -184,6 +297,14 @@ struct LibraryScreen: View {
                 if !api.existing, let post {
                     Button("내 목록에서 이 글 숨기기") {
                         save("mobileLibrary", ["action": "hide", "id": post], "게시글을 숨겼습니다.")
+                    }
+                }
+                if action == "posts" {
+                    if composing {
+                        commands(page)
+                        Button("작성 취소", role: .cancel) { clearPhoto(); content = ""; password = ""; composing = false }
+                    } else {
+                        Button { composing = true } label: { Label("새 글 쓰기", systemImage: "square.and.pencil") }
                     }
                 }
                 let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -199,15 +320,22 @@ struct LibraryScreen: View {
                     }
                     if rows.isEmpty && !page.items.isEmpty { Text("검색 결과가 없습니다.") }
                 }
-                ForEach(rows, id: \.self) { i in row(page.items[i], first: i == 0) }
-                if !api.existing { commands(page) }
-                else if !tables { Text("내부 시험 · 열람 전용입니다. 글쓰기, 신고와 첨부는 기존 서비스에서 이용하세요.") }
+                ForEach(rows, id: \.self) { i in row(page.items[i], first: i == 0, page: page) }
+                if (tables && !api.existing) || (post != nil && target == nil && !report) { commands(page) }
             }
         }
         .controlSize(.large)
         .fixedSize(horizontal: false, vertical: true)
         .task(id: attempt) { await refresh() }
-        .onDisappear { write?.cancel(); query = ""; password = ""; content = ""; page = nil }
+        .task(id: selection) { await prepareSelection() }
+        .onDisappear {
+            write?.cancel()
+            write = nil
+            uploading = false
+            clearPhoto()
+            composing = false
+            query = ""; password = ""; content = ""; page = nil; target = nil
+        }
     }
 }
 #endif
