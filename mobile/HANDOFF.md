@@ -1,13 +1,13 @@
 # 애타 네이티브 앱 후임자 인계
 
-이 문서의 시작점은 GitHub의 공개 소스다. 전임자의 PC, 개인 계정, 빌드 캐시, 실제 회원 자료 없이 검사할 수 있다. 검토 중인 변경은 [PR #12](https://github.com/rokafaapp/anyTime/pull/12)에 있다. 한국에서 무료로 설치하며 기존 회원 자격은 서버가 확인한다. 두 스토어 모두 개인 명의로 준비한다. Google Play 개인 계정 등록은 운영자가 확인했고 게시 자격은 미확인이다. Apple 개인 등록·청구 이름 정정 문의는 발송했고 승인 여부는 미확인이다. [앱별 출시 전 확인](ROADMAP.md#출시-전-확인)에서 제출 자격을 점검한다.
+이 문서의 시작점은 GitHub의 공개 소스다. 전임자의 PC, 개인 계정, 빌드 캐시, 실제 회원 자료 없이 검사할 수 있다. 검토 중인 변경은 [PR #12](https://github.com/HyosanL/anyTime/pull/12)에 있다. 한국에서 무료로 설치하며 기존 회원 자격은 서버가 확인한다. 두 스토어 모두 개인 명의로 준비한다. Google Play 개인 계정 등록은 운영자가 확인했고 게시 자격은 미확인이다. Apple 개인 등록·청구 이름 정정 문의는 발송했고 승인 여부는 미확인이다. [앱별 출시 전 확인](ROADMAP.md#출시-전-확인)에서 제출 자격을 점검한다.
 
 ## 1. 새로 받은 소스 확인
 
 Git, Node.js 22와 npm, JDK 17을 준비한다. 첫 실행은 GitHub와 공개 패키지 저장소에 인터넷으로 연결한다. Mac 없음, USB 연결 불가, 내부 동일 네트워크 접근 불가 조건에서도 다음 검사는 가능하다. 시크릿, Firebase 로그인, Android SDK, 휴대폰은 필요 없다.
 
 ```sh
-git clone --single-branch --branch store-readiness https://github.com/rokafaapp/anyTime.git
+git clone --single-branch --branch store-readiness https://github.com/HyosanL/anyTime.git
 cd anyTime
 git rev-parse HEAD
 git status --short
