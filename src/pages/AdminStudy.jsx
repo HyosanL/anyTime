@@ -82,35 +82,22 @@ function SaveBar({ ed, action, field, onDelete }) {
   );
 }
 
-// 사진·ebook 은 AI 대화창에 파일과 함께 아래 안내문을 주고, 받은 JSON 을 여기서 불러온다.
-function JsonImport({ prompt: text, onData, ed }) {
+function JsonImport({ onData, ed }) {
   async function read(file) {
     if (!file) return;
     try { onData(JSON.parse(await file.text())); } catch { ed.setMsg('JSON 파일을 읽지 못했습니다.'); }
   }
   return (
     <details>
-      <summary>사진·ebook에서 가져오기</summary>
-      <p className="note">1. 안내문을 복사해 AI 대화창에 사진/파일과 함께 보냅니다. 2. 받은 JSON 파일을 올립니다. 3. 원본과 대조한 뒤 저장합니다.</p>
+      <summary>기기에서 JSON 가져오기</summary>
+      <p className="note">사용 허락을 받은 자료만 기기에서 작성하고 원본과 대조한 뒤 저장하세요. 내부 자료를 외부 서비스에 올리지 마세요.</p>
       <div className="edit-row">
-        <button type="button" className="btn-ghost btn-sm" onClick={() => navigator.clipboard.writeText(text).then(() => ed.setMsg('안내문을 복사했습니다.'))}>안내문 복사</button>
         <input type="file" accept=".json,application/json" aria-label="JSON 파일" onChange={(e) => { read(e.target.files[0]); e.target.value = ''; }} />
       </div>
     </details>
   );
 }
 
-const CURRICULUM_PROMPT = `첨부한 공군사관학교 교육안내서(교과과정표, 권장이수체계, 전공별 권장 이수체계)를 아래 JSON 하나로 옮겨 줘. 원문에 없는 내용은 만들지 말고, 서로 안 맞는 곳은 JSON 밖에 따로 적어 줘.
-{"cohort":79,"total":140,"areas":[{"id":"gen","name":"교양","need":0},{"id":"mil","name":"군사학","need":0},{"id":"major","name":"전공","need":0}],
-"majors":[{"id":"cs","name":"컴퓨터·사이버과학","track":"sci"}],"electiveAreas":[{"name":"인간과 사회","courses":["과목명"]}],"electiveNeed":{"hum":0,"sci":0},
-"courses":[{"id":"고유값","name":"과목명","credit":3,"area":"gen","year":2,"term":1,"majors":["cs"],"options":["택1 후보"],"note":""}]}
-규칙: 전공 id 는 ir, biz, pol, cs, ai, aero, space, mech, ee, sys. track 은 문과 hum, 이과 sci. 1학년은 term 0 이고 majors 대신 "track" 으로 대상 표시. majors 가 없으면 전 전공.`;
-
-const EXAM_PROMPT = `첨부한 시험시간표를 아래 JSON 하나로 옮겨 줘. 글자는 원문 그대로, 안 읽히는 칸은 JSON 밖에 따로 알려 줘.
-{"year":2027,"term":1,"kind":"mid","weekOf":"2027-04-19","sheets":[{"grade":1,"columns":["1반","2반"],"cells":[{"day":1,"from":1,"to":2,"c0":0,"c1":1,"text":"과목(교수-강의실)"}]}]}
-규칙: day 는 월=1. from/to 는 교시. c0/c1 은 칸이 걸친 첫/끝 열 번호(0부터). 첫 주가 아닌 날에 보는 칸은 "date":"YYYY-MM-DD" 를 추가. 중간 kind=mid, 기말 final.`;
-
-// ─────────────────────────── 이수과정 ───────────────────────────
 export function AdminCurriculum() {
   const ed = useEditor(listCurricula);
   const { list, draft } = ed;
@@ -148,7 +135,7 @@ export function AdminCurriculum() {
         <details>
         <summary>새 기수 추가</summary>
         {draft && <button type="button" className="link-btn" onClick={() => copyFrom(draft)}>{draft.cohort}기를 복사해 만들기</button>}
-        <JsonImport ed={ed} prompt={CURRICULUM_PROMPT} onData={(d) => {
+        <JsonImport ed={ed} onData={(d) => {
           if (!d.cohort || !Array.isArray(d.courses) || !Array.isArray(d.areas) || !Array.isArray(d.majors)) { ed.setMsg('이수과정 형식이 아닙니다.'); return; }
           ed.open({ total: 140, electives: [], ...d, published: false }, true);
         }} />
@@ -333,7 +320,7 @@ export function AdminExam() {
         <label className="edit-row">셀 파일 올리기
           <input type="file" accept=".cell,.xlsx" onChange={(e) => { upload(e.target.files[0]); e.target.value = ''; }} />
         </label>
-        <JsonImport ed={ed} prompt={EXAM_PROMPT} onData={(d) => {
+        <JsonImport ed={ed} onData={(d) => {
           if (!Array.isArray(d.sheets) || !d.sheets.every((s) => Array.isArray(s.columns) && Array.isArray(s.cells))) { ed.setMsg('시험시간표 형식이 아닙니다.'); return; }
           setTab(0); ed.open({ weekOf: todayStr(), kind: 'final', ...d, published: false }, true);
         }} />

@@ -38,17 +38,11 @@ function downloadCsv(name, text) {
 // 나오는 문제를 프롬프트로 계속 좁혀도 완전히 없어지지 않아, 결정적인 CSV 경로만 남겼다
 // (수강편람을 CSV로 옮겨 적어 올리는 흐름은 그대로 — 옮겨 적는 사람이 곧 검증자가 된다).
 export default function SyllabusUpload({ defaultYear = 2026, defaultTerm = 1, onApplied }) {
-  const [copied, setCopied] = useState(false);
   const [file, setFile] = useState(null);
   const [paste, setPaste] = useState('');
   const [year, setYear] = useState(defaultYear);
   const [term, setTerm] = useState(defaultTerm);
-  async function downloadAiBundle() {
-    const [lib, catalog, cur] = await Promise.all([import('../lib/syllabus'), getCatalog({ force: true }).catch(() => null), listCurricula(true).catch(() => [])]);
-    // 기존 강의를 못 읽었는데 세트를 만들면 AI 가 '맞출 이름이 없다'고 보고 새 이름을 지어낸다 — 만들지 않는다.
-    if (!catalog?.sections?.length) { alert('기존 강의를 불러오지 못했습니다. 연결을 확인하고 다시 눌러 주세요.'); return; }
-    downloadCsv('AI전달세트.md', lib.buildAiBundle(catalog, cur));
-  }
+
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(null);
   const [plan, setPlan] = useState(null);
@@ -192,17 +186,14 @@ export default function SyllabusUpload({ defaultYear = 2026, defaultTerm = 1, on
   return (
     <div className="syl">
       <section className="syl-step">
-        <h4 className="syl-step-h"><span className="syl-n">1</span>AI에게 맡길 파일 받기</h4>
-        <p className="note">수강편람(PDF·이미지)과 <b>함께 AI에 올리는</b> 파일입니다. 요청문·양식·기존 강의·교수코드·이수과정 과목명이 들어 있어, AI가 기존 이름과 코드에 맞춰 CSV를 만들어 줍니다.</p>
-        <div className="adm-btn-row">
-          <button className="btn-add" type="button" onClick={downloadAiBundle}>AI 전달 세트 내려받기</button>
-          <button className="btn-ghost" type="button" onClick={() => import('../lib/syllabus').then((l) => navigator.clipboard.writeText(l.AI_PROMPT).then(() => setCopied(true)))}>{copied ? '복사됨' : '요청문만 복사'}</button>
-        </div>
-        <p className="note">파일을 못 올리는 AI면 요청문만 복사해 붙여넣으세요.</p>
+        <h4 className="syl-step-h"><span className="syl-n">1</span>빈 CSV 양식 받기</h4>
+        <p className="note">이용·배포 허락을 받은 자료만 기기에서 작성하세요. 내부 자료와 교직원 정보를 외부 서비스에 올리지 마세요.</p>
+        <button className="btn-add" type="button" onClick={() => import('../lib/syllabus').then(l => downloadCsv('강의양식.csv', l.CSV_HEADER))}>빈 양식 내려받기</button>
+
       </section>
 
       <section className="syl-step">
-        <h4 className="syl-step-h"><span className="syl-n">2</span>AI가 만든 CSV 올리기</h4>
+        <h4 className="syl-step-h"><span className="syl-n">2</span>작성한 CSV 올리기</h4>
         <div className="adm-form-grid">
           <label className="field"><span className="field-label">연도</span>
             <input type="number" value={year} onChange={(e) => setYear(e.target.value)} /></label>

@@ -394,7 +394,7 @@ const SECTIONS = [
   ] },
   { group: '학기 준비 (위에서 아래 순서)', items: [
     { key: 'semesters', icon: 'calendar', title: '학기 · 교시 · 공통 공강', sub: '현재 학기, 교시 시각, 생도대·군사훈련 시간', parts: ['blocks', 'semesters'] },
-    { key: 'csv', icon: 'image', title: '수강편람 올리기', sub: '양식 받기 → AI가 채우기 → 업로드', parts: ['csv'] },
+    { key: 'csv', icon: 'image', title: '수강편람 올리기', sub: '양식 받기 → 기기에서 작성 → 업로드', parts: ['csv'] },
     { key: 'courses', icon: 'book', title: '과목 · 분반', sub: '과목 검색·수정, 빈 정보 분반 채우기', parts: ['courses', 'incomplete', 'aud'] },
     { key: 'professors', icon: 'prof', title: '교수', sub: '검색·수정·병합, 공식 홈페이지 명단 동기화', parts: ['professors', 'professors-sync'] },
     { key: 'curriculum', icon: 'check', title: '이수과정', sub: '기수별 교육과정 편집·게시', to: '/admin/curriculum' },
@@ -834,7 +834,7 @@ export default function Admin() {
         )}
 
         {on('csv') && (
-          <Card title="CSV 강의 일괄등록" desc="① AI 전달 세트를 받아 수강편람과 함께 AI에 맡기고 → ② 돌려받은 CSV를 올리면 → ③ 기존 DB·이수과정과 대조해 확인할 것만 보여 주고 적용합니다. 교수코드·과목코드가 있으면 이름보다 코드로 먼저 맞춥니다.">
+          <Card title="CSV 강의 일괄등록" desc="① 허락받은 자료로 빈 양식을 작성하고 → ② CSV를 올리면 → ③ 기존 DB·이수과정과 대조해 확인할 것만 보여 주고 적용합니다. 교수코드·과목코드가 있으면 이름보다 코드로 먼저 맞춥니다.">
             <SyllabusUpload
               defaultYear={cat?.semesters?.find((s) => s.isCurrent)?.year || 2026}
               defaultTerm={cat?.semesters?.find((s) => s.isCurrent)?.term || 1}
