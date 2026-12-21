@@ -115,7 +115,8 @@ fun ReminderControls(plan: Today) {
                     val previous = pending
                     status = Reminders.schedule(context, plan, minutes)
                     pending = Reminders.pending(context)
-                    if (pending > 0 && pending != previous) view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+                    if (pending > 0 && pending != previous) view.signal(Cue.CONFIRM)
+                    else if (pending == 0L) view.signal(Cue.REJECT)
                 }
             }) { Text("${minutes}분 전 예약") }
         }

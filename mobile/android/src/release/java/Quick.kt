@@ -149,9 +149,9 @@ fun QuickControls(plan: Today) {
                 try {
                     Quick.save(context, plan, widget)
                     status = if (widget) "홈 화면에 애타 위젯을 추가하세요." else "기기 잠금 확인 후 오프라인에서 볼 수 있습니다."
-                    view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+                    view.signal(Cue.CONFIRM)
                 } catch (e: CancellationException) { throw e }
-                catch (_: Exception) { status = "기기 화면 잠금 설정과 시간을 확인해 주세요." }
+                catch (_: Exception) { view.signal(Cue.REJECT); status = "기기 화면 잠금 설정과 시간을 확인해 주세요." }
                 finally { saving = false }
             }
         }) { Text(if (widget) "위젯 시간 표시" else "오프라인 저장") }

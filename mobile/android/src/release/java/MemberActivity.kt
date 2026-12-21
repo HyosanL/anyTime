@@ -5,6 +5,12 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -204,6 +210,7 @@ private fun MemberScreen(api: MemberApi, member: Member?, openCopy: () -> Unit, 
         TabRow(selectedTabIndex = tab) {
             listOf("시간표", "수업", "게시판", "내 정보").forEachIndexed { index, title ->
                 Tab(selected = tab == index, onClick = {
+                    if (tab != index) view.signal(Cue.SELECT)
                     if (index == 2) { plan = null; library = false }
                     else {
                         if (friend.isNotEmpty()) { input = ""; reload("") }
@@ -219,10 +226,11 @@ private fun MemberScreen(api: MemberApi, member: Member?, openCopy: () -> Unit, 
         if (token == null) {
             if (notice.isNotEmpty()) Text(notice)
             if (deleted) Text("회원 탈퇴가 완료되었습니다.")
-            OutlinedTextField(name, { name = it }, label = { Text("회원 아이디") }, singleLine = true)
-            OutlinedTextField(password, { password = it }, label = { Text("비밀번호") },
-                singleLine = true, visualTransformation = PasswordVisualTransformation())
-            Button(enabled = !loading && password.isNotEmpty(), onClick = {
+            val passwordFocus = remember { FocusRequester() }
+            val focus = androidx.compose.ui.platform.LocalFocusManager.current
+            fun signIn() {
+                if (loading || name.isBlank() || password.isEmpty()) return
+                focus.clearFocus()
                 notice = ""
                 deleted = false
                 day = null
@@ -237,13 +245,24 @@ private fun MemberScreen(api: MemberApi, member: Member?, openCopy: () -> Unit, 
                         name = ""
                         reload("")
                         session(result)
+                        view.signal(Cue.CONFIRM)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
+                        view.signal(Cue.REJECT)
                         issue = (e as? MemberError)?.issue ?: Issue.NETWORK
                     } finally { loading = false }
                 }
-            }) { Text("기존 회원 로그인") }
+            }
+            OutlinedTextField(name, { name = it }, label = { Text("회원 아이디") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next, autoCorrectEnabled = false),
+                keyboardActions = KeyboardActions(onNext = { passwordFocus.requestFocus() }))
+            OutlinedTextField(password, { password = it }, label = { Text("비밀번호") },
+                modifier = Modifier.focusRequester(passwordFocus), singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Go),
+                keyboardActions = KeyboardActions(onGo = { signIn() }))
+            Button(enabled = !loading && name.isNotBlank() && password.isNotEmpty(), onClick = ::signIn) { Text("기존 회원 로그인") }
             OutlinedButton(enabled = !loading, onClick = { password = ""; route = Route.JOIN }) { Text("회원가입") }
             TextButton(enabled = !loading, onClick = { password = ""; route = Route.RESET }) { Text("계정 복구") }
         } else {
@@ -264,7 +283,7 @@ private fun MemberScreen(api: MemberApi, member: Member?, openCopy: () -> Unit, 
             } else {
             if (notice.isNotEmpty()) Text(notice)
             WeekdayPicker(day) {
-                if (day != it) view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+                if (day != it) view.signal(Cue.SELECT)
                 day = it
                 reload(friend)
             }

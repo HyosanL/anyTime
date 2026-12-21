@@ -119,4 +119,11 @@ fun ChangeControls(api: MemberApi, member: Member) {
         else ChangePush.enable(context, api, member)
     }) { Text(if (ChangePush.enabled) "변경 알림 끄기" else "변경 알림 켜기") }
     if (ChangePush.status.isNotEmpty()) Text(ChangePush.status)
+    val unavailable = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    androidx.compose.material3.TextButton(onClick = {
+        val settings = android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+        unavailable.value = runCatching { context.startActivity(settings) }.isFailure
+    }) { Text("기기 알림 설정 열기") }
+    if (unavailable.value) Text("기기 설정에서 애타의 알림 항목을 열어 주세요.")
 }
