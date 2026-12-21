@@ -23,14 +23,28 @@ for (const platform of ['android', 'ios']) {
   })
 }
 
-test('native candidate 3 matches app and widget and exports locally for internal testing only', async () => {
+test('native candidate 4 matches app and widget and exports locally for internal testing only', async () => {
   const { readFileSync } = await import('node:fs')
   const read = file => readFileSync(new URL(file, import.meta.url), 'utf8')
-  assert.match(read('android/build.gradle'), /versionCode 3\b/)
-  assert.equal(read('ios/project.yml').match(/CURRENT_PROJECT_VERSION: 3\b/g)?.length, 2)
+  assert.match(read('android/build.gradle'), /versionCode 4\b/)
+  assert.equal(read('ios/project.yml').match(/CURRENT_PROJECT_VERSION: 4\b/g)?.length, 2)
   const plist = read('ios/TestFlightInternal.plist')
   assert.match(plist, /destination<\/key><string>export<\/string>/)
   assert.match(plist, /testFlightInternalTestingOnly<\/key><true\/>/)
   assert.match(plist, /manageAppVersionAndBuildNumber<\/key><false\/>/)
   assert.doesNotMatch(plist, /<string>upload<\/string>/)
+})
+
+test('only the current internal member build accepts the reviewed file origin', () => {
+  const member = { CONFIGURATION: 'Release', ANYTIME_MEMBER_MODE: 'existing-v1',
+    ANYTIME_EXPECTED_PROJECT: 'anytime-rokafa', ANYTIME_MEMBER_PROJECT: 'anytime-rokafa',
+    ANYTIME_MEMBER_CLIENT: 'mock-only-'.repeat(4), ANYTIME_MEMBER_FILE_ORIGIN: 'https://anytime.rokafa.app' }
+  for (const os of ['ios', 'android']) {
+    assert.match(validateRelease(os, member), /passed/)
+    for (const origin of ['', 'http://anytime.rokafa.app', member.ANYTIME_MEMBER_FILE_ORIGIN + '.invalid', member.ANYTIME_MEMBER_FILE_ORIGIN + '/other']) {
+      assert.throws(() => validateRelease(os, { ...member, ANYTIME_MEMBER_FILE_ORIGIN: origin }))
+    }
+    assert.throws(() => validateRelease(os, { ...member, ANYTIME_MEMBER_MODE: 'native-v1' }))
+    assert.throws(() => validateRelease(os, { ...member, ANYTIME_EXPECTED_PROJECT: 'wrong-project' }))
+  }
 })

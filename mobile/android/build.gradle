@@ -39,11 +39,12 @@ android {
         applicationId 'app.rokafa.anytime'
         minSdk 26
         targetSdk 36
+        manifestPlaceholders.memberFileOrigin = providers.environmentVariable('ANYTIME_MEMBER_FILE_ORIGIN').getOrElse('')
         manifestPlaceholders.memberMode = providers.gradleProperty('existingMember').getOrElse('false') == 'true' ? 'existing-v1' : 'native-v1'
         manifestPlaceholders.pushApp = providers.environmentVariable('ANYTIME_ANDROID_FIREBASE_APP_ID').getOrElse('')
         manifestPlaceholders.memberProject = providers.environmentVariable('ANYTIME_MEMBER_PROJECT').getOrElse('')
         manifestPlaceholders.memberClient = providers.environmentVariable('ANYTIME_MEMBER_CLIENT').getOrElse('')
-        versionCode 3
+        versionCode 4
         versionName '1.0.0'
     }
     if (solo) buildTypes.release.versionNameSuffix = '-solo'
@@ -76,6 +77,7 @@ def releaseCheck = tasks.register('verifyMemberRelease', Exec) {
         !project.hasProperty('android.injected.signing.store.file')
     environment 'ANYTIME_INSPECT_ONLY', inspection ? 'YES' : 'NO'
     environment 'ANYTIME_UNSIGNED', unsignedBuild ? 'YES' : 'NO'
+    environment 'ANYTIME_MEMBER_MODE', providers.gradleProperty('existingMember').getOrElse('false') == 'true' ? 'existing-v1' : 'native-v1'
     commandLine 'node', file('../release.mjs').absolutePath, 'android'
 }
 tasks.configureEach {
