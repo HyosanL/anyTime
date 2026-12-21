@@ -17,7 +17,7 @@ enum MemberFailure: String, Error {
     case network = "연결을 확인하고 다시 시도해 주세요."
 }
 
-private final class NoRedirect: NSObject, URLSessionTaskDelegate {
+final class NoRedirect: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask,
                     willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest,
@@ -44,6 +44,19 @@ struct MemberAPI {
     }
 
     private func post(_ address: String, _ body: [String: Any], token: String? = nil) async throws -> Data {
+        #if ANYTIME_SOLO
+        let began = ProcessInfo.processInfo.systemUptime
+        let kind: RequestKind
+        if address.hasPrefix("https://identitytoolkit.googleapis.com/") { kind = .auth }
+        else if address.hasSuffix("/setNativePush") { kind = .push }
+        else if (body["data"] as? [String: Any])?["action"] as? String == "image" { kind = .file }
+        else { kind = .api }
+        var success = false
+        defer {
+            let elapsed = Int((ProcessInfo.processInfo.systemUptime - began) * 1000)
+            Task { @MainActor [success] in Solo.record(kind, ok: success, ms: elapsed) }
+        }
+        #endif
         guard let url = URL(string: address) else { throw MemberFailure.network }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
         request.httpMethod = "POST"
@@ -78,6 +91,9 @@ struct MemberAPI {
             default: throw MemberFailure.network
             }
         }
+        #if ANYTIME_SOLO
+        success = true
+        #endif
         return data
     }
 
@@ -422,6 +438,9 @@ struct MemberScreen: View {
                 }
             } else { content }
         }
+        #if ANYTIME_SOLO
+        .task(id: phase) { if phase == .active { await Solo.observe() } }
+        #endif
         .onAppear { Quick.prune() }
         .onChange(of: phase) { state in
             if state == .active { Quick.prune() }

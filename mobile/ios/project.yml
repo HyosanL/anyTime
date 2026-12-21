@@ -12,6 +12,7 @@ targets:
     type: application
     sources:
       - Sources
+      - Solo
       - path: ../fixtures/today.json
         buildPhase: resources
     settings:
