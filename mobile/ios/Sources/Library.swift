@@ -314,8 +314,11 @@ struct LibraryScreen: View {
                         TextField(board == nil ? "게시판 이름 검색" : "최근 글 제목 검색", text: $query)
                             .autocorrectionDisabled().submitLabel(.search)
                         if !query.isEmpty {
-                            Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }
-                                .accessibilityLabel("검색어 지우기")
+                            Button { query = "" } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .frame(minWidth: 44, minHeight: 44)
+                                    .contentShape(Rectangle())
+                            }.buttonStyle(.borderless).accessibilityLabel("검색어 지우기")
                         }
                     }
                     if rows.isEmpty && !page.items.isEmpty { Text("검색 결과가 없습니다.") }

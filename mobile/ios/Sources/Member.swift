@@ -512,7 +512,8 @@ struct MemberScreen: View {
     }
 
     var body: some View {
-        Group {
+        // Keep logout attached to the screen, not the conditional login or tab child.
+        VStack(spacing: 0) {
             if let account = member, !inFlow {
                 TabView(selection: $tab) {
                     NavigationStack {
@@ -526,7 +527,7 @@ struct MemberScreen: View {
                                     .opacity(phase == .active ? 1 : 0)
                                     .padding().buttonStyle(.bordered).textFieldStyle(.roundedBorder)
                             }
-                        }.navigationTitle("게시판")
+                        }.scrollDismissesKeyboard(.interactively).navigationTitle("게시판")
                     }.tabItem { Label("게시판", systemImage: "bubble.left.and.bubble.right") }.tag(2)
                     profile(account).tabItem { Label("내 정보", systemImage: "person.crop.circle") }.tag(3)
                 }
@@ -585,9 +586,11 @@ struct MemberScreen: View {
                         if deleted { Text("회원 탈퇴가 완료되었습니다.") }
                         PrivacySummary()
                         TextField("회원 아이디", text: $name)
+                            .textContentType(.username).frame(minHeight: 44)
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
                             .submitLabel(.next).onSubmit { passwordFocused = true }
                         SecureField("비밀번호", text: $password)
+                            .textContentType(.password).frame(minHeight: 44)
                             .focused($passwordFocused).submitLabel(.go).onSubmit { signIn() }
                         Button("기존 회원 로그인", action: signIn)
                             .disabled(task != nil || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || password.isEmpty)
@@ -633,7 +636,7 @@ struct MemberScreen: View {
                 }
             }.padding(20).textFieldStyle(.roundedBorder).buttonStyle(.bordered)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
-        }
+        }.scrollDismissesKeyboard(.interactively)
     }
 }
 #endif
