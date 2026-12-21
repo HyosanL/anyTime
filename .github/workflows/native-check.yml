@@ -39,7 +39,7 @@ jobs:
 
   ios:
     if: inputs.platform == 'ios'
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 15
     env:
       HOMEBREW_NO_AUTO_UPDATE: "1"
@@ -51,8 +51,12 @@ jobs:
       - name: Verify Xcode and run unsigned checks
         shell: bash
         run: |
-          xcodebuild -version
-          xcodebuild -version | grep -E '^Xcode (2[6-9]|[3-9][0-9])([.]|$)'
+          set -euo pipefail
+          xcodebuild -version | tee "$RUNNER_TEMP/toolchain.txt"
+          grep -Eq '^Xcode 27([.]|$)' "$RUNNER_TEMP/toolchain.txt"
+          sdk="$(xcrun --sdk iphoneos --show-sdk-version)"
+          echo "iOS SDK $sdk"
+          [[ "${sdk%%.*}" -ge 27 ]]
           if ! command -v xcodegen >/dev/null; then brew install xcodegen; fi
           xcodegen version
           node --version
