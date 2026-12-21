@@ -38,6 +38,14 @@ for (const file of ['solo/android/Solo.kt', 'ios/Solo/Solo.swift']) {
     assert.match(source, /CookieHandler.getDefault\(\) != null/)
   }
 }
+const androidCue = read('android/src/release/java/Haptics.kt')
+assert.match(androidCue, /performHapticFeedback\(effect\)/)
+assert.doesNotMatch(androidCue, /IGNORE_GLOBAL_SETTING|IGNORE_VIEW_SETTING|Vibrator/)
+assert.match(read('ios/Sources/Haptics.swift'), /UIApplication.shared.applicationState == .active/)
+assert.match(read('ios/Sources/ChangePush.swift'), /UIApplication.openNotificationSettingsURLString/)
+assert.match(read('android/src/release/java/ChangePush.kt'), /ACTION_APP_NOTIFICATION_SETTINGS/)
+assert.match(read('ios/Sources/LaunchProbe.swift'), /^#if targetEnvironment\(simulator\) && !DEBUG/)
+assert.match(read('ios/Sources/SchoolApp.swift'), /\.modifier\(LaunchProbe\(\)\)/)
 const web = read('../src/lib/nextClass.js')
 const normalizer = web.slice(web.indexOf('export function computeBlocks'), web.indexOf('// 블록 목록'))
 const gap = Number(web.match(/const MERGE_GAP_MIN = (\d+)/)[1])
