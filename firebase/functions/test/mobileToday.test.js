@@ -271,7 +271,7 @@ test('new member can create one primary then switch only among own current table
 });
 
 test('community gate applies to every level and restricts output to public text', async () => {
-  const { data, browse } = fixture();
+  const { data, browse, reads } = fixture();
   const boards = { action: 'boards' };
   const posts = { action: 'posts', id: 'b' };
   const thread = { action: 'thread', id: 'p' };
@@ -280,7 +280,9 @@ test('community gate applies to every level and restricts output to public text'
   data['boardPosts/p/comments/c'] = { content: '의견', internal: 'omit' };
   for (const query of [boards, posts, thread]) await assert.rejects(browse(query), { code: 'permission-denied' });
   data['users/self'].communityEnabled = true;
+  reads.length = 0;
   assert.equal((await browse(boards)).items[0].title, '실습');
+  assert.ok(!reads.some(path => path.endsWith('/hiddenPosts')));
   assert.equal((await browse(posts)).items[0].title, '공지');
   assert.deepEqual((await browse(thread)).items, [
     { id: 'p', title: '공지', detail: '합성 본문', attachments: 1 },
@@ -350,6 +352,8 @@ test('attachment uses authorized post index only, never an arbitrary key or hidd
   data['users/self'].communityEnabled = true;
   assert.throws(() => validateLibrary({ ...request, key: 'other' }), { code: 'invalid-argument' });
   assert.throws(() => validateLibrary({ ...request, index: -1 }), { code: 'invalid-argument' });
+  assert.throws(() => validateLibrary({ ...request, etag: '*' }), { code: 'invalid-argument' });
+  request.etag = 'a'.repeat(32);
   assert.equal((await browse(request)).objectKey, 'synthetic');
   await browse({ action: 'hide', id: 'p' });
   await assert.rejects(browse(request), { code: 'permission-denied' });
@@ -362,9 +366,10 @@ test('proxy rejects unconfigured hosts, redirects, invalid formats and oversized
   const run = (origin, type, bytes, status = 200) => readImage(key, 'Bearer synthetic', origin, async (url, options) => {
     sent++;
     assert.equal(url.pathname, '/api/board-image');
+    assert.equal(url.searchParams.get('post'), 'p');
     assert.equal(options.redirect, 'error');
     return new Response(bytes, { status, headers: { 'content-type': type } });
-  });
+  }, undefined, 'p');
   for (const url of [undefined, 'https://invalid.test', 'https://mock.pages.dev/other']) {
     await assert.rejects(run(url), { code: 'unavailable' });
   }

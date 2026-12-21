@@ -5,7 +5,7 @@ import { callable } from './lib/opts.js';
 import { assertUnderLimit } from './lib/rateLimit.js';
 import { verifySession } from './mobileToday.js';
 
-import { readImage } from './mobileImage.js';
+import { readImage, validTag } from './mobileImage.js';
 import { courses, publicText } from './mobileCourses.js';
 
 const fields = new Map([
@@ -17,7 +17,7 @@ const fields = new Map([
 const validId = value => typeof value === 'string' && /^[\p{L}\p{N}_.()-]{1,128}$/u.test(value) && value !== '.' && value !== '..';
 
 export function validateLibrary(data) {
-  const keys = fields.get(data?.action);
+  const keys = data?.action === 'image' && validTag(data.etag) ? ['id', 'index', 'etag'] : fields.get(data?.action);
   if (!keys || Object.keys(data).length !== keys.length + 1 ||
       keys.some(k => k === 'index' ? !Number.isInteger(data.index) || data.index < 0 || data.index >= 10
         : k === 'name' ? typeof data.name !== 'string' || !data.name.trim() || data.name.length > 20
@@ -66,6 +66,11 @@ export async function library(tx, store, uid, admin, data, now) {
   if (['search', 'sections', 'reviews', 'enroll', 'drop'].includes(action)) return courses(tx, store, user, data);
   if (profile.get('communityEnabled') !== true ||
       (config.get('boardOpen') ?? config.get('boardEnabled')) === false) deny();
+  const boards = store.collection('boards');
+  if (action === 'boards') {
+    const rows = await tx.get(boards.orderBy('lastActivityAt', 'desc').limit(40));
+    return { items: rows.docs.map(d => ({ id: d.id, title: publicText(d.get('name')) })) };
+  }
   const preferences = user.collection('_private').doc('hiddenPosts');
   if (action === 'unhide') {
     tx.delete(preferences);
@@ -77,11 +82,6 @@ export async function library(tx, store, uid, admin, data, now) {
     hidden.add(id);
     tx.set(preferences, { ids: [...hidden].slice(-500) });
     return { ok: true };
-  }
-  const boards = store.collection('boards');
-  if (action === 'boards') {
-    const rows = await tx.get(boards.orderBy('lastActivityAt', 'desc').limit(40));
-    return { items: rows.docs.map(d => ({ id: d.id, title: publicText(d.get('name')) })) };
   }
   const posts = store.collection('boardPosts');
   if (action === 'posts') {
@@ -113,7 +113,7 @@ export const mobileLibrary = onCall(callable(), async request => {
   await assertUnderLimit(uid, 'mobileLibrary');
   const result = await db.runTransaction(tx => library(tx, db, uid, claims.admin === true, request.data, Date.now()));
   if (request.data.action === 'image') {
-    return readImage(result.objectKey, request.rawRequest.headers.authorization, process.env.ANYTIME_FILE_ORIGIN);
+    return readImage(result.objectKey, request.rawRequest.headers.authorization, process.env.ANYTIME_FILE_ORIGIN, fetch, request.data.etag, request.data.id);
   }
   return result;
 });

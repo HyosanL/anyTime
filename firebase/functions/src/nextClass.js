@@ -17,6 +17,13 @@ import { subscriptionId, seoulMinuteOfWeek } from './lib/pushEndpoint.js';
 const MINUTES_PER_WEEK = 7 * 24 * 60;
 const VALID_LEADS = [0, 5, 10, 15];
 
+export function sameAlert(current, minutes, lead) {
+  if (!minutes.length || lead === 0) return current === undefined;
+  const sorted = [...new Set(minutes)].sort((a, b) => a - b);
+  return current?.lead === lead && Array.isArray(current?.fireMinutes) &&
+    current.fireMinutes.length === sorted.length && sorted.every((minute, i) => current.fireMinutes[i] === minute);
+}
+
 export const setNextClassAlerts = onCall(callable(), async (request) => {
   // uid 는 남용 방지 게이트일 뿐 — pushSubscribe 와 같이 어디에도 저장하지 않는다.
   await requireActive(request);
@@ -35,19 +42,15 @@ export const setNextClassAlerts = onCall(callable(), async (request) => {
   const snap = await ref.get();
   if (!snap.exists) return { status: 'OK' }; // 구독 없음 → 조용히 무시(pushWatch 와 같은 패턴)
 
+  if (sameAlert(snap.get('nextClassAlerts'), mins, leadN)) return { status: 'OK' };
   if (leadN === 0 || mins.length === 0) {
     await ref.update({ nextClassAlerts: FieldValue.delete() });
   } else {
-    await ref.set(
-      {
-        nextClassAlerts: {
-          lead: leadN,
-          fireMinutes: [...new Set(mins)].sort((a, b) => a - b),
-          updatedAt: FieldValue.serverTimestamp(),
-        },
-      },
-      { merge: true }
-    );
+    await ref.update({
+      'nextClassAlerts.lead': leadN,
+      'nextClassAlerts.fireMinutes': [...new Set(mins)].sort((a, b) => a - b),
+      'nextClassAlerts.updatedAt': FieldValue.serverTimestamp(),
+    });
   }
   return { status: 'OK' };
 });
@@ -70,18 +73,14 @@ export const setTodaySummaryAlert = onCall(callable(), async (request) => {
   const snap = await ref.get();
   if (!snap.exists) return { status: 'OK' };
 
+  if (sameAlert(snap.get('todaySummaryAlerts'), mins)) return { status: 'OK' };
   if (mins.length === 0) {
     await ref.update({ todaySummaryAlerts: FieldValue.delete() });
   } else {
-    await ref.set(
-      {
-        todaySummaryAlerts: {
-          fireMinutes: [...new Set(mins)].sort((a, b) => a - b),
-          updatedAt: FieldValue.serverTimestamp(),
-        },
-      },
-      { merge: true }
-    );
+    await ref.update({
+      'todaySummaryAlerts.fireMinutes': [...new Set(mins)].sort((a, b) => a - b),
+      'todaySummaryAlerts.updatedAt': FieldValue.serverTimestamp(),
+    });
   }
   return { status: 'OK' };
 });

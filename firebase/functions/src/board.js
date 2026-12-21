@@ -506,8 +506,7 @@ export const onCommentCreatedPush = onDocumentCreated(
 
     const postSnap = await db.collection('boardPosts').doc(postId).get();
     if (!postSnap.exists) return;
-    const post = postSnap.data();
-    const title = (post.title?.trim() || post.content || '').slice(0, 40);
+
 
     const watchersSnap = await db.collection('boardPosts').doc(postId).collection('watchers').get();
     if (watchersSnap.empty) return;
@@ -525,7 +524,7 @@ export const onCommentCreatedPush = onDocumentCreated(
     await pushFanout(
       pushFanoutUrl.value(),
       pushFanoutSecret.value(),
-      { kind: comment.parentId ? 'reply' : 'comment', post_id: postId, title },
+      { kind: comment.parentId ? 'reply' : 'comment', post_id: postId },
       targets
     );
   }
@@ -541,9 +540,7 @@ export const onPostHotChangedPush = onDocumentUpdated(
     if (before || !after) return;
 
     const { postId } = event.params;
-    const post = event.data.after.data();
-    const title = (post.title?.trim() || post.content || '').slice(0, 40);
-    const boardSnap = await db.collection('boards').doc(post.boardId).get();
+
 
     const subsSnap = await db.collection('pushSubscriptions').where('hotAlerts', '==', true).get();
     if (subsSnap.empty) return;
@@ -552,7 +549,7 @@ export const onPostHotChangedPush = onDocumentUpdated(
     await pushFanout(
       pushFanoutUrl.value(),
       pushFanoutSecret.value(),
-      { kind: 'hot', post_id: postId, title, board: boardSnap.exists ? boardSnap.get('name') : null },
+      { kind: 'hot', post_id: postId },
       targets
     );
   }

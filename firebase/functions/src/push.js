@@ -26,6 +26,10 @@ function assertSubscriptionShape(endpoint, p256dh, authKey) {
   if (typeof authKey !== 'string' || authKey.length > 64) invalid('잘못된 구독 정보입니다.');
 }
 
+export function subscriptionMatches(current, next) {
+  return Object.entries(next).every(([field, value]) => current[field] === value);
+}
+
 export const pushSubscribe = onCall(callable(), async (request) => {
   // uid is an abuse gate only, per push_subscribe()'s own comment — never
   // stored anywhere (pushSubscriptions has no uid field, design doc §3).
@@ -34,7 +38,7 @@ export const pushSubscribe = onCall(callable(), async (request) => {
   assertSubscriptionShape(endpoint, p256dh, authKey);
   await assertUnderLimit(uid, 'pushSubscribe');
 
-  // HOT 알림은 게시판 글 제목을 싣는다 — 게시판이 꺼진 계정의 기기에는 절대 가면 안 된다.
+  // HOT 알림은 게시판 활동을 알린다 — 게시판이 꺼진 계정의 기기에는 절대 가면 안 된다.
   // 구독 문서엔 uid 가 없어 나중에 가려낼 수 없으므로 여기서 막는다. 앱이 켜질 때마다 이 함수가 다시
   // 불리므로, 예전에 켜진 채로 등록된 기기도 다음 실행 때 꺼진다.
   const community = (await db.doc(`users/${uid}`).get()).get('communityEnabled') === true;
@@ -43,7 +47,9 @@ export const pushSubscribe = onCall(callable(), async (request) => {
     const snap = await tx.get(ref);
     // 이미 있는 기기의 토글은 재구독(키 회전 등)에도 유지한다 — 게시판이 꺼진 계정만 강제로 끈다.
     const hot = !community ? { hotAlerts: false } : (snap.exists ? {} : { hotAlerts: true });
-    tx.set(ref, { endpoint, p256dh, auth: authKey, ...hot }, { merge: true });
+    const next = { endpoint, p256dh, auth: authKey, ...hot };
+    if (snap.exists && subscriptionMatches(snap.data(), next)) return;
+    tx.set(ref, next, { merge: true });
   });
   return { status: 'OK' };
 });
