@@ -31,7 +31,7 @@ Linux·macOS에서는 다음 명령을 실행한다.
 ./mobile/gradlew -p mobile/jvm check --no-daemon
 ```
 
-현재 기준은 서버 52개, Kotlin 24개, 출시 설정 4개 통과다. 테스트 수가 달라지면 변경 이력과 실패·건너뜀을 확인한다. Git 작업 상태는 비어 있어야 한다. 브랜치 정리 후에는 인계 기록의 승인된 커밋이나 태그를 사용한다. 큰 변경을 시작하기 전에 해당 커밋과 도구 버전을 기록한다.
+현재 기준은 서버 55개, Kotlin 25개, 출시 설정 4개 통과다. 테스트 수가 달라지면 변경 이력과 실패·건너뜀을 확인한다. Git 작업 상태는 비어 있어야 한다. 브랜치 정리 후에는 인계 기록의 승인된 커밋이나 태그를 사용한다. 큰 변경을 시작하기 전에 해당 커밋과 도구 버전을 기록한다.
 
 Gradle Wrapper 8.13이 배포 ZIP의 SHA-256을 확인한다. [Gradle 공식 체크섬](https://gradle.org/release-checksums/)과 mobile/gradle/wrapper/gradle-wrapper.properties를 대조한다. 이번 wrapper JAR의 SHA-256은 `81a82aaea5abcc8ff68b3dfcb58b3c3c429378efd98e7433460610fecd7ae45f`다. 해시가 다르면 실행을 중단하고 저장소 이력과 공식 배포본을 확인한다. 캐시가 준비된 뒤에는 Gradle에 --offline을 추가해 다시 검사할 수 있다.
 
@@ -85,7 +85,9 @@ if ($LASTEXITCODE -ne 0) { throw 'Extraction failed' }
 ### 위젯과 기기 저장 인계
 
 - Android는 Android Keystore의 AES-GCM 키와 앱 전용 저장소를 사용한다. 위젯은 별도 시간 자료를 사용하고 수업 경계에 기기를 깨우지 않는 예약을 설정한다. [Android 위젯 갱신 안내](https://developer.android.com/develop/ui/views/appwidgets/advanced)에 따라 정기 갱신 주기는 30분으로 설정했다. 실제 전달 지연은 기기에서 확인한다.
-- iPhone은 파일 보호를 적용한 앱 캐시에 오프라인 과목을 보관한다. WidgetKit에는 시간만 공유한다. 확장 식별자 후보는 app.rokafa.anytime.schedule, 공유 그룹 후보는 group.app.rokafa.anytime이다. 기존 등록 여부는 미확인이다. [App Groups 설정](https://developer.apple.com/documentation/xcode/configuring-app-groups)을 참고해 Release 앱과 확장의 프로파일, Shared.entitlements와 Today.swift의 그룹이 같은지 확인한다. Debug 확장은 그룹에 접근하지 않는다.
+- 시간표 변경 알림은 회원용 빌드에서만 제공한다. 같은 회원 프로젝트의 등록 앱과 패키지·번들 ID, API 제한을 대조한 뒤 Android 환경 변수 ANYTIME_ANDROID_FIREBASE_APP_ID와 iOS 빌드 설정 ANYTIME_IOS_FIREBASE_APP_ID에 각각 공개 앱 ID를 공급한다. 미설정 시 등록을 중단한다. 발송용 키를 앱이나 저장소에 넣지 않는다.
+- 출시 전 별도 환경에서 FCM, iOS Push Notifications 권한과 production APNs 프로파일, Firebase의 APNs 연결을 확인한다. setNativePush, nativeEntryChanged, nativeCustomChanged 배포와 실발송 검증은 미완료다. 두 기기에서 알림 거절·재등록·로그아웃·계정 교체·자격 만료 및 지연 도착을 검사한다. 알림을 끄면 즉시 기기 세션을 지우며 서버 해제는 연결 실패 시 반영되지 않을 수 있다. 만료 후 발송은 차단하지만 서버의 기기 토큰은 다음 시간표 변경·재등록·삭제까지 남을 수 있다. 출시 전 보관 및 삭제 정책을 검증한다.
+- iPhone은 파일 보호를 적용한 앱 캐시에 오프라인 과목을 보관한다. WidgetKit에는 시간만 공유한다. 확장 식별자 후보는 app.rokafa.anytime.schedule, 공유 그룹 후보는 group.app.rokafa.anytime이다. 기존 등록 여부는 미확인이다. [App Groups 설정](https://developer.apple.com/documentation/xcode/configuring-app-groups)을 참고해 Release 앱과 확장의 프로파일, Member.entitlements, 확장의 Shared.entitlements와 Today.swift의 그룹이 같은지 확인한다. Debug 확장은 그룹에 접근하지 않는다.
 - 위젯 전환 시각과 오프라인 만료는 서울 시각 기준이다. 원격 권한 철회 직후에도 오프라인 사본은 다음 서버 확인 또는 당일 만료까지 남을 수 있다. 실제 기기의 로그아웃·재로그인·시간표 변경 시 위젯 잔상과 알림 취소를 확인한다.
 
 ## 3. 재현 빌드

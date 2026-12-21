@@ -51,6 +51,12 @@ assert.doesNotMatch(read('android/src/debug/AndroidManifest.xml') + read('androi
   /INTERNET|ACCESS_\w+_LOCATION|POST_NOTIFICATIONS/)
 const manifest = read('android/src/release/AndroidManifest.xml')
 assert.match(manifest, /android\.permission\.POST_NOTIFICATIONS/)
+assert.match(manifest, /android:name="\.ChangeService" android:exported="false"/)
+assert.match(manifest, /firebase_messaging_auto_init_enabled" android:value="false"/)
+assert.match(read('ios/Member.plist'), /FirebaseMessagingAutoInitEnabled<\/key><false\/>/)
+assert.match(read('ios/Member.entitlements'), /aps-environment/)
+assert.match(read('ios/Sources/Member.swift'), /TabView\(selection:/)
+assert.match(read('android/src/release/java/MemberActivity.kt'), /TabRow\(selectedTabIndex/)
 assert.match(manifest, /android:name="\.TimeWidget" android:exported="false"/)
 assert.match(read('android/src/release/res/xml/today_provider.xml'), /@layout\/today_widget/)
 assert.match(read('android/src/release/java/Quick.kt'), /copy\.encode\(true\)/)
@@ -79,7 +85,7 @@ for (const path of ['ios/Sources/Member.swift', 'android/src/main/java/MemberApi
   for (const name of ['editMobileClass', 'setMobileSharing', 'deleteMobileAccount']) {
     assert.ok(source.includes('cloudfunctions.net/' + name), path + ' missing ' + name)
   }
-  for (const name of ['mobileLibrary', 'createPost', 'createComment', 'boardReact', 'deletePost', 'deleteComment', 'createReview', 'deleteReview', 'reportReview', 'signup', 'issueMobileRecovery', 'recoverMobileAccount']) {
+  for (const name of ['setNativePush', 'mobileLibrary', 'createPost', 'createComment', 'boardReact', 'deletePost', 'deleteComment', 'createReview', 'deleteReview', 'reportReview', 'signup', 'issueMobileRecovery', 'recoverMobileAccount']) {
     assert.ok(source.includes('"' + name + '"'), path + ' missing ' + name)
   }
   assert.doesNotMatch(source, /refreshToken|console\.log|println\(|print\(/)
