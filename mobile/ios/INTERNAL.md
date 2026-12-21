@@ -1,5 +1,15 @@
 # anyTime 내부 테스트
 
+## 회원용 TestFlight 후보 3
+
+프로젝트는 project.yml, scheme은 AnyTime, 구성은 Release다. app.rokafa.anytime 앱과 app.rokafa.anytime.schedule 위젯의 빌드 번호를 함께 3으로 맞췄다. 기존 TestFlight 2 이후의 번호 사용 여부와 소유자 한 명만 있는 그룹을 업로드 전에 다시 확인한다. 웹 연결 대상과 internal.yml은 회원용이 아니다.
+
+- 무료 로컬 검사에는 compile.sh를 쓴다. Apple 서명과 실제 연결은 검사하지 않는다. 현재 Windows에서는 plist와 소스 구문만 확인했다.
+- 시험 프로젝트의 iOS 앱 등록과 서버 함수, App Group, 푸시, 기존 앱·위젯 프로파일과 서명 신원을 대조한다. 프로젝트와 클라이언트, iOS 앱 설정을 공급하고 검사 모드와 단독 진단을 끈 뒤 Xcode 27 이상에서 Archive와 Validate를 진행한다. 프로비저닝 자동 변경과 새 키 발급을 하지 않는다.
+- TestFlightInternal.plist는 로컬 내보내기 전용이다. 실제 Xcode의 export 옵션 지원을 확인하고 기존 서명 환경에서만 사용한다. 내부 전용 옵션과 번호 유지를 확인하고 Organizer에서 기존 그룹 외에 자동 배포되지 않는지 점검한다. 외부 심사·공개 출시와 자동 업로드는 진행하지 않는다. Apple 자격과 무료 실행 가능 여부는 공통 담당자가 확인한다.
+
+## 합성 예시
+
 이 대상은 예시 전용이다. 실제 계정, 자동 로그인, 서버, 푸시, 위젯, 실제 사용 자료를 넣지 않는다. 일반 배포에 올리지 않는다. 회원용 타깃과 분리한다.
 
 1. 새 clone에서 이 폴더로 이동한다. 호스팅 macOS의 Xcode 27 이상, iOS SDK 27 이상과 XcodeGen으로 아래 명령을 사용한다. 기기 연결은 필요 없다.

@@ -4,6 +4,14 @@
 
 첫 Android 내부 테스트 빌드는 버전 코드 1, 앱 식별자는 `app.rokafa.anytime`이다. 현재 오프라인 예시만 포함한다. 다음 내부 업데이트와 회원용 전환 모두 콘솔 전체에서 사용한 가장 큰 버전 코드보다 큰 값으로 android/build.gradle의 versionCode를 올린다. 기존 설치를 유지하려면 식별자를 고정한다. 회원용 정식 버전에는 이 예시용 검사와 빌드를 사용하지 않는다.
 
+## 회원용 네이티브 후보 3
+
+회원용 경로는 mobile/android의 bundleRelease와 MemberActivity다. 아래 bundleInternal과 sign-internal.ps1은 예시 전용이다. connected와 예시를 회원용으로 대체 배포하지 않는다. 후보 번호 3은 예약된 번호가 아니다. 기존 트랙과 모든 사용 번호를 대조해 충돌하면 build.gradle과 검사기의 번호를 함께 올린다.
+
+- 오프라인 검사에서는 `./mobile/gradlew.bat -p mobile/android -PinspectOnly=true testDebugUnitTest testReleaseUnitTest bundleRelease` 후 `./mobile/android/play/check-member.ps1 -Bundle $aab -Bundletool $bt -Inspection`을 실행한다. $aab는 mobile/android/build/outputs/bundle/release의 단일 무서명 AAB 경로다. 이 파일은 전송하거나 서명하지 않는다.
+- 회원용은 검토된 시험 프로젝트와 Android 앱 등록, 승인된 공개 클라이언트 설정과 실제 API 확인 후 별도로 새로 빌드한다. 기존 승인된 업로드 서명으로 만든 파일을 위 검사기의 -Inspection 없이 검사한다. 서명 지문·모든 항목·회원 설정·푸시 앱 ID를 대조한다. 서명과 업로드 자동화는 포함하지 않는다.
+- 공식 CLI의 apps:list에는 기존 프로젝트의 웹 앱만 있었다. functions:list에서 mobileToday, mobileLibrary, setNativePush, deleteMobileAccount, recoverMobileAccount가 확인되지 않았다. 서버 동작, Play 게시 API 권한, 기존 소유자 단독 그룹과 최신 번호를 확인할 때까지 업로드를 보류한다.
+
 ## 새 PC에서 키 없이 재현
 
 PowerShell 7, JDK 17(JAVA_HOME), Google Android SDK Platform 36 및 Build Tools 35.0.0(ANDROID_HOME)이 필요하다. 저장소 루트에서 실행한다. Gradle은 저장소의 Wrapper가 준비한다. Mac, USB, 휴대전화와 같은 네트워크가 필요하지 않다.
