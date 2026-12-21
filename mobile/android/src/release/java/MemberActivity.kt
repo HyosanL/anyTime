@@ -22,10 +22,12 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.*
 
 @Composable
-private fun PrivacySummary() {
+private fun PrivacySummary(existing: Boolean) {
     var open by remember { mutableStateOf(false) }
     TextButton(onClick = { open = !open }) { Text(if (open) "개인정보 안내 닫기" else "개인정보 처리 안내") }
-    if (open) {
+    if (open && existing) {
+        Text("Firebase에서 회원 자격과 열람 권한을 확인합니다. 기기 저장·위젯·수업 알림은 선택입니다. 위젯의 시간은 기기를 보는 사람도 볼 수 있습니다. 계정 관리와 탈퇴는 기존 서비스에서 진행해 주세요.")
+    } else if (open) {
         Text("회원 인증과 개인 시간표를 위해 아이디·인증 정보·수업 및 설정을 처리합니다. 가입과 자격 갱신에만 위치 확인을 요청합니다. 시간표는 가입 시 비공개입니다.")
         Text("시간표 공유, 기기 보관과 알림은 선택입니다. 내 정보에서 공유와 알림을 끄거나 저장본을 지울 수 있습니다. 위젯에 표시한 시간은 기기를 보는 다른 사람도 볼 수 있습니다.")
         Text("인증과 저장에는 Google Firebase를, 첨부 처리에는 Cloudflare를 이용합니다. 원격 알림을 켜면 Google FCM을 사용하며 iPhone에서는 Apple을 통해 전달합니다.")
@@ -67,7 +69,7 @@ class MemberActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         val config = packageManager.getApplicationInfo(packageName, android.content.pm.PackageManager.GET_META_DATA).metaData
         val api = runCatching {
-            MemberApi(config?.getString("memberProject").orEmpty(), config?.getString("memberClient").orEmpty())
+            MemberApi(config?.getString("memberProject").orEmpty(), config?.getString("memberClient").orEmpty(), existing = config?.getString("memberMode") == "existing-v1")
         }.getOrNull()
         activeApi = api
         api?.let(Solo::attach)
@@ -213,7 +215,7 @@ private fun MemberScreen(api: MemberApi, member: Member?, openCopy: () -> Unit, 
                 days.clear()
                 plan = null
                 val saving = context.getSystemService(android.os.PowerManager::class.java)?.isPowerSaveMode == true
-                if (saving || tab != 0 || !result.isToday || friend.isNotEmpty() || !budget.take()) {
+                if (api.existing || saving || tab != 0 || !result.isToday || friend.isNotEmpty() || !budget.take()) {
                     paused = true
                     return@LaunchedEffect
                 }
@@ -253,7 +255,7 @@ private fun MemberScreen(api: MemberApi, member: Member?, openCopy: () -> Unit, 
         if (token == null) {
             if (notice.isNotEmpty()) Text(notice)
             if (deleted) Text("회원 탈퇴가 완료되었습니다.")
-            PrivacySummary()
+            PrivacySummary(api.existing)
             val passwordFocus = remember { FocusRequester() }
             val focus = androidx.compose.ui.platform.LocalFocusManager.current
             fun signIn() {
@@ -291,24 +293,28 @@ private fun MemberScreen(api: MemberApi, member: Member?, openCopy: () -> Unit, 
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Go),
                 keyboardActions = KeyboardActions(onGo = { signIn() }))
             Button(enabled = !loading && name.isNotBlank() && password.isNotEmpty(), onClick = ::signIn) { Text("기존 회원 로그인") }
-            OutlinedButton(enabled = !loading, onClick = { password = ""; route = Route.JOIN }) { Text("회원가입") }
-            TextButton(enabled = !loading, onClick = { password = ""; route = Route.RESET }) { Text("계정 복구") }
+            if (api.existing) Text("기존 회원 내부 시험 · 내 시간표와 게시판 열람, 기기 저장 및 수업 알림을 지원합니다.")
+            else OutlinedButton(enabled = !loading, onClick = { password = ""; route = Route.JOIN }) { Text("회원가입") }
+            if (!api.existing) TextButton(enabled = !loading, onClick = { password = ""; route = Route.RESET }) { Text("계정 복구") }
         } else {
             if (tab == 3) {
-                PrivacySummary()
-                ChangeControls(api, requireNotNull(member))
+                PrivacySummary(api.existing)
+                if (!api.existing) ChangeControls(api, requireNotNull(member))
                 HorizontalDivider()
                 Text("계정", style = MaterialTheme.typography.titleMedium)
             TextButton(onClick = { notice = ""; day = null; input = ""; reload(""); session(null) }) { Text("로그아웃") }
             } else if (tab == 1) {
+            if (!api.existing) {
             Text("친구 시간표", style = MaterialTheme.typography.titleMedium)
             OutlinedTextField(input, { input = it }, label = { Text("팔로우한 친구 아이디") }, singleLine = true)
             Button(onClick = { tab = 0; reload(input.trim()) }, enabled = input.isNotBlank()) { Text("공개 시간표 보기") }
             OutlinedButton(onClick = { tab = 0; input = ""; reload("") }) { Text("내 시간표 보기") }
             HorizontalDivider()
+            }
             Text("이번 학기", style = MaterialTheme.typography.titleMedium)
-            OutlinedButton(onClick = { plan = null; library = true }) { Text("시간표 만들기 · 전환") }
-            OutlinedButton(onClick = { plan = null; courses = true }) { Text("정규 분반 · 강의평") }
+            OutlinedButton(onClick = { plan = null; library = true }) { Text(if (api.existing) "이번 학기 시간표 목록" else "시간표 만들기 · 전환") }
+            if (api.existing) Text("시간표의 요일을 선택해 수업과 공강을 확인하세요.")
+            else OutlinedButton(onClick = { plan = null; courses = true }) { Text("정규 분반 · 강의평") }
             } else {
             if (notice.isNotEmpty()) Text(notice)
             WeekdayPicker(day) {
@@ -339,7 +345,7 @@ private fun MemberScreen(api: MemberApi, member: Member?, openCopy: () -> Unit, 
             Text(it.messageKo, status)
             if (token != null && it == Issue.ELIGIBILITY) {
                 Reverify(api, token) { reload(friend) }
-                Sharing(null, ::setSharing)
+                if (!api.existing) Sharing(null, ::setSharing)
             }
             if (token != null) Button(onClick = { reload(friend) }) { Text("다시 시도") }
         }
@@ -350,16 +356,16 @@ private fun MemberScreen(api: MemberApi, member: Member?, openCopy: () -> Unit, 
                 if (tab == 3) QuickControls(it)
                 if (tab == 0) ReminderControls(it)
             }
-            if (tab == 1 && friend.isEmpty() && it.editor != null) OutlinedButton(onClick = {
+            if (!api.existing && tab == 1 && friend.isEmpty() && it.editor != null) OutlinedButton(onClick = {
                 Quick.clear(context)
                 Reminders.clear(context)
                 editing = it.editor
                 plan = null
             }) { Text("직접 추가 수업 관리") }
-            if (tab == 3 && friend.isEmpty() && it.sharing != null) Sharing(it.sharing, ::setSharing)
+            if (!api.existing && tab == 3 && friend.isEmpty() && it.sharing != null) Sharing(it.sharing, ::setSharing)
         }
-        if (member != null && tab == 3) TextButton(onClick = { plan = null; route = Route.ISSUE }) { Text("복구 코드 발급") }
-        if (member != null && tab == 3) TextButton(onClick = { ChangePush.clear(context, api, member); Quick.clear(context); Reminders.clear(context); plan = null; closing = true }) { Text("회원 탈퇴") }
+        if (!api.existing && member != null && tab == 3) TextButton(onClick = { plan = null; route = Route.ISSUE }) { Text("복구 코드 발급") }
+        if (!api.existing && member != null && tab == 3) TextButton(onClick = { ChangePush.clear(context, api, member); Quick.clear(context); Reminders.clear(context); plan = null; closing = true }) { Text("회원 탈퇴") }
     }
     }
 }

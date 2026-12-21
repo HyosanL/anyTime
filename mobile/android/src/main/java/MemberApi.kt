@@ -38,7 +38,8 @@ private fun postJson(endpoint: String, token: String?, body: JSONObject): Pair<I
         val status = connection.responseCode
         val stream = if (status == 200) connection.inputStream else connection.errorStream
         val response = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-        return status to JSONObject(response)
+        return status to if (response.trimStart().startsWith("[")) JSONObject().put("rows", org.json.JSONArray(response))
+            else JSONObject(response)
     } finally {
         connection.disconnect()
     }
@@ -71,7 +72,7 @@ fun acceptChange(data: Map<String, String>, session: String, now: Long, delivere
 
 internal enum class RequestKind { API, AUTH, FILE, PUSH }
 
-class MemberApi(private val project: String, private val clientKey: String, private val transport: Post = ::postJson) {
+class MemberApi(private val project: String, private val clientKey: String, private val transport: Post = ::postJson, val existing: Boolean = false) {
     internal var measure: ((RequestKind, Boolean, Long) -> Unit)? = null
     private fun post(url: String, token: String?, body: JSONObject): Pair<Int, JSONObject> {
         val report = measure ?: return transport(url, token, body)
@@ -164,6 +165,7 @@ class MemberApi(private val project: String, private val clientKey: String, priv
     fun library(token: String, action: String, id: String?): LibraryPage {
         require(action in listOf("boards", "tables", "posts", "thread", "search", "sections", "reviews"))
         require((id != null) == (action !in listOf("boards", "tables")))
+        if (existing) return ExistingReads(project, clientKey, token, ::post).library(action, id)
         val result = service(token, "mobileLibrary", JSONObject().put("action", action).put(if (action == "search") "name" else "id", id))
         val rows = result.getJSONArray("items")
         val items = List(rows.length()) { index ->
@@ -315,6 +317,10 @@ class MemberApi(private val project: String, private val clientKey: String, priv
 
     fun fetch(token: String, friend: String, selected: Int? = null): Today {
         val data = JSONObject()
+        if (existing) {
+            if (friend.isNotEmpty()) throw MemberError(Issue.DENIED)
+            return ExistingReads(project, clientKey, token, ::post).day(selected)
+        }
         if (selected != null) {
             require(selected in 1..7)
             data.put("day", selected)

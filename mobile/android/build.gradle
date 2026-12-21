@@ -39,6 +39,7 @@ android {
         applicationId 'app.rokafa.anytime'
         minSdk 26
         targetSdk 36
+        manifestPlaceholders.memberMode = providers.gradleProperty('existingMember').getOrElse('false') == 'true' ? 'existing-v1' : 'native-v1'
         manifestPlaceholders.pushApp = providers.environmentVariable('ANYTIME_ANDROID_FIREBASE_APP_ID').getOrElse('')
         manifestPlaceholders.memberProject = providers.environmentVariable('ANYTIME_MEMBER_PROJECT').getOrElse('')
         manifestPlaceholders.memberClient = providers.environmentVariable('ANYTIME_MEMBER_CLIENT').getOrElse('')

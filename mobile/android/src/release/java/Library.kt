@@ -90,12 +90,12 @@ fun LibraryScreen(api: MemberApi, token: String, tables: Boolean, switched: () -
         if (busy || (error.isEmpty() && list == null)) Text("확인 중…")
         else OutlinedButton(onClick = { if (error.isEmpty()) reload() else { error = ""; attempt++ } }) { Text("새로고침") }
         val page = list ?: return@Column
-        if (page.items.isEmpty()) Text(if (tables) "첫 시간표를 만들면 확정 시간표가 됩니다." else "아직 등록된 항목이 없습니다.")
-        if (tables) Text("확정 시간표가 내 수업과 공유 화면에 표시됩니다. 공개 설정은 유지됩니다.")
-        if (action == "boards") TextButton(onClick = {
+        if (page.items.isEmpty()) Text(if (tables && !api.existing) "첫 시간표를 만들면 확정 시간표가 됩니다." else "아직 등록된 항목이 없습니다.")
+        if (tables && !api.existing) Text("확정 시간표가 내 수업과 공유 화면에 표시됩니다. 공개 설정은 유지됩니다.")
+        if (!api.existing && action == "boards") TextButton(onClick = {
             save("숨긴 글을 다시 표시합니다.") { api.hide(token, null) }
         }) { Text("숨긴 게시글 모두 다시 표시") }
-        if (action == "thread") TextButton(onClick = {
+        if (!api.existing && action == "thread") TextButton(onClick = {
             val id = requireNotNull(post)
             save("게시글을 숨겼습니다.", hiding = true) { api.hide(token, id) }
         }) { Text("내 목록에서 이 글 숨기기") }
@@ -115,13 +115,18 @@ fun LibraryScreen(api: MemberApi, token: String, tables: Boolean, switched: () -
                 Text(item.title, style = MaterialTheme.typography.titleMedium)
                 Text(item.detail)
                 if (index == 0 && item.attachments > 0) Attachment(api, token, item.id, item.attachments)
-                if (index == 0) TextButton(onClick = { report = true }) { Text("게시글 신고") }
-                TextButton(onClick = { password = ""; confirm = item }) { Text(if (index == 0) "게시글 삭제" else "댓글 삭제") }
+                if (!api.existing && index == 0) TextButton(onClick = { report = true }) { Text("게시글 신고") }
+                if (!api.existing) TextButton(onClick = { password = ""; confirm = item }) { Text(if (index == 0) "게시글 삭제" else "댓글 삭제") }
             } else if (item.selected) Text("확정 · " + item.title)
+            else if (tables && api.existing) Text(item.title)
             else OutlinedButton(onClick = {
                 if (tables) confirm = item
                 else { if (board == null) board = item.id else post = item.id; reload() }
             }) { Text((if (tables) "확정하기 · " else "") + item.title + " " + item.detail) }
+        }
+        if (api.existing) {
+            if (!tables) Text("내부 시험 · 열람 전용입니다. 글쓰기, 신고와 첨부는 기존 서비스에서 이용하세요.")
+            return@Column
         }
         if (report && confirm == null) {
             Text("이 게시글을 신고할까요?")
