@@ -2,13 +2,11 @@
 
 [후임자 인계와 새 clone 검증, 시험 배포 및 복구](HANDOFF.md)
 
-## 내부 테스트 2번 빌드
+## 회원용 스토어 빌드
 
-기존 회원이 https://anytime.rokafa.app 에서 직접 로그인해 사용한다. 기존 서버의 가입 조건과 접근 권한이 적용된다. 회원 기능은 실제 데이터를 읽고 변경할 수 있다. 앱 내 브라우저 저장소가 기존 브라우저와 달라 재로그인이 필요할 수 있다. 운영 도메인과 웹 서비스를 유지한다. 오프라인 예시 빌드와 독립 네이티브 개발판은 따로 관리한다.
+Android는 Compose의 release, iPhone은 SwiftUI 회원용 프로젝트에서만 준비한다. Android의 connected는 과거 서비스 연결 비교용으로 서명·배포하지 않는다. TestFlight 2는 기존 서비스를 여는 내부 비교판이다. 다음 iPhone 회원 빌드 번호는 3 이상으로 올린다. 웹 연결판의 서명 스크립트와 XcodeGen 설정은 제거했다.
 
-- Android는 JDK 17과 Android SDK 36을 준비하고 mobile에서 ./gradlew -p android bundleConnected를 실행한다. PowerShell 7에서 ./android/play/sign-connected.ps1 -Bundle <원본 AAB> -Bundletool <bundletool 1.18.3 JAR> -CheckOnly로 검증한다. 업로드할 때만 권한 있는 별도 키로 서명한다.
-- iOS는 mobile/ios/Store에서 xcodegen generate --spec target.yml로 InternalPreview를 생성한다. 이름은 내부 빌드용이며 WKWebView가 기존 서비스를 연다. TestFlight 내부 전용으로 서명하고 업로드한다.
-- 버전은 android/build.gradle과 ios/Store/target.yml에서 올린다. 앱 삭제 없이 업데이트하고 로그인, 로그아웃, 권한 거부, 파일 선택과 저장, 재시작을 실기기에서 확인한다. WebView의 다운로드와 알림은 검증 전이다. 개발용 Compose·SwiftUI 화면과 서버 API 전환은 별도 과제다.
+실제 회원 인증과 권한 거부, 로그아웃 시 기기 데이터·푸시 격리, 파일과 알림을 각 기기에서 확인한다. 권한이나 서버 설정이 미완료인 경우 웹 화면 또는 예시 자료로 대체 배포하지 않는다. 운영 웹과 도메인은 독립 앱의 전환 검증까지 유지한다.
 
 ## 빌드와 연결
 
