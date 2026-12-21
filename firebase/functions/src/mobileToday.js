@@ -83,8 +83,8 @@ export async function readToday(tx, store, uid, friend, admin, now, selectedDay,
   if (!tables.size && !friend) return response;
   if (tables.size !== 1) deny();
   const table = tables.docs[0].ref;
-  const [entries, customs, periods] = await Promise.all([
-    tx.get(table.collection('entries')), tx.get(table.collection('customClasses')), tx.get(store.collection('periods')),
+  const [entries, customs] = await Promise.all([
+    tx.get(table.collection('entries')), tx.get(table.collection('customClasses')),
   ]);
   if (!friend) {
     const items = customs.docs.filter(c => Number(c.get('day')) === day).map(c => ({
@@ -98,9 +98,15 @@ export async function readToday(tx, store, uid, friend, admin, now, selectedDay,
   }
   const sections = await Promise.all(entries.docs.map(d => tx.get(store.collection('sections').doc(d.id))));
   const active = sections.filter(s => s.exists && s.get('year') === year && s.get('term') === term).map(s => s.data());
-  const codes = [...new Set(active.map(s => s.courseCode))];
-  const courses = await Promise.all(codes.map(code => tx.get(store.collection('courses').doc(code))));
-  response.blocks = dailyBlocks(day, active, new Map(periods.docs.map(p => [+p.id, p.data()])),
+  // The selected weekday is already present in the authorized section documents.
+  // Resolve names and periods only for actual slots, in the same transaction.
+  const scheduled = active.filter(s => (s.sectionTimes ?? []).some(slot => Number(slot.dayOfWeek) === day));
+  const codes = [...new Set(scheduled.map(s => s.courseCode))];
+  const [periods, courses] = await Promise.all([
+    scheduled.length ? tx.get(store.collection('periods')) : { docs: [] },
+    Promise.all(codes.map(code => tx.get(store.collection('courses').doc(code)))),
+  ]);
+  response.blocks = dailyBlocks(day, scheduled, new Map(periods.docs.map(p => [+p.id, p.data()])),
     new Map(courses.map(c => [c.id, c.get('name')])), customs.docs.filter(c => c.id !== edit?.id).map(c => c.data()), !edit);
   if (edit) {
     const collection = table.collection('customClasses');

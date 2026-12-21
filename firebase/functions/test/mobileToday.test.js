@@ -51,7 +51,9 @@ function fixture() {
     return { id: path.split('/').pop(), ref: doc(path), updateTime: { seconds: 42, nanoseconds: 3 }, exists: !!data[path],
       get: k => data[path]?.[k], data: () => data[path] };
   }
+  const reads = [];
   const tx = { get: async ({ path, filters, n }) => {
+    reads.push(path);
     if (!filters) return snapshot(path);
     const docs = Object.keys(data).filter(p => p.slice(0, p.lastIndexOf('/')) === path &&
       filters.every(f => f(data[p]))).slice(0, n).map(snapshot);
@@ -61,13 +63,32 @@ function fixture() {
   tx.update = (ref, row) => { Object.assign(data[ref.path], row); };
   tx.create = (ref, row) => { data[ref.path] = row; };
   tx.delete = ref => { delete data[ref.path]; };
-  return { data, browse: input => {
+  return { data, reads, browse: input => {
     validateLibrary(input);
     return library(tx, { doc, collection }, 'self', false, input, monday);
   }, edit: input => readToday(tx, { doc, collection }, 'self', null, false, monday, input.day, input),
     load: (friend, admin = false, now = monday, selectedDay) =>
     readToday(tx, { doc, collection }, 'self', friend, admin, now, selectedDay) };
 }
+
+test('selected day skips unrelated course documents, never skips access checks', async () => {
+  const { data, reads, load } = fixture();
+  data['users/self/timetables/current/entries/c'] = {};
+  data['sections/c'] = { courseCode: 'light', year: 2026, term: 1,
+    sectionTimes: [{ dayOfWeek: 2, startPeriod: 1, endPeriod: 2 }] };
+  data['courses/light'] = { name: 'Light' };
+  await load();
+  assert.deepEqual(reads.filter(p => p.startsWith('courses/')), ['courses/sky']);
+  reads.length = 0;
+  assert.equal((await load(null, false, monday, 2)).blocks[0].subject, 'Light');
+  assert.deepEqual(reads.filter(p => p.startsWith('courses/')), ['courses/light']);
+  reads.length = 0;
+  assert.deepEqual((await load(null, false, monday, 7)).blocks, []);
+  assert.ok(!reads.some(p => p.startsWith('courses/') || p === 'periods'));
+  assert.ok(reads.includes('users/self') && reads.includes('config/app'));
+  data['users/peer'].ttPublic = false;
+  await assert.rejects(load('Peer', false, monday, 7), { code: 'permission-denied' });
+});
 
 test('anonymous and injected identities fail before database access', async () => {
   await assert.rejects(mobileToday.run({}), { code: 'unauthenticated' });
