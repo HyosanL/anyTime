@@ -1,6 +1,16 @@
 package app.rokafa.anytime
 
 data class Block(val day: Int, val startMin: Int, val endMin: Int, val subject: String, val room: String)
+// Keep permission checks at one minute while visible. Expire instead of polling forever.
+class PageBudget {
+    private var remaining = 3
+    fun take(): Boolean {
+        if (remaining == 0) return false
+        remaining--
+        return true
+    }
+}
+
 enum class Access { OWNER, SHARED_PRIMARY, DENIED }
 
 // Owned by a single foreground screen. Never persist credentials or shared schedules.
@@ -57,6 +67,12 @@ data class DayCopy(val saved: Long, val rows: List<Block>) {
         if (now < saved || clock.toLocalDate() != seoul(saved).toLocalDate()) return null
         if (rows.any { it.day != clock.dayOfWeek.value }) return null
         return today(Access.OWNER, clock.dayOfWeek.value, clock.hour * 60 + clock.minute) { rows }
+    }
+
+    fun nextDisplay(now: Long): Long? {
+        val plan = at(now) ?: return null
+        if (plan.current != null || plan.next != null) return now + 60000L - now % 60000L
+        return nextBoundary(now)
     }
 
     fun nextBoundary(now: Long): Long? {

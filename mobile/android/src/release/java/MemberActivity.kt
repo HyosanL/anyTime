@@ -192,11 +192,13 @@ private fun MemberScreen(api: MemberApi, member: Member?, openCopy: () -> Unit, 
         return
     }
     val days = remember(token, friend, attempt) { OwnerDays() }
+    var paused by remember(token, friend, attempt, day) { mutableStateOf(false) }
     LaunchedEffect(token, friend, attempt, day) {
         plan = null
         if (token == null) return@LaunchedEffect
         issue = null
         try {
+            val budget = PageBudget()
             while (isActive) {
                 loading = true
                 val start = android.os.SystemClock.elapsedRealtime()
@@ -210,6 +212,11 @@ private fun MemberScreen(api: MemberApi, member: Member?, openCopy: () -> Unit, 
                 delay(if (hit == null) 60000L else days.remaining(android.os.SystemClock.elapsedRealtime()))
                 days.clear()
                 plan = null
+                val saving = context.getSystemService(android.os.PowerManager::class.java)?.isPowerSaveMode == true
+                if (saving || tab != 0 || !result.isToday || friend.isNotEmpty() || !budget.take()) {
+                    paused = true
+                    return@LaunchedEffect
+                }
             }
         } catch (e: CancellationException) {
             throw e
@@ -326,6 +333,7 @@ private fun MemberScreen(api: MemberApi, member: Member?, openCopy: () -> Unit, 
             }) { Text("오프라인 자료와 위젯 지우기") }
         }
         val status = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+        if (paused) OutlinedButton(onClick = { reload(friend) }) { Text("시간표 다시 확인") }
         if (loading) Text("확인 중…", status)
         issue?.let {
             Text(it.messageKo, status)

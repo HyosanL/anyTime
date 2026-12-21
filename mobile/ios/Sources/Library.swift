@@ -46,7 +46,8 @@ struct LibraryScreen: View {
 
     @MainActor private func refresh() async {
         guard write == nil else { return }
-        while !Task.isCancelled {
+        var budget = PageBudget()
+        while !Task.isCancelled && budget.take() {
             do {
                 let result = try await api.library(token, action: action, id: post ?? board)
                 try Task.checkCancellation()
@@ -64,6 +65,12 @@ struct LibraryScreen: View {
                 self.error = (error as? MemberFailure)?.rawValue ?? MemberFailure.network.rawValue
                 return
             }
+        }
+        if !Task.isCancelled {
+            target = nil
+            report = false
+            password = ""
+            error = "자동 조회를 쉬고 있습니다. 새로고침하면 다시 볼 수 있어요."
         }
     }
 
@@ -165,7 +172,7 @@ struct LibraryScreen: View {
             if !message.isEmpty { Text(message) }
             if !error.isEmpty { Text(error) }
             if write != nil || (page == nil && error.isEmpty) { ProgressView("확인 중…") }
-            else { Button("새로고침") { reload() } }
+            else { Button("새로고침") { if error.isEmpty { reload() } else { error = ""; attempt += 1 } } }
             if let page {
                 if page.items.isEmpty { Text(tables ? "첫 시간표를 만들면 확정 시간표가 됩니다." : "아직 등록된 항목이 없습니다.") }
                 if tables { Text("확정 시간표가 내 수업과 공유 화면에 표시됩니다. 공개 설정은 유지됩니다.") }

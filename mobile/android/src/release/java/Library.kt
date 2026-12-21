@@ -60,7 +60,8 @@ fun LibraryScreen(api: MemberApi, token: String, tables: Boolean, switched: () -
     }
     LaunchedEffect(attempt, busy) {
         if (busy) return@LaunchedEffect
-        while (isActive) {
+        val budget = PageBudget()
+        while (isActive && budget.take()) {
             try {
                 list = withContext(Dispatchers.IO) { api.library(token, action, post ?: board) }
             } catch (e: CancellationException) { throw e }
@@ -73,6 +74,10 @@ fun LibraryScreen(api: MemberApi, token: String, tables: Boolean, switched: () -
             if (busy) return@LaunchedEffect
             list = null
         }
+        if (isActive) {
+            confirm = null; report = false; password = ""
+            error = "자동 조회를 쉬고 있습니다. 새로고침하면 다시 볼 수 있어요."
+        }
     }
     Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().verticalScroll(key(board, post) { rememberScrollState() })
         .padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -83,7 +88,7 @@ fun LibraryScreen(api: MemberApi, token: String, tables: Boolean, switched: () -
         if (message.isNotEmpty()) Text(message, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         if (error.isNotEmpty()) Text(error, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         if (busy || (error.isEmpty() && list == null)) Text("확인 중…")
-        else OutlinedButton(onClick = { reload() }) { Text("새로고침") }
+        else OutlinedButton(onClick = { if (error.isEmpty()) reload() else { error = ""; attempt++ } }) { Text("새로고침") }
         val page = list ?: return@Column
         if (page.items.isEmpty()) Text(if (tables) "첫 시간표를 만들면 확정 시간표가 됩니다." else "아직 등록된 항목이 없습니다.")
         if (tables) Text("확정 시간표가 내 수업과 공유 화면에 표시됩니다. 공개 설정은 유지됩니다.")
@@ -99,7 +104,10 @@ fun LibraryScreen(api: MemberApi, token: String, tables: Boolean, switched: () -
                 label = { Text(if (board == null) "게시판 이름 검색" else "최근 글 제목 검색") },
                 trailingIcon = { if (query.isNotEmpty()) TextButton(onClick = { query = "" }) { Text("지우기") } })
         }
-        val rows = page.items.filter { it.title.contains(query.trim(), ignoreCase = true) }
+        val rows = remember(page, query) {
+            val term = query.trim()
+            if (term.isEmpty()) page.items else page.items.filter { it.title.contains(term, ignoreCase = true) }
+        }
         if (rows.isEmpty() && page.items.isNotEmpty()) Text("검색 결과가 없습니다.", Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         rows.forEachIndexed { index, item ->
             if (action == "thread") {

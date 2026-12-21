@@ -167,9 +167,10 @@ fun OfflineView(copy: DayCopy, close: () -> Unit) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(copy) {
         while (isActive) {
-            delay(60000L - now % 60000L)
+            val next = copy.nextDisplay(now) ?: run { close(); return@LaunchedEffect }
+            delay((next - System.currentTimeMillis()).coerceAtLeast(1L))
             now = System.currentTimeMillis()
-            if (copy.at(now) == null) { close(); return@LaunchedEffect }
+            if (now < copy.saved) { close(); return@LaunchedEffect }
         }
     }
     Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(20.dp),

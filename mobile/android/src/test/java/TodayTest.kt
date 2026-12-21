@@ -5,6 +5,20 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TodayTest {
+    @Test fun boundedPollingAndQuietOfflineEvening() {
+        val budget = PageBudget()
+        assertEquals(3, (0 until 30).count { budget.take() })
+        assertTrue(PageBudget().take())
+        val evening = java.time.Instant.parse("2026-01-05T09:00:00Z").toEpochMilli()
+        val midnight = java.time.Instant.parse("2026-01-05T15:00:00Z").toEpochMilli()
+        val empty = DayCopy(evening, emptyList())
+        assertEquals(midnight, empty.nextDisplay(evening))
+        assertNull(empty.nextDisplay(midnight))
+        val later = DayCopy(evening, listOf(Block(1, 1090, 1100, "test", "")))
+        assertEquals(evening + 60000L, later.nextDisplay(evening + 23))
+        assertEquals(midnight, later.nextDisplay(evening + 20 * 60000L))
+    }
+
     @Test fun onlyOwnerDaysWithinOriginalWindowCanBeReused() {
         val days = OwnerDays()
         val plan = Today(emptyList(), 540, sharing = false, editor = Editor("one", 1, emptyList()))

@@ -39,7 +39,8 @@ struct CourseScreen: View {
         guard write == nil, !prefix.isEmpty else { return }
         var previous: String?
         do {
-            while !Task.isCancelled {
+            var budget = PageBudget()
+            while !Task.isCancelled && budget.take() {
                 let route = subject == nil ? "search" : (reviews ? "reviews" : "sections")
                 let result = try await api.library(token, action: route, id: subject?.id ?? prefix)
                 try Task.checkCancellation()
@@ -49,6 +50,12 @@ struct CourseScreen: View {
                 try await Task.sleep(nanoseconds: 60_000_000_000)
                 try Task.checkCancellation()
                 page = nil
+            }
+            if !Task.isCancelled {
+                selected = nil
+                action = ""
+                password = ""
+                note = "자동 조회를 쉬고 있습니다. 새로고침하면 다시 볼 수 있어요."
             }
         } catch {
             guard !Task.isCancelled else { return }
@@ -161,7 +168,7 @@ struct CourseScreen: View {
                 if let selected { confirmation(selected, page) }
                 else { ForEach(page.items, id: \.id) { item in row(item, page) } }
             } else if write != nil || (!prefix.isEmpty && note.isEmpty) { ProgressView("확인 중…") }
-            else if !prefix.isEmpty { Button("새로고침") { reload() } }
+            else if !prefix.isEmpty { Button("새로고침") { note = ""; attempt += 1 } }
         }
         .task(id: attempt) { await load() }
         .onDisappear { write?.cancel(); clear(); page = nil }

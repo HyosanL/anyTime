@@ -82,6 +82,7 @@ struct QuickControls: View {
 
 struct OfflineAccess: View {
     @Environment(\.scenePhase) private var phase
+    @State private var clockDate = Date()
     @State private var copy: DayCopy?
     @State private var message = ""
     @State private var auth: LAContext?
@@ -101,6 +102,7 @@ struct OfflineAccess: View {
             guard auth === challenge else { return }
             auth = nil
             guard allowed == true else { message = "기기 잠금을 확인해 주세요."; return }
+            clockDate = Date()
             copy = Quick.read(Quick.url)
             message = copy == nil ? "오늘 저장한 시간표가 없거나 만료되었습니다." : ""
         }
@@ -109,14 +111,24 @@ struct OfflineAccess: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if let copy, phase == .active {
-                TimelineView(.everyMinute) { tick in
-                    if let plan = copy.at(tick.date) {
+                VStack(alignment: .leading, spacing: 10) {
+                    if let plan = copy.at(clockDate) {
                         let clock = seoulCalendar.dateComponents([.hour, .minute], from: copy.saved)
                         Text("오프라인 · 서울 " + hm((clock.hour ?? 0) * 60 + (clock.minute ?? 0)) + " 저장본").font(.headline)
                         Text("저장 이후 변경은 반영되지 않습니다.")
                         TodayContent(plan: plan)
                     } else { Text("저장한 시간표가 만료되었습니다.") }
                 }.privacySensitive()
+                .task(id: copy.saved) {
+                    clockDate = Date()
+                    while !Task.isCancelled, let next = copy.nextDisplay(after: clockDate) {
+                        let seconds = max(0.01, next.timeIntervalSinceNow)
+                        do { try await Task.sleep(nanoseconds: UInt64(min(86400, seconds) * 1_000_000_000)) }
+                        catch { return }
+                        clockDate = Date()
+                    }
+                    if !Task.isCancelled { lock(); message = "저장한 시간표가 만료되었습니다." }
+                }
                 Button("닫기") { lock() }
             } else if FileManager.default.fileExists(atPath: Quick.url.path) {
                 Button("저장한 오늘 시간표 열기", action: open).disabled(auth != nil)

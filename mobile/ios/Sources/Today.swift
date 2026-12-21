@@ -13,6 +13,15 @@ struct LibraryItem: Decodable {
     let course: CourseKey?
 }
 
+struct PageBudget {
+    private var remaining = 3
+    mutating func take() -> Bool {
+        guard remaining > 0 else { return false }
+        remaining -= 1
+        return true
+    }
+}
+
 struct LibraryPage: Decodable {
     let semester: String?
     let table: String?
@@ -53,6 +62,14 @@ struct DayCopy: Codable {
         return try? Today(access: .owner, day: day, minute: minute) {
             rows.map { Block(day: day, startMin: $0.start, endMin: $0.end, subject: $0.subject ?? "", room: "") }
         }
+    }
+
+    func nextDisplay(after now: Date) -> Date? {
+        guard let plan = at(now) else { return nil }
+        if plan.current != nil || plan.next != nil {
+            return Date(timeIntervalSince1970: (floor(now.timeIntervalSince1970 / 60) + 1) * 60)
+        }
+        return seoulCalendar.startOfDay(for: saved).addingTimeInterval(86400)
     }
 
     func changes(after now: Date) -> [Date] {

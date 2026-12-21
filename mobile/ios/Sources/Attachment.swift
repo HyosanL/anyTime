@@ -8,14 +8,16 @@ struct Attachment: View {
     let token: String
     let post: String
     let count: Int
+    @Environment(\.displayScale) private var displayScale
+    @State private var width: CGFloat = 0
     @State private var selected: Int?
     @State private var cached: (index: Int, tag: String, image: UIImage)?
     @State private var image: UIImage?
     @State private var failed = false
 
-    private nonisolated func decode(_ bytes: Data) async throws -> UIImage {
+    private nonisolated func decode(_ bytes: Data, bound: Int) async throws -> UIImage {
         let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceThumbnailMaxPixelSize: 1600, kCGImageSourceCreateThumbnailWithTransform: true]
+            kCGImageSourceThumbnailMaxPixelSize: bound, kCGImageSourceCreateThumbnailWithTransform: true]
         guard let source = CGImageSourceCreateWithData(bytes as CFData, nil),
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               let width = properties[kCGImagePropertyPixelWidth] as? Int,
@@ -42,7 +44,12 @@ struct Attachment: View {
                 } else if failed { Text("이미지를 열 수 없습니다. 권한, 형식 및 연결을 확인해 주세요.") }
                 else { ProgressView("이미지를 여는 중…") }
             }
-        }.task(id: selected) {
+        }.frame(maxWidth: .infinity, alignment: .leading)
+        .background(GeometryReader { geometry in
+            Color.clear.onAppear { width = geometry.size.width }
+                .onChange(of: geometry.size.width) { width = $0 }
+        })
+        .task(id: selected) {
             guard let selected else { return }
             do {
                 let old = cached?.index == selected ? cached : nil
@@ -50,7 +57,7 @@ struct Attachment: View {
                 let (tag, bytes) = try await api.image(token, id: post, index: selected, previous: old?.tag)
                 try Task.checkCancellation()
                 let result: UIImage
-                if let bytes { result = try await decode(bytes) }
+                if let bytes { result = try await decode(bytes, bound: min(1600, max(720, Int(width * displayScale)))) }
                 else if let old { result = old.image }
                 else { throw MemberFailure.network }
                 try Task.checkCancellation()

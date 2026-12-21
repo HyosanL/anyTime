@@ -43,6 +43,16 @@ struct MemberAPI {
         self.client = client
     }
 
+    private static let transport: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.urlCache = nil
+        config.httpCookieStorage = nil
+        config.httpShouldSetCookies = false
+        config.urlCredentialStorage = nil
+        config.httpMaximumConnectionsPerHost = 3
+        return URLSession(configuration: config)
+    }()
+
     private func post(_ address: String, _ body: [String: Any], token: String? = nil) async throws -> Data {
         #if ANYTIME_SOLO
         let began = ProcessInfo.processInfo.systemUptime
@@ -63,12 +73,7 @@ struct MemberAPI {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         if let token { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
-        let config = URLSessionConfiguration.ephemeral
-        config.urlCache = nil
-        config.httpCookieStorage = nil
-        let session = URLSession(configuration: config)
-        defer { session.invalidateAndCancel() }
-        let (data, response) = try await session.data(for: request, delegate: NoRedirect())
+        let (data, response) = try await Self.transport.data(for: request, delegate: NoRedirect())
         let status = (response as? HTTPURLResponse)?.statusCode
         guard status == 200 else {
             if status == 429 { throw MemberFailure.busy }
@@ -312,8 +317,10 @@ struct MemberScreen: View {
     }
 
     @State private var days = OwnerDays()
+    @State private var paused = false
 
     private func stop(keepDays: Bool = false) {
+        paused = false
         if !keepDays { days = OwnerDays() }
         tables = nil
         courses = false
@@ -374,6 +381,7 @@ struct MemberScreen: View {
                     name = ""
                 }
                 guard let token else { throw MemberFailure.session }
+                var budget = PageBudget()
                 while !Task.isCancelled {
                     let start = Int(ProcessInfo.processInfo.systemUptime * 1000)
                     let minute = Int(Date().timeIntervalSince1970 / 60)
@@ -393,6 +401,12 @@ struct MemberScreen: View {
                     try Task.checkCancellation()
                     days = OwnerDays()
                     plan = nil
+                    if ProcessInfo.processInfo.isLowPowerModeEnabled || tab != 0 || !result.isToday ||
+                        !target.isEmpty || !budget.take() {
+                        paused = true
+                        task = nil
+                        return
+                    }
                 }
             } catch {
                 guard !Task.isCancelled else { return }
@@ -421,6 +435,7 @@ struct MemberScreen: View {
         NavigationStack {
             List {
                 Section("이번 학기") {
+                    if paused { Button("시간표 다시 확인") { load("") } }
                     Button { stop(); tables = true } label: { Label("시간표 만들기 · 전환", systemImage: "calendar") }
                     Button { stop(); courses = true } label: { Label("정규 분반 · 강의평", systemImage: "books.vertical") }
                     if friend.isEmpty, let editor = plan?.editor {
@@ -444,6 +459,7 @@ struct MemberScreen: View {
         NavigationStack {
             Form {
                 PrivacySummary()
+                if paused { Button("시간표 다시 확인") { load("") } }
                 ChangeControls(api: api, member: account)
                 if friend.isEmpty, let plan {
                     if plan.isToday && plan.editor != nil {
@@ -567,6 +583,7 @@ struct MemberScreen: View {
                             Button("예약한 수업 알림 취소") { alerts.clear() }
                         }
                     }
+                    if paused { Button("시간표 다시 확인") { load(friend) } }
                     if let failure {
                         Text(failure.rawValue)
                         if failure == .eligibility, let token {

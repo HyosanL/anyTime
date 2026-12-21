@@ -93,6 +93,11 @@ precondition(!validInput("sample", "synthetic", "synthetic", "bad", join: false)
 let monday = ISO8601DateFormatter().date(from: "2026-01-05T00:00:00Z")!
 let scheduled = try Today(access: .owner, editor: editor, day: 1, minute: 540) { rows }
 let local = DayCopy(scheduled!, now: monday, timesOnly: false)!
+var pageBudget = PageBudget()
+precondition((0..<30).filter { _ in pageBudget.take() }.count == 3)
+precondition(local.nextDisplay(after: monday) == monday.addingTimeInterval(60))
+precondition(local.nextDisplay(after: monday.addingTimeInterval(15 * 3600 - 1)) == monday.addingTimeInterval(15 * 3600))
+precondition(local.nextDisplay(after: monday.addingTimeInterval(15 * 3600)) == nil)
 let hours = DayCopy(scheduled!, now: monday, timesOnly: true)!
 precondition(local.at(monday)?.current?.subject == scheduled?.current?.subject)
 precondition(local.at(monday)?.editor == nil && local.at(monday)!.rows.allSatisfy { $0.room.isEmpty })

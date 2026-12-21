@@ -23,6 +23,8 @@ fun Attachment(api: MemberApi, token: String, post: String, count: Int) {
     val index = selected
     val bytes = remember(token, post, index) { mutableStateOf<android.graphics.Bitmap?>(null) }
     var failed by remember(token, post, index) { mutableStateOf(false) }
+    val width = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+    val bound = (width * androidx.compose.ui.platform.LocalDensity.current.density).toInt().coerceIn(720, 1600)
     LaunchedEffect(token, post, index) {
         try {
             val old = cached?.takeIf { it.first == index }
@@ -35,7 +37,7 @@ fun Attachment(api: MemberApi, token: String, post: String, count: Int) {
                 require(options.outWidth in 1..12000 && options.outHeight in 1..12000)
                 options.inJustDecodeBounds = false
                 options.inSampleSize = 1
-                while (maxOf(options.outWidth, options.outHeight) / options.inSampleSize > 1600) options.inSampleSize *= 2
+                while (maxOf(options.outWidth, options.outHeight) / options.inSampleSize > bound) options.inSampleSize *= 2
                 etag to requireNotNull(BitmapFactory.decodeByteArray(raw, 0, raw.size, options))
             }
             cached = tag?.let { Triple(index, it, bitmap) }

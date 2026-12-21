@@ -36,7 +36,8 @@ fun CourseScreen(api: MemberApi, token: String, changed: () -> Unit, close: () -
         val course = subject
         var previous: String? = null
         try {
-            while (isActive) {
+            val budget = PageBudget()
+            while (isActive && budget.take()) {
                 val updated = withContext(Dispatchers.IO) {
                     when {
                         course == null -> api.library(token, "search", prefix)
@@ -49,6 +50,10 @@ fun CourseScreen(api: MemberApi, token: String, changed: () -> Unit, close: () -
                 page = updated
                 delay(60000)
                 page = null
+            }
+            if (isActive) {
+                target = null; action = ""; password = ""
+                note = "자동 조회를 쉬고 있습니다. 새로고침하면 다시 볼 수 있어요."
             }
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) { clear(); page = null; note = "조회할 수 없습니다. 로그인과 자격을 확인해 주세요." }
@@ -71,7 +76,7 @@ fun CourseScreen(api: MemberApi, token: String, changed: () -> Unit, close: () -
         val result = page
         if (result == null) {
             if (busy || (prefix.isNotEmpty() && note.isEmpty())) Text("확인 중…")
-            if (!busy && prefix.isNotEmpty()) TextButton(onClick = { load() }) { Text("새로고침") }
+            if (!busy && prefix.isNotEmpty()) TextButton(onClick = { note = ""; attempt++ }) { Text("새로고침") }
             return@Column
         }
         if (result.items.isEmpty()) Text("결과가 없습니다.")
