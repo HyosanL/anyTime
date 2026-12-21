@@ -58,7 +58,7 @@ export default function ExamView({ doc, grade, mine, periods, aliases, links, on
             const date = addDays(w.week, d - 1);
             return <span className={date === today ? 'exam-today' : undefined}>{DAY[d]}<small>{md(date)}</small></span>;
           }} />
-          {/* 격자는 겹친 시험 중 하나만 그린다 — 가려진 것을 말로 알린다. */}
+          {/* 겹친 시험은 시간표의 목록과 별도로 경고한다. */}
           {detectConflicts({ mine: w.mine, periods }).pairs.map((p) => (
             <p key={p.a + p.b} className="study-warn" role="alert">시험 시간이 겹칩니다: {p.a}, {p.b}</p>
           ))}

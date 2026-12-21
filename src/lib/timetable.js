@@ -11,7 +11,8 @@
 //  트랜잭션을 거친다 — 읽기만 여기서 직접.
 //  캐시: IndexedDB 에 목록·항목 스냅샷 write-through(오프라인·즉시 표시).
 // =====================================================================
-import { readOnce, forgetReads, snapshot, restore } from './scheduleReads';
+import { invalidateCheck } from './scheduleCheck';
+import { readOnce, scheduleChanged, snapshot, restore } from './scheduleReads';
 import { collection, query, where, limit } from 'firebase/firestore';
 import { getDocs } from './serverDocs';
 import { auth, db } from '../firebase';
@@ -32,13 +33,16 @@ function requireUid() {
 // Cloud Function 실패를 옛 `if (error) throw error` 흐름과 같은 모양으로 되돌린다.
 // err.code 에 HttpsError.code(예: 'invalid-argument')를 실어 isOverlapError 등 분기가 계속 되게 한다.
 async function callFnOrThrow(name, payload) {
+  const user = auth.currentUser;
   const res = await callFn(name, payload);
   if (!res.ok) {
     const err = new Error(res.message || '요청을 처리하지 못했습니다.');
     err.code = res.status;
     throw err;
   }
-  forgetReads();
+  if (user !== auth.currentUser) throw new Error('세션이 변경되었습니다.');
+  if (payload.timetableId) invalidateCheck(payload.timetableId);
+  scheduleChanged(auth, user);
   return res.data;
 }
 

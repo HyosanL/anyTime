@@ -58,7 +58,8 @@ export function buildClassBlocks({ mine = [], periods = [], customClasses = [], 
 // 통합 블록 + 공통 비수업 시간(commonBlocks)으로 격자를 조립한다.
 // 반환: { empty } | { days, hours, minH, maxH, periodNoByHour, cells }
 //   cells['요일-시'] = 시작 칸이 rowSpan(span>0), 이어지는 칸은 skip.
-//     - 수업 칸: { ...block, span, skip }
+//   entries는 화면에 표시할 순서의 단일 칸 목록, hasOverlap은 실제 분 구간의 교차 여부다.
+//     - 수업 칸: { ...block, span, skip, entries, hasOverlap }
 //     - 공통 공강 칸: { block:true, title, src, span, skip }  (수업 없는 칸에만 깔린다)
 export function layoutTimetable({ classBlocks = [], periods = [], commonBlocks = [] }) {
   if (classBlocks.length === 0) return { empty: true };
@@ -85,38 +86,43 @@ export function layoutTimetable({ classBlocks = [], periods = [], commonBlocks =
     if (sm != null) periodNoByHour[Math.floor(sm / 60)] = p.no;
   });
 
-  // 수업 칸: 시작 칸에 rowSpan, 나머지는 skip.
-  const cells = {};
-  classBlocks.forEach((b) => {
-    const sH = Math.floor(b.startMin / 60);
-    const eH = Math.max(sH + 1, Math.ceil(b.endMin / 60));
-    const span = eH - sH;
-    for (let h = sH; h < eH; h++) {
-      cells[`${b.day}-${h}`] = { ...b, span: h === sH ? span : 0, skip: h !== sH };
+  // 한 칸을 차지하는 수업을 먼저 모은다. 서로 다른 분 구간이라도 같은 시에
+  // 표시할 수 있다. 공통 공강은 수업이 없을 때만 첫 번째 항목을 쓴다.
+  const buckets = new Map();
+  function place(b, entry) {
+    for (let h = Math.floor(b.startMin / 60); h < Math.ceil(b.endMin / 60); h++) {
+      const key = `${b.day}-${h}`;
+      if (!buckets.has(key)) buckets.set(key, [entry]);
+      else if (!entry.block) buckets.get(key).push(entry);
     }
-  });
+  }
+  for (const b of classBlocks) place(b, b);
+  for (const b of commonBlocks) place(b, { block: true, title: b.label, src: b });
 
-  // 공통 비수업 시간은 '수업이 없는 칸'에만 깐다 — 수업이 언제나 우선.
-  const runs = [];
-  commonBlocks.forEach((b) => {
-    const sH = Math.floor(b.startMin / 60);
-    const eH = Math.max(sH + 1, Math.ceil(b.endMin / 60));
-    let run = null;
-    for (let h = sH; h < eH; h++) {
-      if (cells[`${b.day}-${h}`] || h < minH || h >= maxH) { run = null; continue; }
-      if (run && run.endH === h) { run.endH = h + 1; continue; }
-      run = { day: b.day, startH: h, endH: h + 1, title: b.label, src: b };
-      runs.push(run);
+  // 같은 수업 조합이 연속된 구간만 합친다. 중간에 짧은 수업이 끼면 그 앞뒤를
+  // 별도 시작 칸으로 되돌려 rowSpan 때문에 다른 수업이 가려지지 않게 한다.
+  const cells = {};
+  for (const day of days) {
+    for (let h = minH; h < maxH;) {
+      const group = buckets.get(`${day}-${h}`);
+      if (!group) { h++; continue; }
+      let end = h + 1;
+      while (end < maxH) {
+        const next = buckets.get(`${day}-${end}`);
+        if (next?.length !== group.length || !group.every((item, i) => item === next[i])) break;
+        end++;
+      }
+      const ordered = [...group].sort((a, b) => a.startMin - b.startMin || a.endMin - b.endMin);
+      const hasOverlap = ordered.some((item, i) => i > 0 && item.startMin < ordered[i - 1].endMin);
+      for (let hour = h; hour < end; hour++) {
+        const skip = hour !== h;
+        const span = skip ? 0 : end - h;
+        const entries = ordered.map(item => ({ ...item, span, skip }));
+        cells[`${day}-${hour}`] = { ...entries[0], entries, hasOverlap };
+      }
+      h = end;
     }
-  });
-  runs.forEach((r) => {
-    const span = r.endH - r.startH;
-    for (let h = r.startH; h < r.endH; h++) {
-      cells[`${r.day}-${h}`] = {
-        block: true, title: r.title, src: r.src, span: h === r.startH ? span : 0, skip: h !== r.startH,
-      };
-    }
-  });
+  }
 
   return { empty: false, days, hours, minH, maxH, periodNoByHour, cells };
 }

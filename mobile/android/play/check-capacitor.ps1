@@ -22,7 +22,7 @@ $ns.AddNamespace('a', 'http://schemas.android.com/apk/res/android')
 function Assert-CapacitorManifest([string]$XPath, [string]$Message) {
     if ($doc.SelectNodes($XPath, $ns).Count -ne 1) { throw $Message }
 }
-Assert-CapacitorManifest "/manifest[@package='$id' and @a:versionCode='10' and @a:versionName='1.0.0' and not(@a:versionCodeMajor)]" 'Unexpected app identity or version'
+Assert-CapacitorManifest "/manifest[@package='$id' and @a:versionCode='11' and @a:versionName='1.0.0' and not(@a:versionCodeMajor)]" 'Unexpected app identity or version'
 $app = '/manifest/application'
 Assert-CapacitorManifest "$app[@a:allowBackup='false' and @a:usesCleartextTraffic='false' and not(@a:networkSecurityConfig) and not(@a:debuggable!='false') and not(@a:testOnly!='false')]" 'Unsafe release application settings'
 $launcher = "$app/*[intent-filter[category[@a:name='android.intent.category.LAUNCHER']]]"
@@ -97,9 +97,9 @@ try {
     }
 } finally { $zip.Dispose() }
 if ($BeforeSigning) {
-    Write-Output 'Validated unsigned Capacitor candidate (10).'
+    Write-Output 'Validated unsigned Capacitor candidate (11).'
     return
 }
 & $java "$PSScriptRoot/VerifyUpload.java" $Bundle "$PSScriptRoot/certificate.sha256"
 if ($LASTEXITCODE) { throw 'Unverified upload signature' }
-Write-Output 'Validated Capacitor candidate (10) and existing upload certificate.'
+Write-Output 'Validated Capacitor candidate (11) and existing upload certificate.'

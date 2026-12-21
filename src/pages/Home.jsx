@@ -1,5 +1,9 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { auth } from '../firebase';
+import { sessionGuard } from '../lib/push';
+import { lastCheck, recordCheck, formatCheck } from '../lib/scheduleCheck';
+import { clearScheduleSnapshots } from '../lib/cache';
 import { useAuthContext } from '../contexts/AuthContext';
 import Badge, { badgeOf } from '../components/Badge';
 import Icon from '../components/Icon';
@@ -29,6 +33,7 @@ import { listCurricula, listExams, loadState, readStudyCache } from '../lib/stud
 // 캔버스 렌더러(lib/timetableImage)는 버튼을 누른 사람만 쓴다 → 첫 화면 번들에서 빼고 그때 받는다.
 const TimetableImageSheet = lazy(() => import('../components/TimetableImageSheet'));
 
+const EMPTY = [];
 const DAYS = [[1, '월'], [2, '화'], [3, '수'], [4, '목'], [5, '금'], [6, '토'], [7, '일']];
 
 // DB에 없는 강의를 시간표에 직접 추가하는 폼
@@ -79,6 +84,11 @@ function CustomClassForm({ onAdd }) {
 // 시간표는 학기마다 여러 개 가질 수 있고(지난 학기·다음 학기 초안), 학기별 1개가 '확정'이다.
 // 강의평·메모 자격은 확정 시간표만 인정한다(서버 RPC가 강제).
 export default function Home() {
+  const { session } = useAuthContext();
+  return <MemberHome key={JSON.stringify([session?.uid, session?.metadata?.lastSignInTime])} />;
+}
+
+function MemberHome() {
   const { cadet, session } = useAuthContext();
   const navigate = useNavigate();
   const uid = session?.uid;
@@ -90,11 +100,22 @@ export default function Home() {
   const [catalog, setCatalog] = useState(null);
   const [timetables, setTimetables] = useState([]);
   const [selectedId, setSelectedId] = useState(null);
-  const [entries, setEntries] = useState([]);        // 선택한 시간표에 담긴 분반
-  const [offline, setOffline] = useState(false);
+  const [contents, setContents] = useState(null);
+  const [revision, setRevision] = useState(0);
+  const [serverList, setServerList] = useState(false);
+  const [offline, setOffline] = useState(() => navigator.onLine === false);
+  const failRead = useCallback(error => {
+    setServerList(false);
+    if (['permission-denied', 'unauthenticated'].includes(error.code)) {
+      setContents(null);
+      setTimetables([]);
+      setSelectedId(null);
+      void clearScheduleSnapshots();
+      setOffline(false);
+    } else setOffline(true);
+  }, []);
   const [loading, setLoading] = useState(true);
 
-  const [customClasses, setCustomClasses] = useState([]);
   const [adding, setAdding] = useState(false);
   const [palOpen, setPalOpen] = useState(false);   // 시간표 색상 테마 시트(⚙️)
   const [imgSheetOpen, setImgSheetOpen] = useState(false);   // 시간표 이미지 저장 시트(🖼️)
@@ -106,6 +127,10 @@ export default function Home() {
     () => timetables.find((t) => t.id === selectedId) ?? null,
     [timetables, selectedId]
   );
+  const scope = selected && JSON.stringify([uid, selected.year, selected.term, selected.id]);
+  const visible = scope && contents?.scope === scope ? contents : null;
+  const entries = visible?.entries ?? EMPTY;
+  const customClasses = visible?.customs ?? EMPTY;
   const semesters = useMemo(() => (catalog ? semesterList(catalog) : []), [catalog]);
 
   const current = useMemo(() => (catalog ? currentSemester(catalog) : null), [catalog]);
@@ -242,37 +267,20 @@ export default function Home() {
   // 시간표 목록 새로 받아 반영(생성·이름변경·확정·삭제 후 공통).
   const refreshList = useCallback(async (preferId = null) => {
     const list = await listTimetables();
+    if (auth.currentUser !== session) return [];
+    setServerList(true);
     setTimetables(list);
     const cur = catalog ? currentSemester(catalog) : null;
     const pick = pickTimetable(list, cur, preferId ?? readSelectedId(), readSelectedAt());
     setSelectedId(pick?.id ?? null);
     return list;
-  }, [catalog]);
+  }, [catalog, session]);
 
-  // 앱을 열자마자: 로그인 확인(session)이 오기 전에도 기기 캐시로 시간표를 먼저 그린다.
-  useEffect(() => {
-    if (uid || !cadet?.id) return undefined;
-    let active = true;
-    (async () => {
-      const [cat0, list] = await Promise.all([getCatalogCached(), readTimetablesCache()]);
-      if (!active) return;
-      if (cat0) setCatalog(cat0);
-      const pick = pickTimetable(list, cat0 ? currentSemester(cat0) : null, readSelectedId(), readSelectedAt());
-      if (pick) {
-        setTimetables(list);
-        setSelectedId(pick.id);
-        setEntries(await readEntriesCache(pick.id));
-        setCustomClasses(readCustomCache(pick.id));
-      }
-      if (active) setLoading(false);
-    })();
-    return () => { active = false; };
-  }, [uid, cadet?.id]);
-
-  // ── 목록: 캐시 우선(즉시) → 백그라운드 갱신 ──────────────────────────
+  // ── 목록: 현재 로그인에 속한 캐시 우선 → 백그라운드 갱신 ───────────────
   useEffect(() => {
     if (!uid) return;
     let active = true;
+    const valid = sessionGuard();
     (async () => {
       // 1) 기기 캐시만으로 즉시 그린다 — 네트워크를 기다리지 않는다(느린 망·오프라인에서도 시간표가 뜬다).
       //    예전엔 여기서 getCatalog() 를 기다렸는데, 캐시가 비어 있으면 서버 동기화(6개 컬렉션)가
@@ -291,8 +299,6 @@ export default function Home() {
       if (cachedPick) {
         setTimetables(cachedList);
         setSelectedId(cachedPick.id);
-        setEntries(await readEntriesCache(cachedPick.id));
-        setCustomClasses(readCustomCache(cachedPick.id));
       }
       if (active) setLoading(false);
 
@@ -308,22 +314,24 @@ export default function Home() {
 
       try {
         let list = await listTimetables();
-        if (!active) return;
+        if (!active || !valid()) return;
         // 시간표가 하나도 없는 계정(신규 가입) → 이번 학기 시간표를 하나 만들어 준다.
         if (list.length === 0 && cur) {
           await createTimetable({ uid, year: cur.year, term: cur.term, name: '내 시간표' });
+          if (!active || !valid()) return;
           list = await listTimetables();
-          if (!active) return;
+          if (!active || !valid()) return;
         }
+        setServerList(true);
         setOffline(false);
         setTimetables(list);
         setSelectedId(pickTimetable(list, cur, readSelectedId(), readSelectedAt())?.id ?? null);
-      } catch {
-        setOffline(true);   // 오프라인 → 캐시 스냅샷 유지
+      } catch (error) {
+        if (active && auth.currentUser === session) failRead(error);
       }
     })();
     return () => { active = false; };
-  }, [uid]);
+  }, [uid, session, failRead]);
 
   // 관리자가 강의 정보를 고치면(카탈로그 버전 변경) 재동기화가 걸리고, 그 결과가 여기로 온다.
   // 홈을 켜 둔 채로도 격자가 새 강의 정보로 다시 그려진다 — 사용자가 새로고침할 필요가 없다.
@@ -336,62 +344,63 @@ export default function Home() {
     return () => { on = false; };
   }, []);
 
-  // ── 선택한 시간표의 내용(담긴 분반 + 직접추가) ───────────────────────
+  // 캐시는 즉시 표시한다. 목록과 두 종류의 수업을 서버에서 확인한 경우에만
+  // 시각을 갱신한다. 선택이 바뀌면 이전 응답은 화면이나 확인 시각을 바꾸지 않는다.
   useEffect(() => {
-    if (!selectedId) { setEntries([]); setCustomClasses([]); return; }
+    if (!selected || !uid) return;
     let active = true;
-    writeSelectedId(selectedId);
+    const signedIn = sessionGuard();
+    const current = () => active && auth.currentUser === session && signedIn();
+    writeSelectedId(selected.id);
     (async () => {
-      const saved = await readEntriesCache(selectedId);
-      if (!active) return;
-      setEntries(saved);
-      setCustomClasses(readCustomCache(selectedId));
-      if (!uid) return;   // 로그인 확인 전 — 캐시만 그리고, 세션이 오면 이 효과가 다시 돈다
+      const saved = await readEntriesCache(selected.id);
+      if (!current()) return;
+      setContents({ scope, entries: saved, customs: readCustomCache(selected.id), checked: lastCheck(session, selected) });
+      if (!serverList) return;
       try {
         const [fresh, customs] = await Promise.all([
-          listEntries(selectedId),
-          listCustomClasses(uid, selectedId),
+          listEntries(selected.id),
+          listCustomClasses(uid, selected.id, { serverOnly: true }),
         ]);
-        if (!active) return;
+        if (!current()) return;
+        const checked = recordCheck(session, selected);
+        setContents({ scope, entries: fresh, customs, checked });
         setOffline(false);
-        setEntries(fresh);
-        setCustomClasses(customs);
-      } catch {
-        if (active) setOffline(true);
+      } catch (error) {
+        if (current()) failRead(error);
       }
     })();
     return () => { active = false; };
-  }, [selectedId, uid]);
+  }, [scope, selected, serverList, uid, session, revision, failRead]);
 
-  // 당겨서 새로고침 — 카탈로그를 무조건 다시 받는다(버전 대조를 건너뛰는 수동 경로).
-  // 관리자 수정은 이제 버전 대조로 알아서 반영되므로 이건 보험이고, 시간표 목록·내용까지
-  // 한 번에 서버 기준으로 맞추는 것이 본래 값어치다.
   const handleRefresh = useCallback(async () => {
+    if (!uid || auth.currentUser !== session) return;
     try {
       const cat = await getCatalog({ force: true });
+      if (auth.currentUser !== session) return;
       setCatalog(cat);
       const list = await listTimetables();
+      if (auth.currentUser !== session) return;
+      setServerList(true);
       setTimetables(list);
-      const pick = pickTimetable(list, currentSemester(cat), readSelectedId(), readSelectedAt());
-      setSelectedId(pick?.id ?? null);
-      if (pick) {
-        const [fresh, customs] = await Promise.all([
-          listEntries(pick.id),
-          listCustomClasses(uid, pick.id),
-        ]);
-        setEntries(fresh);
-        setCustomClasses(customs);
-      }
+      setSelectedId(pickTimetable(list, currentSemester(cat), readSelectedId(), readSelectedAt())?.id ?? null);
       setOffline(false);
-    } catch {
-      setOffline(true);
+    } catch (error) {
+      if (auth.currentUser === session) failRead(error);
     }
-  }, [uid]);
+  }, [uid, session, failRead]);
 
-  const reloadCustom = useCallback(async () => {
-    if (!selectedId) return;
-    try { setCustomClasses(await listCustomClasses(uid, selectedId)); } catch { /* ignore */ }
-  }, [uid, selectedId]);
+  useEffect(() => {
+    const offlineNow = () => setOffline(true);
+    window.addEventListener('offline', offlineNow);
+    window.addEventListener('online', handleRefresh);
+    return () => {
+      window.removeEventListener('offline', offlineNow);
+      window.removeEventListener('online', handleRefresh);
+    };
+  }, [handleRefresh]);
+
+  const reloadCustom = useCallback(() => { setServerList(true); setRevision(v => v + 1); }, []);
 
   const handleAddCustom = useCallback(async (entry) => {
     if (!selectedId) return { error: '시간표를 먼저 만들어 주세요.' };
@@ -409,7 +418,13 @@ export default function Home() {
   }, [selectedId, reloadCustom]);
 
   // ── 시간표 관리(드롭다운에서 호출) ───────────────────────────────────
-  const handleSelect = useCallback((id) => { selectTimetable(id); setSelectedId(id); }, []);
+  const handleSelect = useCallback((id) => {
+    selectTimetable(id);
+    setSelectedId(id);
+    setAdding(false);
+    setImgSheetOpen(false);
+    setSummary(null);
+  }, []);
 
   const handleCreate = useCallback(async ({ year, term, name }) => {
     const made = await createTimetable({ uid, year, term, name });
@@ -505,8 +520,13 @@ export default function Home() {
               onSummary={handleSummary}
               onOpenCreate={refreshSemesters}
             />
-            {offline && <span className="cache-tag">오프라인</span>}
           </div>
+          {offline && (
+            <p className="home-offline muted" role="status" style={{ margin: '0 1rem .65rem', fontSize: '.82rem', overflowWrap: 'anywhere' }}>
+              <span className="cache-tag">오프라인</span>{' '}
+              {formatCheck(visible?.checked)}
+            </p>
+          )}
           {isStale && (
             <div className="tt-sem-banner" role="status">
               <p className="tt-sem-banner-t">
@@ -556,6 +576,7 @@ export default function Home() {
               <ExamView doc={exam.doc} key={exam.key} grade={exam.grade} mine={mine} periods={periods} aliases={aliases} links={exam.links} onLink={linkExam} />
             ) : (
               <TimetableGrid
+                key={scope}
                 mine={mine}
                 periods={periods}
                 customClasses={customClasses}

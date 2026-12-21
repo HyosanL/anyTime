@@ -193,7 +193,9 @@ export function initNativeShell(go) {
     listen(App, 'backButton', () => {
       // 열린 시트·모달이 있으면 그것부터 닫는다(모두 바깥을 누르면 닫힌다).
       const overlay = [...document.querySelectorAll('[class*="overlay"], .img-lightbox')].pop();
+      const details = document.querySelector('.tt-multi-panel .tt-multi-head button');
       if (overlay) overlay.click();
+      else if (details) details.click();
       else if (window.history.state?.idx > 0) window.history.back();
       else App.minimizeApp();
     }),

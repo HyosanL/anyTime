@@ -5,7 +5,8 @@
 // deleteCustomClass) 경유로 쓴다(설계 §1) — 읽기만 여기서 직접.
 // 오프라인/즉시 표시를 위해 localStorage 에 시간표별 스냅샷을 write-through 캐시한다(원본은 서버).
 // TimetableGrid 가 쓰는 항목 형태: { id, title, day(1~7), startMin, endMin, room }
-import { readOnce, forgetReads, snapshot, restore } from './scheduleReads';
+import { invalidateCheck } from './scheduleCheck';
+import { readOnce, scheduleChanged, snapshot, restore } from './scheduleReads';
 import { collection, orderBy, query } from 'firebase/firestore';
 import { getDocs } from './serverDocs';
 import { auth, db } from '../firebase';
@@ -93,31 +94,35 @@ async function migrateLegacy(uid, timetableId, currentRows, valid) {
 }
 
 // 네트워크 우선, 실패 시 캐시(오프라인). 시간표별.
-export async function listCustomClasses(uid, timetableId) {
+export async function listCustomClasses(uid, timetableId, { serverOnly = false } = {}) {
   const realUid = auth.currentUser?.uid;
-  if (!realUid || !timetableId || (uid && uid !== realUid)) return [];
-  return readOnce(auth, cacheKey(timetableId), valid => loadCustom(realUid, timetableId, valid));
+  if (!realUid || !timetableId || (uid && uid !== realUid)) {
+    if (serverOnly) throw new Error('세션이 변경되었습니다.');
+    return [];
+  }
+  const user = auth.currentUser;
+  try {
+    return await readOnce(auth, cacheKey(timetableId), valid => loadCustom(realUid, timetableId, valid));
+  } catch (error) {
+    const denied = ['permission-denied', 'unauthenticated'].includes(error.code);
+    if (denied && auth.currentUser === user) {
+      try { localStorage.removeItem(cacheKey(timetableId)); } catch { /* unavailable */ }
+    }
+    if (serverOnly) throw error;
+    return denied || auth.currentUser !== user ? [] : readCustomCache(timetableId);
+  }
 }
 
 async function loadCustom(realUid, timetableId, valid) {
-  let rows;
-  try {
+  let rows = await fetchFromDb(timetableId);
+  let legacy;
+  try { legacy = localStorage.getItem(legacyKey(realUid)); } catch { /* storage unavailable */ }
+  if (legacy) {
+    if (!valid()) return [];
+    await migrateLegacy(realUid, timetableId, rows, valid);
+    if (!valid()) return [];
     rows = await fetchFromDb(timetableId);
-  } catch (error) {
-    if (!valid() || error.code === 'permission-denied' || error.code === 'unauthenticated') {
-      try { localStorage.removeItem(cacheKey(timetableId)); } catch { /* unavailable */ }
-      return [];
-    }
-    return readCustomCache(timetableId); // 오프라인 → 마지막 스냅샷
   }
-  try {
-    if (realUid && localStorage.getItem(legacyKey(realUid))) {
-      if (!valid()) return [];
-      await migrateLegacy(realUid, timetableId, rows, valid);
-      if (!valid()) return [];
-      rows = await fetchFromDb(timetableId);
-    }
-  } catch { /* ignore */ }
   if (valid()) cacheWrite(timetableId, rows);
   return rows;
 }
@@ -125,14 +130,18 @@ async function loadCustom(realUid, timetableId, valid) {
 // entry 는 { title, day, startMin, endMin, room } 를 포함해야 함.
 export async function addCustomClass(timetableId, entry) {
   if (!timetableId) return null;
+  const user = auth.currentUser;
   const row = await insertToDb(timetableId, entry);
-  forgetReads();
+  if (user !== auth.currentUser) throw new Error('세션이 변경되었습니다.');
+  invalidateCheck(timetableId);
+  scheduleChanged(auth, user);
   return row; // 실패(겹침 등) 시 throw → 호출부에서 처리
 }
 
 // 지금 화면에는 편집 UI 가 없지만(추가·삭제만) CF 는 존재한다 — 겹침 재검사까지 포함해
 // 그대로 노출해 둔다(옛 화면에도 없던 기능이라 호출부 없음, 나중에 편집 UI 가 붙을 때를 대비).
 export async function updateCustomClass(timetableId, id, entry) {
+  const user = auth.currentUser;
   const res = await callFn('updateCustomClass', {
     timetableId,
     customClassId: id,
@@ -147,7 +156,9 @@ export async function updateCustomClass(timetableId, id, entry) {
     err.code = res.status;
     throw err;
   }
-  forgetReads();
+  if (user !== auth.currentUser) throw new Error('세션이 변경되었습니다.');
+  invalidateCheck(timetableId);
+  scheduleChanged(auth, user);
   return {
     id,
     title: String(entry.title).trim(),
@@ -161,13 +172,16 @@ export async function updateCustomClass(timetableId, id, entry) {
 // timetableId 가 필요해졌다 — 문서 경로가 users/{uid}/timetables/{timetableId}/customClasses/{id}
 // 라 시간표를 모르면 지울 문서를 찾을 수 없다(옛 custom_class.id 는 전역 유일이라 안 받아도 됐다).
 export async function removeCustomClass(timetableId, id) {
+  const user = auth.currentUser;
   const res = await callFn('deleteCustomClass', { timetableId, customClassId: id });
   if (!res.ok) {
     const err = new Error(res.message || '삭제하지 못했습니다.');
     err.code = res.status;
     throw err;
   }
-  forgetReads();
+  if (user !== auth.currentUser) throw new Error('세션이 변경되었습니다.');
+  invalidateCheck(timetableId);
+  scheduleChanged(auth, user);
 }
 
 // "09:00" / "09:00:00" -> 자정부터의 분. 빈값이면 null.

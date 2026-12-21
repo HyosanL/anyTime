@@ -354,6 +354,7 @@
 
 /* 저장한 뒤 관리자가 분반 시간을 고쳐 담아 둔 시간표가 겹치게 됐을 때의 경고 */
 .tt-conflict-warn {
+  overflow-wrap: anywhere;
   margin: 0 0.65rem 0.7rem;
   padding: 0.7rem 0.8rem;
   border: 1px solid var(--danger-border);
@@ -375,6 +376,7 @@
   line-height: 1.5;
 }
 .tt-conflict-list li { list-style: disc; }
+.tt-conflict-warn .btn-add { white-space: normal; max-width: 100%; height: auto; min-height: 44px; }
 
 /* 겹친 칸 강조 — 격자는 겹친 두 강의 중 한쪽만 그리므로, 테두리와 ⚠ 로 '여기 겹침이 있다'를 드러낸다 */
 .tt td.tt-td-conflict {
@@ -690,13 +692,13 @@
   color: var(--text-2);
   padding: 0.25rem 0;
 }
-.tt-corner { width: 30px; }
+.tt-corner { width: max(30px, 1.875rem); }
 
 /* 좌측 시각 열 — 시각 눈금(시 08·09…)을 격자 상단선·격자 좌측 벽면(=이 열의 오른쪽)에 붙임 + 교시 번호(부 눈금)
    ⚠ `.tt th`(0,1,1)가 vertical-align/text-align/padding 기본값을 덮으므로 `.tt th.tt-hour`(0,2,1)로 특정도를 올린다 */
 .tt th.tt-hour {
   position: relative;
-  width: 30px;                 /* 폭 축소: 우측정렬된 숫자 왼쪽 빈 공간 제거 */
+  width: max(30px, 1.875rem);  /* 글자 확대 시 시각과 교시 번호도 함께 확보 */
   height: 46px;                /* 행 높이 하한 = 칸(td)과 동일 — 그 시간대 수업이 없거나 위 수업의 rowSpan에 덮여 td가 사라져도 이 열은 항상 존재하므로 행이 쪼그라들지 않음(첫~마지막 수업 사이 시간대 균등 표시) */
   vertical-align: top;         /* 격자 상단선에 닿게(세로 위로) */
   text-align: right;           /* 격자 좌측 벽면에 붙게 — 우측정렬 */
@@ -793,6 +795,56 @@
   color: var(--cell-fg, var(--on-pastel));
   opacity: 0.6;
 }
+
+/* 같은 칸에 수업이 여럿일 때의 '모두 보기' 뱃지와 패널 (TimetableGrid) */
+@media (max-width: 360px) {
+  .home-body:has(.tt-multi) { padding-inline: 5px; }
+  .home-tt-body:has(.tt-multi) { padding-inline: 3px; }
+}
+.tt tbody td.tt-td-multi { position: relative; }
+.tt-cell.tt-multi {
+  min-height: 48px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+}
+.tt-multi .tt-course { max-width: 100%; overflow-wrap: anywhere; word-break: break-all; }
+.tt-multi-count {
+  flex: none;
+  max-width: 100%;
+  border: 1px solid var(--border-strong, var(--border));
+  border-radius: var(--r-full);
+  background: var(--card);
+  color: var(--text-2);
+  padding: 2px 4px;
+  font-size: 0.65rem;
+  line-height: 1.1;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+.tt-multi-warn .tt-multi-count { border-color: var(--danger); color: var(--danger); }
+.tt-multi:focus-visible,
+.tt-multi-panel:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.tt-multi-panel {
+  margin-top: 0.5rem;
+  padding: 0.6rem 0.7rem;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+}
+.tt-multi-panel.is-warn { border-color: var(--danger); }
+.tt-multi-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; font-size: 0.85rem; }
+.tt-multi-note { margin: 0.35rem 0 0; font-size: 0.78rem; color: var(--danger); }
+.tt-multi-list { list-style: none; margin: 0.4rem 0 0; padding: 0; display: flex; flex-direction: column; gap: 0.25rem; }
+.tt-multi-time { font-size: .78rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.tt-multi-head .link-btn { min-width: 44px; min-height: 44px; }
+.tt-multi-item { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; min-height: 44px; }
+.tt-multi-dot { flex: none; width: 0.7rem; height: 0.7rem; border-radius: 50%; border: 1px solid var(--border); }
+.tt-multi-txt { flex: 1 1 min(100%, 6rem); min-width: 0; display: flex; flex-direction: column; }
+.tt-multi-title { font-size: 0.85rem; font-weight: 700; overflow-wrap: anywhere; }
+.tt-multi-meta { font-size: 0.75rem; color: var(--text-3); overflow-wrap: anywhere; }
+.tt-multi-item .link-btn { flex: none; margin-inline-start: auto; min-height: 44px; display: inline-flex; align-items: center; }
 
 /* ── 관리자 공지 팝업 (홈 진입 시, 세션당 1회) ── */
 .ntc-overlay {

@@ -149,17 +149,20 @@ function PushSync() {
     const valid = () => active && current();
     if (!valid()) return undefined;
     syncPush().catch(() => {});
-    const sync = () => {
+    const sync = (force = false) => {
       if (!valid()) return;
-      syncNextClassAlerts().catch(() => { /* 다음 기회에 재시도 */ });
-      syncDailyBrief().catch(() => { /* 다음 기회에 재시도 */ });
+      syncNextClassAlerts({ force }).catch(() => { /* 다음 기회에 재시도 */ });
+      syncDailyBrief({ force }).catch(() => { /* 다음 기회에 재시도 */ });
       if (isNative) alertBlocks().then(blocks => valid() && saveWidget(blocks, valid)).catch(() => { /* 오프라인이면 지난 위젯 유지 */ });
     };
     sync();
     const onVisible = () => { if (document.visibilityState === 'visible') sync(); };
+    const onChange = () => sync(true);
+    document.addEventListener('anytime:schedule-changed', onChange);
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       active = false;
+      document.removeEventListener('anytime:schedule-changed', onChange);
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, [session, login, loading, expired]);

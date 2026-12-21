@@ -87,9 +87,13 @@ export function useAuth() {
   useEffect(() => {
     let active = true;
 
+    let previousLogin;
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       if (!active) return;
       forgetReads();
+      const login = user && JSON.stringify([user.uid, user.metadata?.lastSignInTime]);
+      if (previousLogin && login && previousLogin !== login) void clearScheduleSnapshots();
+      previousLogin = login;
       void clearLegacyBoardCopies();
       setCadet(user ? readCadetCache() : null);
       setGeo({ expired: false, daysLeft: null });

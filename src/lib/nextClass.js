@@ -111,7 +111,7 @@ export function alertBlocks() {
     const primary = list.find(t => t.year === sem.year && t.term === sem.term && t.isPrimary);
     if (!primary || !valid()) return [];
     const [entries, customs] = await Promise.all([
-      listEntries(primary.id), listCustomClasses(auth.currentUser.uid, primary.id),
+      listEntries(primary.id), listCustomClasses(auth.currentUser.uid, primary.id, { serverOnly: true }),
     ]);
     return computeBlocks(catalog, entries, customs, sem);
   });

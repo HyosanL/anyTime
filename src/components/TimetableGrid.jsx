@@ -1,8 +1,9 @@
-import { memo, useMemo } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { dayLabel } from '../lib/cache';
 import { paletteByKey, usePalette } from '../lib/palettes';
 import { buildClassBlocks, layoutTimetable, pad2 } from '../lib/timetableLayout';
+const clock = minutes => `${pad2(Math.floor(minutes / 60))}:${pad2(minutes % 60)}`;
 
 // 시간 기준(한 시간 단위 칸) 주간 시간표.
 // DB 강의(mine + periods)와 직접 추가한 강의(customClasses)를 하나의 격자에 합쳐 보여준다.
@@ -24,6 +25,18 @@ function TimetableGrid({ mine = [], periods = [], customClasses = [], commonBloc
     return layoutTimetable({ classBlocks, periods, commonBlocks });
   }, [mine, periods, customClasses, commonBlocks, showProfessor, pkey, prev]);
 
+  // 같은 칸에 수업이 둘 이상이면 격자는 한 과목만 그리므로, 뱃지로 '모두 보기' 패널을 연다.
+  const [open, setOpen] = useState(null); // { d, h }
+  const panelRef = useRef(null);
+  const triggerRef = useRef(null);
+  const openCell = open && !grid.empty ? grid.cells[`${open.d}-${open.h}`] : null;
+  const openEntries = openCell && !openCell.block && openCell.entries?.length > 1 ? openCell.entries : null;
+  useEffect(() => { if (open) panelRef.current?.focus(); }, [open]);
+  // 데이터가 바뀌어 칸이 사라지면 패널도 닫는다.
+  const available = !!openEntries;
+  useEffect(() => { if (open && !available) setOpen(null); }, [open, available]);
+  const closePanel = () => { setOpen(null); triggerRef.current?.focus(); };
+
   if (grid.empty) {
     return (
       <div className="empty tt-empty">
@@ -37,10 +50,12 @@ function TimetableGrid({ mine = [], periods = [], customClasses = [], commonBloc
   }
 
   const { days, hours, periodNoByHour, cells } = grid;
+  const hasMultiple = Object.values(cells).some(cell => cell.entries.length > 1);
 
   return (
+    <>
     <div className="tt-wrap">
-      <table className="tt">
+      <table className="tt" style={hasMultiple ? { minWidth: `calc(max(30px, 1.875rem) + ${5 + days.length * 53}px)` } : undefined}>
         <thead>
           <tr>
             <th className="tt-corner" />
@@ -59,21 +74,30 @@ function TimetableGrid({ mine = [], periods = [], customClasses = [], commonBloc
               {days.map((d) => {
                 const c = cells[`${d}-${h}`];
                 if (c?.skip) return null;
-                // 겹치는 강의가 있는 칸 — 격자는 한쪽만 그리므로, 이긴 칸을 강조해 '여기 겹침이 있다'를 드러낸다.
-                let conflict = false;
-                if (c && !c.block && conflictCells?.size) {
-                  for (let k = 0; k < (c.span || 1); k++) {
-                    if (conflictCells.has(`${d}-${h + k}`)) { conflict = true; break; }
-                  }
-                }
+                const conflict = c?.hasOverlap && conflictCells?.has(`${d}-${h}`);
+                const multi = c && !c.block && c.entries?.length > 1 ? c.entries.length : 0;
                 return (
                   <td
                     key={d}
-                    className={[c?.block ? 'tt-td-block' : '', conflict ? 'tt-td-conflict' : ''].filter(Boolean).join(' ') || undefined}
+                    className={[c?.block ? 'tt-td-block' : '', conflict ? 'tt-td-conflict' : '', multi ? 'tt-td-multi' : ''].filter(Boolean).join(' ') || undefined}
                     rowSpan={c && c.span > 1 ? c.span : undefined}
                     style={c && !c.block ? { background: c.color, '--cell-fg': c.fg } : undefined}
                   >
-                    {c && c.block ? (
+                    {multi > 0 ? (
+                      <button
+                        type="button"
+                        className={`tt-cell tt-multi${c.hasOverlap ? ' tt-multi-warn' : ''}`}
+                        aria-expanded={open?.d === d && open?.h === h}
+                        aria-label={`${dayLabel(d)} ${pad2(h)}시 같은 시간 수업 ${multi}개 모두 보기${c.hasOverlap ? ' — 시간이 겹칩니다' : ''}`}
+                        onClick={(e) => {
+                          triggerRef.current = e.currentTarget;
+                          setOpen(open?.d === d && open?.h === h ? null : { d, h });
+                        }}
+                      >
+                        <span className="tt-course">{c.title}</span>
+                        <span className="tt-multi-count">{c.hasOverlap ? `겹침 ${multi}` : `+${multi - 1}`}</span>
+                      </button>
+                    ) : c && c.block ? (
                       readOnly ? (
                         <div className="tt-cell tt-cell-block tt-readonly">
                           <span className="tt-course">{c.title}</span>
@@ -133,6 +157,42 @@ function TimetableGrid({ mine = [], periods = [], customClasses = [], commonBloc
         </tbody>
       </table>
     </div>
+    {openEntries && (
+      <div
+        className={`tt-multi-panel${openCell.hasOverlap ? ' is-warn' : ''}`}
+        role="group"
+        tabIndex={-1}
+        ref={panelRef}
+        aria-label={`${dayLabel(open.d)} ${pad2(open.h)}시 수업 ${openEntries.length}개`}
+        onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); closePanel(); } }}
+      >
+        <div className="tt-multi-head">
+          <strong>{dayLabel(open.d)} {pad2(open.h)}시 · 수업 {openEntries.length}개</strong>
+          <button type="button" className="link-btn" onClick={closePanel}>닫기</button>
+        </div>
+        {openCell.hasOverlap && <p className="tt-multi-note" role="status">시간이 실제로 겹치는 수업이 있어요.</p>}
+        <ul className="tt-multi-list">
+          {openEntries.map((e, i) => (
+            <li key={`${e.memoTo || e.id || e.title}-${i}`} className="tt-multi-item">
+              <span className="tt-multi-dot" style={{ background: e.color }} aria-hidden="true" />
+              <span className="tt-multi-txt">
+                <span className="tt-multi-title">{e.title}</span>
+                <span className="tt-multi-time">{clock(e.startMin)}–{clock(e.endMin)}</span>
+                {e.meta && <span className="tt-multi-meta">{e.meta}</span>}
+              </span>
+              {e.custom ? (
+                !readOnly && onDeleteCustom && <button type="button" className="link-btn tt-op-del" onClick={() => onDeleteCustom?.(e.id, e.title)}>삭제</button>
+              ) : onSelect ? (
+                <button type="button" className="link-btn" onClick={() => onSelect(e.time)}>선택</button>
+              ) : !readOnly && e.memoTo ? (
+                <Link className="link-btn" to={e.memoTo}>수업 메모</Link>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      </div>
+    )}
+    </>
   );
 }
 

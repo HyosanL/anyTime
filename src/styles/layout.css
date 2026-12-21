@@ -20,7 +20,11 @@
   letter-spacing: -0.025em;
   white-space: nowrap;
 }
-:root .page-header.is-large .home-header-actions { gap: 0.3rem; }
+:root .home .page-header.is-large { flex-wrap: wrap; }
+:root .page-header.is-large .home-header-actions { gap: 0.3rem; margin-inline-start: auto; max-width: 100%; }
+:root .page-header.is-large .home-header-actions .home-ident { min-width: 0; }
+:root .app:has(.tabbar) { padding-bottom: calc(max(80px, 4.5rem) + var(--safe-area-inset-bottom, env(safe-area-inset-bottom))); }
+:root .app:has(.tabbar) .page :focus-visible { scroll-margin-bottom: calc(max(80px, 4.5rem) + var(--safe-area-inset-bottom, env(safe-area-inset-bottom))); }
 :root .page-header.is-large .home-ident { background: var(--chip-bg); padding: 0.3rem 0.4rem 0.3rem 0.75rem; }
 :root .page-header.is-large .home-ident-name { font-size: 0.88rem; font-weight: 700; max-width: 9rem; }
 

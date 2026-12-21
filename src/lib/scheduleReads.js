@@ -4,6 +4,21 @@ const lifetime = 86400000;
 
 export function forgetReads() { pending.clear(); }
 
+// Fire only after a successful write. Coalesce wizard batches and ignore a
+// previous session's response, even if it arrives after the next login.
+let changedTimer;
+export function scheduleChanged(auth, user) {
+  if (!user || auth.currentUser !== user) return;
+  const login = user.metadata?.lastSignInTime;
+  forgetReads();
+  clearTimeout(changedTimer);
+  changedTimer = setTimeout(() => {
+    if (auth.currentUser === user && user.metadata?.lastSignInTime === login) {
+      document.dispatchEvent(new Event('anytime:schedule-changed'));
+    }
+  }, 350);
+}
+
 export function readOnce(auth, key, load) {
   const user = auth.currentUser;
   if (!user) return Promise.reject(new Error('로그인이 필요합니다.'));

@@ -221,7 +221,7 @@ export async function clearCatalog() {
 // Remove only replaceable timetable snapshots, never drafts or legacy migration data.
 export async function clearScheduleSnapshots() {
   try {
-    const keys = Object.keys(localStorage).filter(key => key.startsWith('anytime:customClassCache:tt:'));
+    const keys = Object.keys(localStorage).filter(key => key.startsWith('anytime:customClassCache:tt:') || key.startsWith('anytime:checked:tt:'));
     for (const key of [...keys, 'anytime:selectedTimetable', 'anytime:selectedTimetableAt']) {
       localStorage.removeItem(key);
     }

@@ -15,6 +15,7 @@ function deferred() {
 function setup({ platform = 'ios', messaging, blocks = async () => [] } = {}) {
   const state = new Map();
   const pending = new Map();
+  const events = new Map();
   const calls = [];
   const auth = { currentUser: { uid: 'sample-a', metadata: { lastSignInTime: 'one' } } };
   const localStorage = {
@@ -33,7 +34,10 @@ function setup({ platform = 'ios', messaging, blocks = async () => [] } = {}) {
   const preferences = { set: async ({ value }) => state.set('preferences', value) };
   const context = {
     auth, localStorage, weeklyNotifications, window: {}, navigator: {}, Response,
-    document: { addEventListener() {}, removeEventListener() {} },
+    document: {
+      addEventListener(name, fn) { events.set(name, fn); },
+      removeEventListener(name, fn) { if (events.get(name) === fn) events.delete(name); },
+    },
     setTimeout: () => {}, LocalNotifications: notifications, Preferences: preferences,
     App: { addListener: notifications.addListener },
     Capacitor: { isNativePlatform: () => platform !== 'web', getPlatform: () => platform, isPluginAvailable: () => !!messaging },
@@ -58,7 +62,7 @@ function setup({ platform = 'ios', messaging, blocks = async () => [] } = {}) {
     auth.currentUser = { uid: 'sample-b', metadata: { lastSignInTime: 'two' } };
     context.bindPushSession(auth.currentUser);
   };
-  return { ...context, state, pending, calls, widget, preferences, notifications, mount, switchUser, context };
+  return { ...context, state, pending, events, calls, widget, preferences, notifications, mount, switchUser, context };
 }
 
 test('late timetable read cannot repopulate the widget after logout starts', async () => {
@@ -205,4 +209,37 @@ test('web cache writes finish before logout cleanup; missing VAPID preserves an 
   assert.equal(entries.has('/next-class-schedule'), false);
   assert.equal(x.calls.includes('setNextClassAlerts'), false);
   assert.equal(x.state.has('nextclass:ranAt'), false);
+});
+
+test('a timetable change bypasses the resume throttle and updates widget and both schedules', async () => {
+  let rows = [{ day:1, startMin:540, endMin:590, subject:'before', room:'R' }];
+  const x = setup({ blocks: async () => rows });
+  x.state.set('push:enabled','1');
+  x.state.set('nextclass:lead','5');
+  x.state.set('dailybrief:on','1');
+  x.mount();
+  await tick();
+  assert.ok(x.pending.size >= 2);
+  assert.ok(x.state.get('bridge').includes('before'));
+  rows = [{ ...rows[0], subject:'after', startMin:600 }];
+  x.events.get('anytime:schedule-changed')();
+  await tick();
+  assert.ok(x.state.get('bridge').includes('after'));
+  assert.ok([...x.pending.values()].every(row => row.body.includes('after')));
+  rows = [];
+  x.events.get('anytime:schedule-changed')();
+  await tick();
+  assert.equal(x.pending.size, 0);
+  assert.deepEqual(JSON.parse(x.state.get('bridge')).blocks, []);
+});
+
+test('Android back closes the timetable list before navigating away', () => {
+  const x = setup({ platform:'android' });
+  let back, closed = 0;
+  x.App.addListener = (name, fn) => { if (name === 'backButton') back = fn; };
+  x.document.querySelectorAll = () => [];
+  x.document.querySelector = selector => selector.includes('tt-multi') ? { click: () => closed++ } : null;
+  x.initNativeShell(() => {});
+  back();
+  assert.equal(closed, 1);
 });

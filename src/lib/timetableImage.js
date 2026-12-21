@@ -91,13 +91,19 @@ export function renderTimetableGrid({
   const RAD = 9;
   const INSET = 1.5;
   const gridW = HOURCOL_W + days.length * DAYCOL_W;
-  const gridH = hours.length * ROW_H;
-  const W = PAD * 2 + gridW;
-  const H = PAD * 2 + TITLE_H + HEAD_H + gridH;
-
   const ts = textScale || 1;
   const fpx = (base) => Math.round(base * ts * 10) / 10;
   const step = Math.round(fpx(F.course) * 1.1);   // 제목 줄 간격(폰트 비례) — 화면처럼 여유 있게
+
+  // 같은 시에 들어간 모든 수업을 각각 그린다. 이웃 요일과 시간 눈금도 같은 높이를 쓴다.
+  const offsets = [0];
+  const tileHeight = Math.max(ROW_H, Math.ceil(2 * step + fpx(F.meta) + 20));
+  for (const h of hours) {
+    const count = Math.max(1, ...days.map(day => cells[`${day}-${h}`]?.entries.length || 0));
+    offsets.push(offsets.at(-1) + (count > 1 ? tileHeight * count : ROW_H));
+  }
+  const W = PAD * 2 + gridW;
+  const H = PAD * 2 + TITLE_H + HEAD_H + offsets.at(-1);
 
   const ink = contrastText(background);
   const emptyFill = overlayTint(background, 0.05);
@@ -137,7 +143,7 @@ export function renderTimetableGrid({
 
   // 좌축(시각·교시) — 격자선은 그리지 않는다(화면처럼 분리 타일).
   hours.forEach((h, i) => {
-    const y = gridTop + i * ROW_H;
+    const y = gridTop + offsets[i];
     ctx.textAlign = 'center';
     if (periodNoByHour[h] != null) {
       ctx.fillStyle = ink.soft;
@@ -153,54 +159,58 @@ export function renderTimetableGrid({
   days.forEach((d, di) => {
     hours.forEach((h, hi) => {
       const cx = gridLeft + di * DAYCOL_W;
-      const cy = gridTop + hi * ROW_H;
-      const cell = cells[`${d}-${h}`];
+      const cy = gridTop + offsets[hi];
+      const group = cells[`${d}-${h}`];
 
-      if (!cell) {   // 빈 칸 — 글래스면 테두리만(뒤 비침), 아니면 옅은 틴트 박스
-        tile(ctx, cx + INSET, cy + INSET, DAYCOL_W - 2 * INSET, ROW_H - 2 * INSET, RAD, glass ? null : emptyFill, emptyBorder);
+      if (!group) {   // 빈 칸 — 글래스면 테두리만(뒤 비침), 아니면 옅은 틴트 박스
+        tile(ctx, cx + INSET, cy + INSET, DAYCOL_W - 2 * INSET, offsets[hi + 1] - offsets[hi] - 2 * INSET, RAD, glass ? null : emptyFill, emptyBorder);
         return;
       }
-      if (cell.skip) return;   // 위 칸의 rowSpan 이 덮음
+      if (group.skip) return;   // 위 칸의 rowSpan 이 덮음
 
       const tx = cx + INSET;
-      const ty = cy + INSET;
       const tw = DAYCOL_W - 2 * INSET;
-      const th = cell.span * ROW_H - 2 * INSET;
+      const height = (offsets[hi + group.span] - offsets[hi]) / group.entries.length;
+      group.entries.forEach((cell, index) => {
+        const ty = cy + INSET + index * height;
+        const th = height - 2 * INSET;
+        const meta = cell.meta;
 
-      // 색·글자색: 공통 공강은 팔레트 뒤쪽 색, 수업은 자기 색.
-      const fill = cell.block ? blockColorFor(cell.title) : cell.color;
-      const fg = cell.block ? pal.fg : cell.fg;
-      tile(ctx, tx, ty, tw, th, RAD, fill, null);
+        // 색·글자색: 공통 공강은 팔레트 뒤쪽 색, 수업은 자기 색.
+        const fill = cell.block ? blockColorFor(cell.title) : cell.color;
+        const fg = cell.block ? pal.fg : cell.fg;
+        tile(ctx, tx, ty, tw, th, RAD, fill, null);
 
-      // 글자는 칸 안으로 자른다 — 화면(.tt-cell 은 overflow:hidden + line-clamp:2)과 같게.
-      // 안 그러면 '크게' + 1교시짜리 긴 과목명에서 아래 칸으로 삐져나온다.
-      ctx.save();
-      roundRect(ctx, tx, ty, tw, th, RAD);
-      ctx.clip();
+        // 글자는 칸 안으로 자른다 — 화면(.tt-cell 은 overflow:hidden + line-clamp:2)과 같게.
+        // 안 그러면 '크게' + 1교시짜리 긴 과목명에서 아래 칸으로 삐져나온다.
+        ctx.save();
+        roundRect(ctx, tx, ty, tw, th, RAD);
+        ctx.clip();
 
-      ctx.textAlign = 'center';
-      ctx.fillStyle = fg;
-      ctx.font = `700 ${fpx(F.course)}px ${FONT}`;
-      const titleLines = wrapText(ctx, cell.title, tw - 16, 2);
-      const hasMeta = !cell.block && !!cell.meta;
-      const contentH = titleLines.length * step + (hasMeta ? fpx(F.meta) + 4 : 0);
-      let yy = ty + (th - contentH) / 2;   // 진짜 중앙(넘치면 위아래로 잘림 — 화면과 동일)
-      titleLines.forEach((ln) => { ctx.fillText(ln, tx + tw / 2, yy); yy += step; });
-      if (hasMeta) {
-        ctx.globalAlpha = 0.78;   // 화면 .tt-meta opacity
-        ctx.font = `600 ${fpx(F.meta)}px ${FONT}`;
-        const metaLine = wrapText(ctx, cell.meta, tw - 14, 1)[0] || '';
-        ctx.fillText(metaLine, tx + tw / 2, yy + 2);
-        ctx.globalAlpha = 1;
-      }
-      if (cell.custom) {   // '직접' 태그 — 우상단(화면 .tt-custom-tag)
-        ctx.globalAlpha = 0.6;
-        ctx.textAlign = 'right';
-        ctx.font = `800 ${fpx(F.tag)}px ${FONT}`;
-        ctx.fillText('직접', tx + tw - 5, ty + 4);
-        ctx.globalAlpha = 1;
-      }
-      ctx.restore();
+        ctx.textAlign = 'center';
+        ctx.fillStyle = fg;
+        ctx.font = `700 ${fpx(F.course)}px ${FONT}`;
+        const titleLines = wrapText(ctx, cell.title, tw - 16, 2);
+        const hasMeta = !cell.block && !!meta;
+        const contentH = titleLines.length * step + (hasMeta ? fpx(F.meta) + 4 : 0);
+        let yy = ty + (th - contentH) / 2;   // 진짜 중앙(넘치면 위아래로 잘림 — 화면과 동일)
+        titleLines.forEach((ln) => { ctx.fillText(ln, tx + tw / 2, yy); yy += step; });
+        if (hasMeta) {
+          ctx.globalAlpha = 0.78;   // 화면 .tt-meta opacity
+          ctx.font = `600 ${fpx(F.meta)}px ${FONT}`;
+          const metaLine = wrapText(ctx, meta, tw - 14, 1)[0] || '';
+          ctx.fillText(metaLine, tx + tw / 2, yy + 2);
+          ctx.globalAlpha = 1;
+        }
+        if (cell.custom) {   // '직접' 태그 — 우상단(화면 .tt-custom-tag)
+          ctx.globalAlpha = 0.6;
+          ctx.textAlign = 'right';
+          ctx.font = `800 ${fpx(F.tag)}px ${FONT}`;
+          ctx.fillText('직접', tx + tw - 5, ty + 4);
+          ctx.globalAlpha = 1;
+        }
+        ctx.restore();
+      });
     });
   });
 
