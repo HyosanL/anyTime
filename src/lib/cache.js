@@ -218,11 +218,31 @@ export async function clearCatalog() {
 //  범용 SWR 캐시(stale-while-revalidate): 캐시가 있으면 즉시 화면에 띄우고
 //  서버 응답이 오면 교체. 게시판 목록·글 목록·게시글·검열 등 재방문 화면용.
 // ---------------------------------------------------------------------
+// Remove only replaceable timetable snapshots, never drafts or legacy migration data.
+export async function clearScheduleSnapshots() {
+  try {
+    const keys = Object.keys(localStorage).filter(key => key.startsWith('anytime:customClassCache:tt:'));
+    for (const key of [...keys, 'anytime:selectedTimetable', 'anytime:selectedTimetableAt']) {
+      localStorage.removeItem(key);
+    }
+  } catch { /* storage unavailable */ }
+  try {
+    const db = await getDB();
+    const tx = db.transaction(STORE, 'readwrite');
+    const entries = await tx.store.getAllKeys(IDBKeyRange.bound('tt-entries:', 'tt-entries:\uffff'));
+    for (const key of ['timetables', ...entries]) tx.store.delete(key);
+    await tx.done;
+  } catch { /* reads still require a matching login */ }
+}
+
 export async function kvGet(key) {
   try { return await (await getDB()).get(STORE, key); } catch { return undefined; }
 }
-export async function kvSet(key, value) {
-  try { await (await getDB()).put(STORE, value, key); } catch { /* 캐시 실패는 무시 */ }
+export async function kvSet(key, value, valid = () => true) {
+  try {
+    const db = await getDB();
+    if (valid()) await db.put(STORE, value, key);
+  } catch { /* 캐시 실패는 무시 */ }
 }
 export async function kvDel(key) {
   try { await (await getDB()).delete(STORE, key); } catch { /* 캐시 실패는 무시 */ }

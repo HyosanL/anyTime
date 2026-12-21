@@ -4,15 +4,16 @@ import { doc, getDoc } from 'firebase/firestore';
 import { auth, db } from '../firebase';
 import { logout as authLogout } from '../lib/auth';
 import { fetchBootInfo, BOOT_DEFAULTS } from '../lib/appInfo';
-import { noteCatalogVersion } from '../lib/cache';
+import { noteCatalogVersion, clearScheduleSnapshots } from '../lib/cache';
+import { forgetReads, snapshot, restore } from '../lib/scheduleReads';
 
-// 본인 cadet 프로필 캐시(오프라인·즉시 표시용). 세션 유무와 무관하게 마지막 프로필을 보관.
+// 프로필도 인증 상태 확인 후 같은 로그인에서만 읽는다.
 const CADET_CACHE = 'anytime:cadetCache';
 
 function readCadetCache() {
   try {
     const raw = localStorage.getItem(CADET_CACHE);
-    return raw ? JSON.parse(raw) : null;
+    return raw ? restore(auth.currentUser, JSON.parse(raw))[0] ?? null : null;
   } catch {
     return null;
   }
@@ -20,7 +21,7 @@ function readCadetCache() {
 
 function writeCadetCache(c) {
   try {
-    if (c) localStorage.setItem(CADET_CACHE, JSON.stringify(c));
+    if (c) localStorage.setItem(CADET_CACHE, JSON.stringify(snapshot(auth.currentUser, [c])));
     else localStorage.removeItem(CADET_CACHE);
   } catch {
     /* ignore */
@@ -40,7 +41,7 @@ export function useAuth() {
   // Firebase 의 session 은 Supabase Session 과 달리 auth.currentUser(User) 그
   // 자체다 — .user 로 한 겹 더 감싸여 있지 않다(session.uid, session.email 등).
   const [session, setSession] = useState(null);
-  const [cadet, setCadet] = useState(() => readCadetCache()); // 캐시로 헤더 즉시(오프라인) 표시
+  const [cadet, setCadet] = useState(null);
   const [geo, setGeo] = useState({ expired: false, daysLeft: null }); // 지오펜싱 재인증 상태
   // 서버 설정(게시판 활성화·강의평 자격일수). 부팅 정보 한 번으로 받아 전 화면이 나눠 쓴다
   // → 홈·게시판·메모가 각자 부르던 board_enabled()·get_review_min_days() RPC 가 사라진다.
@@ -49,13 +50,23 @@ export function useAuth() {
 
   // fetchCadet 은 setter·db(모두 안정)만 참조 → 정체성 고정([]).
   const fetchCadet = useCallback(async (uid) => {
-    // 순차 왕복 → 병렬 1왕복.
+    const user = auth.currentUser;
+    if (!user || user.uid !== uid) return;
     const [snap, boot] = await Promise.all([
       getDoc(doc(db, 'users', uid)),
       fetchBootInfo(),
     ]);
+    if (auth.currentUser !== user) return;
     const data = snap.exists() ? { id: uid, ...snap.data() } : null;
-    if (data) { setCadet(data); writeCadetCache(data); } // 문서 없음(오프라인 등)이면 캐시 유지
+    if (!data && !snap.metadata?.fromCache) {
+      forgetReads();
+      void clearScheduleSnapshots();
+      setCadet(null);
+      writeCadetCache(null);
+      setGeo({ expired: true, daysLeft: 0 });
+      return;
+    }
+    if (data) { setCadet(data); writeCadetCache(data); }
     setSettings(boot);
     // 같은 응답에 실려 온 카탈로그 버전. 기기 캐시와 다르면 여기서 재동기화가 걸리고
     // 열려 있는 화면은 subscribeCatalog 로 갱신된다(관리자 대규모 수정의 자동 반영).
@@ -65,6 +76,7 @@ export function useAuth() {
     if (gv) {
       const expiresAt = gv.toMillis() + validDays * 86400000;
       const daysLeft = Math.ceil((expiresAt - Date.now()) / 86400000);
+      if (daysLeft <= 0) { forgetReads(); void clearScheduleSnapshots(); }
       setGeo({ expired: daysLeft <= 0, daysLeft });
     } else if (data) {
       setGeo({ expired: false, daysLeft: validDays });
@@ -77,10 +89,21 @@ export function useAuth() {
 
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       if (!active) return;
+      forgetReads();
+      setCadet(user ? readCadetCache() : null);
+      setGeo({ expired: false, daysLeft: null });
+      setSettings(BOOT_DEFAULTS);
       setSession(user);
       setLoading(false); // 로컬 인증 상태는 즉시 확인 → 화면을 막지 않는다
-      if (user) fetchCadet(user.uid);
-      else { setCadet(null); writeCadetCache(null); }
+      if (user) fetchCadet(user.uid).catch(error => {
+        if (auth.currentUser !== user || !['permission-denied', 'unauthenticated'].includes(error.code)) return;
+        forgetReads();
+        void clearScheduleSnapshots();
+        setCadet(null);
+        writeCadetCache(null);
+        setGeo({ expired: true, daysLeft: 0 });
+      });
+      else { writeCadetCache(null); void clearScheduleSnapshots(); }
     });
 
     return () => {
@@ -115,6 +138,7 @@ export function useAuth() {
   }, [session, fetchCadet]);
 
   const logout = useCallback(async () => {
+    forgetReads();
     await authLogout();
     setCadet(null);
     writeCadetCache(null);

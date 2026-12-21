@@ -342,7 +342,9 @@ export default function Home() {
     let active = true;
     writeSelectedId(selectedId);
     (async () => {
-      setEntries(await readEntriesCache(selectedId));      // 즉시: 캐시
+      const saved = await readEntriesCache(selectedId);
+      if (!active) return;
+      setEntries(saved);
       setCustomClasses(readCustomCache(selectedId));
       if (!uid) return;   // 로그인 확인 전 — 캐시만 그리고, 세션이 오면 이 효과가 다시 돈다
       try {

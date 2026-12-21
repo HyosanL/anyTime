@@ -11,7 +11,8 @@
 //  트랜잭션을 거친다 — 읽기만 여기서 직접.
 //  캐시: IndexedDB 에 목록·항목 스냅샷 write-through(오프라인·즉시 표시).
 // =====================================================================
-import { collection, query, where } from 'firebase/firestore';
+import { readOnce, forgetReads, snapshot, restore } from './scheduleReads';
+import { collection, query, where, limit } from 'firebase/firestore';
 import { getDocs } from './serverDocs';
 import { auth, db } from '../firebase';
 import { callFn } from './functions';
@@ -37,6 +38,7 @@ async function callFnOrThrow(name, payload) {
     err.code = res.status;
     throw err;
   }
+  forgetReads();
   return res.data;
 }
 
@@ -80,13 +82,19 @@ export function pickTimetable(list, current, preferredId = null, preferredAt = 0
 
 // ── 목록 ─────────────────────────────────────────────────────────────
 export async function readTimetablesCache() {
-  return (await kvGet(LIST_KEY)) ?? [];
+  const user = auth.currentUser;
+  const cached = user && await kvGet(LIST_KEY);
+  return user === auth.currentUser ? restore(user, cached) : [];
 }
 
 // 최신 학기 → 확정 → 만든 순. firestore.indexes.json 에는 이 4중 정렬(연도desc·학기desc·
 // 확정desc·생성asc)에 맞는 복합색인이 없다(기존 색인은 연도asc/학기asc 뿐) — 계정당
 // 시간표 수가 작아(학기당 5개 상한) 색인 추가 없이 클라이언트 정렬로 충분하다.
-export async function listTimetables() {
+export function listTimetables() {
+  return readOnce(auth, LIST_KEY, loadTimetables);
+}
+
+async function loadTimetables(valid) {
   const uid = requireUid();
   const snap = await getDocs(collection(db, 'users', uid, 'timetables'));
   const rows = snap.docs.map((d) => {
@@ -105,7 +113,7 @@ export async function listTimetables() {
     Number(b.isPrimary) - Number(a.isPrimary) ||
     (a.createdAt?.getTime() ?? 0) - (b.createdAt?.getTime() ?? 0)
   );
-  kvSet(LIST_KEY, rows);
+  if (valid()) await kvSet(LIST_KEY, snapshot(auth.currentUser, rows), valid);
   return rows;
 }
 
@@ -135,20 +143,26 @@ export async function deleteTimetable(id) {
 // ── 담긴 분반 ────────────────────────────────────────────────────────
 export async function readEntriesCache(timetableId) {
   if (!timetableId) return [];
-  return (await kvGet(entryKey(timetableId))) ?? [];
+  const user = auth.currentUser;
+  const cached = user && await kvGet(entryKey(timetableId));
+  return user === auth.currentUser ? restore(user, cached) : [];
 }
 
 // entries 문서ID = sections/{sectionKey} 와 같은 자연키(sectionKeyOf, 설계 §3) — cache.js
 // 의 buildMyTimetable 이 entries[].sectionId 로 sections 목록과 맞춰 조립한다.
 export async function listEntries(timetableId) {
   if (!timetableId) return [];
+  return readOnce(auth, entryKey(timetableId), valid => loadEntries(timetableId, valid));
+}
+
+async function loadEntries(timetableId, valid) {
   const uid = requireUid();
   const snap = await getDocs(collection(db, 'users', uid, 'timetables', timetableId, 'entries'));
   const rows = snap.docs.map((d) => {
     const data = d.data();
     return { sectionId: d.id, createdAt: data.createdAt?.toDate?.() ?? null };
   });
-  kvSet(entryKey(timetableId), rows);
+  if (valid()) await kvSet(entryKey(timetableId), snapshot(auth.currentUser, rows), valid);
   return rows;
 }
 
@@ -193,8 +207,8 @@ export async function findEmptyTimetables(ids) {
   const results = await Promise.all(
     list.map(async (id) => {
       const [entriesSnap, customsSnap] = await Promise.all([
-        getDocs(collection(db, 'users', uid, 'timetables', id, 'entries')),
-        getDocs(collection(db, 'users', uid, 'timetables', id, 'customClasses')),
+        getDocs(query(collection(db, 'users', uid, 'timetables', id, 'entries'), limit(1))),
+        getDocs(query(collection(db, 'users', uid, 'timetables', id, 'customClasses'), limit(1))),
       ]);
       return entriesSnap.empty && customsSnap.empty ? id : null;
     })

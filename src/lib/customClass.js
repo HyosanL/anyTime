@@ -5,6 +5,7 @@
 // deleteCustomClass) 경유로 쓴다(설계 §1) — 읽기만 여기서 직접.
 // 오프라인/즉시 표시를 위해 localStorage 에 시간표별 스냅샷을 write-through 캐시한다(원본은 서버).
 // TimetableGrid 가 쓰는 항목 형태: { id, title, day(1~7), startMin, endMin, room }
+import { readOnce, forgetReads, snapshot, restore } from './scheduleReads';
 import { collection, orderBy, query } from 'firebase/firestore';
 import { getDocs } from './serverDocs';
 import { auth, db } from '../firebase';
@@ -28,7 +29,7 @@ function rowFromDoc(d) {
 }
 
 function cacheWrite(timetableId, arr) {
-  try { localStorage.setItem(cacheKey(timetableId), JSON.stringify(arr)); } catch { /* ignore */ }
+  try { localStorage.setItem(cacheKey(timetableId), JSON.stringify(snapshot(auth.currentUser, arr))); } catch { /* ignore */ }
 }
 
 // 즉시(동기) 캐시 읽기 — 홈에서 바로 그리기용
@@ -37,7 +38,7 @@ export function readCustomCache(timetableId) {
   try {
     const raw = localStorage.getItem(cacheKey(timetableId));
     const arr = raw ? JSON.parse(raw) : [];
-    return Array.isArray(arr) ? arr : [];
+    return restore(auth.currentUser, arr);
   } catch { return []; }
 }
 
@@ -76,45 +77,57 @@ async function insertToDb(timetableId, entry) {
 }
 
 // 구버전 기기-로컬 데이터를 1회 서버로 이전(온라인 + 그 시간표가 비어있을 때만 → 중복 방지)
-async function migrateLegacy(uid, timetableId, currentRows) {
+async function migrateLegacy(uid, timetableId, currentRows, valid) {
   const key = legacyKey(uid);
   let old;
   try { old = JSON.parse(localStorage.getItem(key) || '[]'); } catch { old = []; }
   if (!Array.isArray(old)) old = [];
   if (currentRows.length === 0 && old.length) {
     for (const e of old) {
+      if (!valid()) return;
       try { await insertToDb(timetableId, e); } catch { /* 겹침/실패는 무시 */ }
     }
   }
+  if (!valid()) return;
   try { localStorage.removeItem(key); } catch { /* ignore */ }
 }
 
 // 네트워크 우선, 실패 시 캐시(오프라인). 시간표별.
-// uid 는 구버전 데이터 이전 키에만 쓰인다 — 넘기지 않아도(또는 잘못돼도) auth.currentUser 로
-// 보완해 이전이 조용히 건너뛰어지지 않게 한다.
 export async function listCustomClasses(uid, timetableId) {
-  if (!timetableId) return [];
-  const realUid = uid || auth.currentUser?.uid;
+  const realUid = auth.currentUser?.uid;
+  if (!realUid || !timetableId || (uid && uid !== realUid)) return [];
+  return readOnce(auth, cacheKey(timetableId), valid => loadCustom(realUid, timetableId, valid));
+}
+
+async function loadCustom(realUid, timetableId, valid) {
   let rows;
   try {
     rows = await fetchFromDb(timetableId);
-  } catch {
+  } catch (error) {
+    if (!valid() || error.code === 'permission-denied' || error.code === 'unauthenticated') {
+      try { localStorage.removeItem(cacheKey(timetableId)); } catch { /* unavailable */ }
+      return [];
+    }
     return readCustomCache(timetableId); // 오프라인 → 마지막 스냅샷
   }
   try {
     if (realUid && localStorage.getItem(legacyKey(realUid))) {
-      await migrateLegacy(realUid, timetableId, rows);
+      if (!valid()) return [];
+      await migrateLegacy(realUid, timetableId, rows, valid);
+      if (!valid()) return [];
       rows = await fetchFromDb(timetableId);
     }
   } catch { /* ignore */ }
-  cacheWrite(timetableId, rows);
+  if (valid()) cacheWrite(timetableId, rows);
   return rows;
 }
 
 // entry 는 { title, day, startMin, endMin, room } 를 포함해야 함.
 export async function addCustomClass(timetableId, entry) {
   if (!timetableId) return null;
-  return insertToDb(timetableId, entry); // 실패(겹침 등) 시 throw → 호출부에서 처리
+  const row = await insertToDb(timetableId, entry);
+  forgetReads();
+  return row; // 실패(겹침 등) 시 throw → 호출부에서 처리
 }
 
 // 지금 화면에는 편집 UI 가 없지만(추가·삭제만) CF 는 존재한다 — 겹침 재검사까지 포함해
@@ -134,6 +147,7 @@ export async function updateCustomClass(timetableId, id, entry) {
     err.code = res.status;
     throw err;
   }
+  forgetReads();
   return {
     id,
     title: String(entry.title).trim(),
@@ -153,6 +167,7 @@ export async function removeCustomClass(timetableId, id) {
     err.code = res.status;
     throw err;
   }
+  forgetReads();
 }
 
 // "09:00" / "09:00:00" -> 자정부터의 분. 빈값이면 null.
