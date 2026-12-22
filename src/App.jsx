@@ -226,8 +226,10 @@ export default function App() {
         <InstallGate>
         <PushSync />
         <PushNavigator />
-        <PushPrompt />
-        <GeoBanner />
+        <div className="app-banners">
+          <PushPrompt />
+          <GeoBanner />
+        </div>
         {/* 청크 로딩 실패(배포·캐시·네트워크)를 여기서 잡는다 — 없으면 그대로 검은 화면 */}
         <RouteBoundary>
         <Suspense fallback={<div className="page-center">불러오는 중…</div>}>
