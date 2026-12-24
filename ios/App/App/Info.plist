@@ -45,13 +45,17 @@
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>가입 및 자격 재확인 때 캠퍼스 안인지 확인합니다.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>게시글이나 시간표 배경에 넣을 사진을 촬영합니다.</string>
+	<string>시간표 배경에 넣을 사진을 촬영합니다.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>만든 시간표 이미지를 사진에 저장합니다.</string>
 	<key>FirebaseMessagingAutoInitEnabled</key>
 	<false/>
 	<key>UIBackgroundModes</key>
-	<array><string>remote-notification</string></array>
+	<array><string>remote-notification</string><string>fetch</string></array>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array><string>app.rokafa.anytime.live</string></array>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>UIViewControllerBasedStatusBarAppearance</key>

@@ -17,7 +17,7 @@ const META_CACHE = 'push-meta';
 // 이 파일의 버전. vite.config.js 의 importScripts `?v=N` 과 함께 올릴 것.
 // 앱 문제 리포트(AppReportModal)가 GET_SW_INFO 로 물어봐 진단에 첨부한다 —
 // "기기에서 실제로 도는 SW 가 몇 버전인지"가 알림 안 오는 문제의 첫 단서다.
-const PUSH_SW_VERSION = 17;
+const PUSH_SW_VERSION = 18;
 
 // 방해금지 기본값 — 설정 전 기기도 기본 켬(22:30~08:00). src/lib/push.js 의 DND_DEFAULT 와 일치.
 const DND_DEFAULT = { on: true, start: '22:30', end: '08:00' };
@@ -42,6 +42,9 @@ function hhmmToMin(s) {
 
 // 지금(디바이스 로컬시간)이 방해금지 창 안인가. 자정을 넘는 창(22:30~08:00)도 처리.
 function inQuietHours(cfg, now) {
+  // 방해금지 기간(날짜)은 시간 설정의 켬·끔과 별개다.
+  const day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  if (cfg?.pause && day >= cfg.pause.from && day <= cfg.pause.to) return true;
   if (!cfg || !cfg.on) return false;
   const s = hhmmToMin(cfg.start), e = hhmmToMin(cfg.end);
   if (s == null || e == null || s === e) return false;
@@ -49,7 +52,6 @@ function inQuietHours(cfg, now) {
   return s < e ? (cur >= s && cur < e) : (cur >= s || cur < e);
 }
 
-// HOT 알림 본문: 어느 게시판의 무슨 글인지 함께 — "[우주공학과] "이찬"" 형태.
 async function nextClassSchedule() {
   try {
     const c = await caches.open(META_CACHE);
@@ -60,7 +62,7 @@ async function nextClassSchedule() {
 
 // "⏰ 다음 수업 / 선형대수학 · 202 · 08:00". 사용자가 직접 정한 시각 알람이므로
 // 방해금지 창이어도 소리·진동을 유지하고(설계: 방해금지 무시), 홈을 보고 있어도 띄운다
-// (댓글 알림과 달리 '시각 알람'이라 항상 울려야 한다).
+// ('시각 알람'이라 항상 울려야 한다).
 async function showNextClass(msg) {
   const sched = msg.test ? null : await nextClassSchedule();
   // 테스트 푸시(test:true)는 실제 시간표 대신 고정 샘플로 형식만 보여준다.
@@ -136,29 +138,22 @@ async function showPush(msg) {
   if (msg.kind === 'next_class') return showNextClass(msg);
   if (msg.kind === 'today_summary') return showTodaySummary(msg);
   if (msg.kind === 'test') return showTestPush(msg);
-  // 목적지: msg.path(테스트에서 명시) 우선, 없으면 post_id 로 유도.
-  const path = (typeof msg.path === 'string' && /^\/(?![\/\\])/.test(msg.path))
-    ? msg.path
-    : (msg.post_id ? `/board/post/${msg.post_id}` : '/');
-  // 해당 글을 지금 보고 있는 창이 있으면 알림 생략
-  // (댓글 단 직후 본인에게 돌아오는 알림도 대부분 이 경로로 걸러진다)
+  // 목적지: 서버가 실어 보낸 앱 안의 경로, 없으면 홈.
+  const path = (typeof msg.path === 'string' && /^\/(?![\/\\])/.test(msg.path)) ? msg.path : '/';
+  // 그 화면을 지금 보고 있으면 알림 생략
   const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-  if (wins.some((c) => c.visibilityState === 'visible' && new URL(c.url).pathname === path)) return;
-  // 제목·본문을 서버가 직접 실어 보내는 알림(관리자 알림 + 앱 리포트 답변).
-  const ADMIN_KINDS = ['correction', 'auto_correction', 'report_deleted', 'app_report', 'app_report_reply', 'feedback_reply', 'feedback_question'];
-  const admin = ADMIN_KINDS.includes(msg.kind);
-  const hot = msg.kind === 'hot';
-
-  const title = admin ? (msg.title || ((msg.kind === 'app_report_reply' || msg.kind === 'feedback_reply') ? '📬 결과 알림' : msg.kind === 'feedback_question' ? '💬 확인 요청' : '🔔 관리자 알림'))
-    : hot ? '🔥 인기글이 나왔어요' : (msg.kind === 'reply' ? '새 답글이 있습니다' : '새 댓글이 있습니다');
+  if (path !== '/' && wins.some((c) => c.visibilityState === 'visible' && new URL(c.url).pathname === path)) return;
+  // 제목·본문은 서버가 실어 보낸다(관리자 알림 + 제안·문제 신고 답변).
+  // 예전 발송자의 댓글·인기글 알림은 게시글 제목·본문이 실려 오므로 잠금 화면에 올리지 않는다.
+  const legacy = ['hot', 'comment', 'reply'].includes(msg.kind);
+  const title = legacy ? '🔔 애타 알림' : msg.title || ((msg.kind === 'app_report_reply' || msg.kind === 'feedback_reply') ? '📬 결과 알림' : msg.kind === 'feedback_question' ? '💬 확인 요청' : '🔔 관리자 알림');
   // 방해금지 창(디바이스 시간 기준)이면 소리·진동 없이 알림센터로만 조용히 내려보낸다.
   // userVisibleOnly 규약상 알림 자체는 계속 띄운다(발송 억제 시 브라우저가 일반 알림을
   // 대신 띄우거나 구독을 회수할 수 있어, 억제 대신 '조용한 알림'으로 처리).
   const quiet = inQuietHours(await dndConfig(), new Date());
   const opts = {
-    // 예전 발송자가 보낸 게시글 제목과 본문도 잠금 화면에서 제외한다.
-    body: admin ? (msg.body || '') : '앱에서 확인해 주세요.',
-    tag: `${msg.kind || 'push'}-${msg.post_id || ''}`,   // 같은 글 알림은 1개로 겹침
+    body: legacy ? '' : msg.body || '',
+    tag: msg.kind || 'push',
     icon: '/icons/icon.svg',
     data: { path },   // ← 클릭 이동 목적지. silent 여부와 무관하게 항상 실린다.
   };

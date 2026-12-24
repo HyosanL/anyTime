@@ -31,10 +31,10 @@ export function buildClassBlocks({ mine = [], periods = [], customClasses = [], 
         endMin,
         title: s.courseName,
         time: t,
+        section: s,
         meta: [t.room, showProfessor ? s.professorName : null].filter(Boolean).join(' · '),
         color: colorFor('c:' + s.courseCode),
         fg,
-        memoTo: `/memo/${s.courseCode}/${s.year}/${s.term}/${s.sectionNo}`,
       });
     })
   );

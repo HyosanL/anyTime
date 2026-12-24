@@ -5,7 +5,6 @@ import { sessionGuard } from '../lib/push';
 import { lastCheck, recordCheck, formatCheck } from '../lib/scheduleCheck';
 import { clearScheduleSnapshots } from '../lib/cache';
 import { useAuthContext } from '../contexts/AuthContext';
-import Badge, { badgeOf } from '../components/Badge';
 import Icon from '../components/Icon';
 import NoticePopup from '../components/NoticePopup';
 import FeedbackPopup from '../components/FeedbackPopup';
@@ -14,6 +13,7 @@ import TimetableGrid from '../components/TimetableGrid';
 import TimetableSummary from '../components/TimetableSummary';
 import TimetableSwitcher from '../components/TimetableSwitcher';
 import { PaletteSheet } from '../components/PalettePicker';
+import { removeSection } from '../lib/timetable';
 import { getCatalog, getCatalogCached, subscribeCatalog, buildMyTimetable, currentSemester, semesterList } from '../lib/cache';
 import { buildCommonBlocks, blockKey, readHidden, hideBlock, unhideAll } from '../lib/commonBlock';
 import {
@@ -25,10 +25,11 @@ import { listCustomClasses, addCustomClass, removeCustomClass, readCustomCache, 
 import { detectConflicts } from '../lib/conflict';
 import { buildSeed, seedDraft, readDraft, clearDraft } from '../lib/wizardDraft';
 import { fetchFeedback, unreadCount } from '../lib/feedback';
-import ExamView, { aliasMap } from '../components/ExamView';
-import { gradeOf } from '../lib/curriculum';
-import { addDays, cellDate, myExams, rangeOf, todayStr } from '../lib/exam';
-import { listCurricula, listExams, loadState, readStudyCache } from '../lib/studyStore';
+import ExamView from '../components/ExamView';
+import { examPeriod, examPlans, koreaDate, linkStore, readExamLinks, widgetExams } from '../lib/examPlan';
+import { computeBlocks } from '../lib/nextClass';
+import { setWidgetPick } from '../lib/native';
+import { memberStudy, readStudyCache } from '../lib/studyStore';
 
 // 캔버스 렌더러(lib/timetableImage)는 버튼을 누른 사람만 쓴다 → 첫 화면 번들에서 빼고 그때 받는다.
 const TimetableImageSheet = lazy(() => import('../components/TimetableImageSheet'));
@@ -82,7 +83,6 @@ function CustomClassForm({ onAdd }) {
 
 // 홈(화면3): 본인 뱃지 + 시간표(전환 가능, 캐시 우선 즉시 표시) + 직접 추가 + 네비.
 // 시간표는 학기마다 여러 개 가질 수 있고(지난 학기·다음 학기 초안), 학기별 1개가 '확정'이다.
-// 강의평·메모 자격은 확정 시간표만 인정한다(서버 RPC가 강제).
 export default function Home() {
   const { session } = useAuthContext();
   return <MemberHome key={JSON.stringify([session?.uid, session?.metadata?.lastSignInTime])} />;
@@ -92,8 +92,6 @@ function MemberHome() {
   const { cadet, session } = useAuthContext();
   const navigate = useNavigate();
   const uid = session?.uid;
-  const count = cadet?.postCount ?? 0;
-  const tier = badgeOf(count);
   // 관리자 여부는 이미 cadet 프로필에 실려 온다(useAuth) — 별도 is_admin RPC 왕복 불필요.
   const isAdmin = !!cadet?.isAdmin;
 
@@ -151,23 +149,43 @@ function MemberHome() {
   }, [catalog, curKey, timetables]);
 
   // 시험시간표는 시간표 자리를 대신한다(전환 가능).
-  const fromCache = ({ exams, curricula, state }) => ({ exams: exams.filter((e) => e.published), curricula: curricula.filter((c) => c.published), cohort: state?.cohort ?? null });
+  const fromCache = ({ exams }) => ({ exams: exams.filter((e) => e.published) });
   // 첫 그림부터 로컬 캐시로 정한다 — 네트워크가 느리거나 없어도 시험표/수업표가 바로 맞게 뜬다.
-  const [study, setStudy] = useState(() => fromCache(uid ? readStudyCache(uid) : { exams: [], curricula: [], state: null }));
-  const [view, setView] = useState(null);   // 'exam' | 'class' — 직접 고른 값
+  const [study, setStudy] = useState(() => fromCache(uid ? readStudyCache(uid) : { exams: [] }));
+  const [, setPicked] = useState(null);   // 직접 고른 뒤 다시 그리기
   // 시험표에서 못 찾는 과목을 직접 이은 것. shortcut: 이 기기에만 저장, 기기 간 동기화가 필요해지면 users/{uid} 로.
-  const [allLinks, setAllLinks] = useState(() => JSON.parse(localStorage.getItem('exam:links') || '{}'));
+  const [allLinks, setAllLinks] = useState(() => readExamLinks(session));
+  const [today, setToday] = useState(() => koreaDate());
   useEffect(() => {
     if (!uid) return undefined;
     let on = true;
-    const show = ({ exams, curricula, state }) => {
-      if (on) setStudy(fromCache({ exams, curricula, state }));
+    const refresh = () => {
+      if (document.visibilityState === 'hidden') return;
+      setToday(koreaDate());
+      memberStudy(session).then(data => { if (on) setStudy(data); }).catch(error => {
+        if (on && ['permission-denied','unauthenticated'].includes(error.code)) {
+          setStudy({ exams:[] });
+        }
+      });
     };
-    show(readStudyCache(uid));
-    Promise.all([listExams().catch(() => []), listCurricula().catch(() => []), loadState(uid).catch(() => null)])
-      .then(([exams, curricula, state]) => show({ exams, curricula, state }));
-    return () => { on = false; };
-  }, [uid]);
+    let midnight;
+    const onDay = () => {
+      clearTimeout(midnight);
+      if (document.visibilityState === 'hidden') return;
+      refresh();
+      const dayMs = 86400000;
+      midnight = setTimeout(onDay, dayMs - (Date.now() + 9 * 3600000) % dayMs + 50);
+    };
+    onDay();
+    document.addEventListener('visibilitychange', onDay);
+    window.addEventListener('online', refresh);
+    return () => {
+      on = false;
+      clearTimeout(midnight);
+      document.removeEventListener('visibilitychange', onDay);
+      window.removeEventListener('online', refresh);
+    };
+  }, [uid, session]);
 
   // 선택한 시간표의 학기 기준으로 격자를 조립한다(지난·다음 학기도 그대로 그려진다).
   const { mine, periods } = useMemo(() => {
@@ -175,39 +193,48 @@ function MemberHome() {
     return buildMyTimetable(catalog, entries, selected);
   }, [catalog, entries, selected]);
 
-  const aliases = useMemo(() => aliasMap(study.curricula), [study.curricula]);
-  const exam = useMemo(() => {
-    // 같은 학기에 중간·기말이 함께 있을 수 있다 — 지금 보여 줄 기간인 것을 고른다.
-    for (const doc of study.exams.filter((e) => e.year === selected?.year && e.term === selected?.term)) {
-      // 내 학년: 이수과정에 넣은 기수 → 내 과목이 가장 많이 맞는 시트. 다른 학년 구경은 ExamView 안에서만.
-      const count = (s) => myExams(s, mine, aliases).length;
-      const guess = [...doc.sheets].sort((a, b) => count(b) - count(a))[0]?.grade;
-      const grade = (study.cohort ? gradeOf(study.cohort, doc.year) : guess);
-      const sheet = doc.sheets.find((s) => s.grade === grade) ?? doc.sheets[0];
-      // 내 시험기간 = 내 첫 시험 ~ 마지막 시험(못 맞추면 그 학년 전체)
-      const key = `${doc.year}-${doc.term}-${doc.kind}`;
-      const links = allLinks[key] ?? {};
-      const own = myExams(sheet, mine, aliases, doc.weekOf, links).flatMap((x) => x.times.map((t) => t.date));
-      const range = rangeOf(own.length ? own : sheet.cells.map((c) => cellDate(c, doc.weekOf)));
-      const today = todayStr();
-      // 임시로 3주 전부터(평소 기준은 2주) 미리 볼 수 있고, 마지막 시험이 지나면 사라진다.
-      if (!range || today > range.end || today < addDays(range.start, -21)) continue;
-      return { doc, grade: sheet.grade, key: `exam:view:${key}`, linkId: key, links, during: today >= range.start, range };
-    }
-    return null;
-  }, [study, selected, mine, aliases, allLinks]);
-  const examView = exam && (view ?? localStorage.getItem(exam.key) ?? (exam.during ? 'exam' : 'class')) === 'exam';
-  const linkExam = (name, value) => {
-    const links = { ...exam.links, [name]: value };
-    if (!value) delete links[name];
-    const next = { ...allLinks, [exam.linkId]: links };
-    localStorage.setItem('exam:links', JSON.stringify(next));
+  const exam = useMemo(() => examPlans(study, selected, mine, allLinks, today)[0],
+    [study, selected, mine, allLinks, today]);
+  // 1차는 날짜(시험 전 마지막 수업이 끝나면 시험표), 2차는 직접 고른 값 — 다음 자동 전환까지만 유효하다.
+  const examBlocks = useMemo(() => (exam && visible
+    ? computeBlocks(catalog, entries, customClasses, selected)
+      .concat(widgetExams(study, selected, { mine, periods }, allLinks, today))
+    : []), [exam, visible, catalog, entries, customClasses, selected, study, mine, periods, allLinks, today]);
+  const autoExam = () => (examBlocks.some((b) => b.date) ? examPeriod(examBlocks) : !!exam?.during);
+  const auto = autoExam();
+  const [, setClock] = useState(auto);
+  useEffect(() => {
+    const check = () => setClock(autoExam());
+    const timer = setInterval(check, 30000);
+    document.addEventListener('visibilitychange', check);
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', check); };
+  }, [examBlocks]);
+  const pickKey = exam && linkStore(session) + exam.key;
+  let pick = null;
+  try { pick = JSON.parse(localStorage.getItem(pickKey)); } catch { /* 예전 형식 */ }
+  const examView = !!exam && (pick?.auto === auto ? pick.exams : auto);
+  // 자동 전환이 지나가면 골라 둔 값은 버린다(다시 살아나지 않게).
+  useEffect(() => {
+    if (pickKey && visible && pick && pick.auto !== auto) localStorage.removeItem(pickKey);
+  });
+  // 과목 연결과 직접 고친 시험은 같은 저장소의 다른 칸이다. value 가 undefined 면 지운다.
+  const saveExam = (slot, name, value) => {
+    const entry = { ...allLinks[slot], [name]: value };
+    if (value === undefined) delete entry[name];
+    const next = { ...allLinks, [slot]: entry };
+    localStorage.setItem(linkStore(session), JSON.stringify(next));
+    document.dispatchEvent(new Event('anytime:exam-changed'));
     setAllLinks(next);
   };
+  const linkExam = (name, value) => saveExam(exam.linkId, name, value || undefined);
+  const editExam = (name, list) => saveExam(exam.linkId + '|edits', name, list);
   const toggleExam = () => {
-    const next = examView ? 'class' : 'exam';
-    localStorage.setItem(exam.key, next);
-    setView(next);
+    const exams = !examView;
+    const next = exams === auto ? null : { exams, auto, until: exam.range.end };
+    if (next) localStorage.setItem(pickKey, JSON.stringify(next));
+    else localStorage.removeItem(pickKey);
+    setPicked(next);
+    setWidgetPick(next, sessionGuard()).catch(() => {});
   };
 
   // 저장한 뒤 관리자가 분반 시간을 고치면 담아 둔 시간표가 겹치게 된다 — 격자는 겹친 칸을
@@ -373,10 +400,10 @@ function MemberHome() {
     return () => { active = false; };
   }, [scope, selected, serverList, uid, session, revision, failRead]);
 
-  const handleRefresh = useCallback(async () => {
+  const handleRefresh = useCallback(async (force = true) => {
     if (!uid || auth.currentUser !== session) return;
     try {
-      const cat = await getCatalog({ force: true });
+      const cat = await getCatalog({ force });
       if (auth.currentUser !== session) return;
       setCatalog(cat);
       const list = await listTimetables();
@@ -392,11 +419,13 @@ function MemberHome() {
 
   useEffect(() => {
     const offlineNow = () => setOffline(true);
+    // 재연결은 캐시와 버전 확인을 사용하고 수동 갱신만 카탈로그 전체를 받는다.
+    const reconnect = () => handleRefresh(false);
     window.addEventListener('offline', offlineNow);
-    window.addEventListener('online', handleRefresh);
+    window.addEventListener('online', reconnect);
     return () => {
       window.removeEventListener('offline', offlineNow);
-      window.removeEventListener('online', handleRefresh);
+      window.removeEventListener('online', reconnect);
     };
   }, [handleRefresh]);
 
@@ -487,6 +516,16 @@ function MemberHome() {
     }
   }, [selectedId, reloadCustom]);
 
+  const handleDeleteSection = useCallback(async (section, title) => {
+    if (!confirm(`'${title}' 강의를 시간표에서 삭제할까요?`)) return;
+    try {
+      await removeSection(selectedId, section);
+      await reloadCustom();   // 분반과 직접 추가를 함께 다시 읽는다
+    } catch {
+      alert('삭제에 실패했습니다. 잠시 후 다시 시도하세요.');
+    }
+  }, [selectedId, reloadCustom]);
+
   return (
     <PullToRefresh className="page home" onRefresh={handleRefresh}>
       <NoticePopup />
@@ -498,9 +537,8 @@ function MemberHome() {
             <Icon name="flag" size={20} />{fbUnread > 0 && <span className="home-flag-badge">{fbUnread > 9 ? '9+' : fbUnread}</span>}
           </Link>
           {isAdmin && <Link to="/admin/moderation" className="link-btn home-mod-link" title="검열" aria-label="검열"><Icon name="shieldcheck" size={20} /></Link>}
-          <Link to="/profile" className="home-ident" aria-label="프로필">
+          <Link to="/profile" className="home-ident" aria-label="설정">
             <strong className="home-ident-name">{cadet?.username}</strong>
-            <Badge tier={tier} level={count} size={24} />
           </Link>
         </div>
       </header>
@@ -573,7 +611,7 @@ function MemberHome() {
             {loading ? (
               <p className="muted center">불러오는 중…</p>
             ) : examView ? (
-              <ExamView doc={exam.doc} key={exam.key} grade={exam.grade} mine={mine} periods={periods} aliases={aliases} links={exam.links} onLink={linkExam} />
+              <ExamView today={today} doc={exam.doc} key={exam.key} grade={exam.grade} mine={mine} periods={periods} links={exam.links} onLink={linkExam} edits={exam.edits} onEdit={editExam} />
             ) : (
               <TimetableGrid
                 key={scope}
@@ -583,6 +621,7 @@ function MemberHome() {
                 commonBlocks={commonBlocks}
                 conflictCells={conflicts.cells}
                 onDeleteCustom={handleDeleteCustom}
+                onDeleteSection={handleDeleteSection}
                 onHideBlock={handleHideBlock}
               />
             )}
@@ -593,6 +632,9 @@ function MemberHome() {
             </button>
             <button type="button" onClick={() => navigate('/friends')}><Icon name="people" size={20} />친구</button>
             <button type="button" onClick={() => setPalOpen(true)}><Icon name="palette" size={20} />색상</button>
+            <button type="button" disabled={!selected} onClick={() => navigate('/search')}>
+              <Icon name="search" size={20} />강의 검색
+            </button>
             <button type="button" disabled={!selected} aria-pressed={adding} onClick={() => setAdding((v) => !v)}>
               <Icon name={adding ? 'close' : 'plus'} size={20} />직접 추가
             </button>
@@ -604,11 +646,6 @@ function MemberHome() {
               공통 공강 시간 {hiddenCount}개를 숨겼습니다(이 기기에서만).
               {' '}
               <button type="button" className="link-btn" onClick={handleUnhideBlocks}>되돌리기</button>
-            </p>
-          )}
-          {selected && !selected.isPrimary && (
-            <p className="tt-draft-note">
-              초안 시간표입니다. 강의평·수업메모는 <strong>확정</strong> 시간표에 담긴 강의만 열립니다.
             </p>
           )}
           {planningSem && !isStale && (
@@ -623,18 +660,14 @@ function MemberHome() {
         </section>
 
         <nav className="home-links" aria-label="바로가기">
-          <Link to="/curriculum" className="home-link">
-            <Icon name="book" />
-            <span><strong>내 이수과정</strong><small>다음 학기 과목, 남은 학점</small></span>
-          </Link>
           <Link to="/calc" className="home-link">
             <Icon name="calc" />
-            <span><strong>학점·과락 계산</strong><small>평점, 기말에서 필요한 점수</small></span>
+            <span><strong>학점·과락 계산</strong></span>
           </Link>
           {isAdmin && (
             <Link to="/admin" className="home-link">
               <Icon name="shield" />
-              <span><strong>관리자</strong><small>카탈로그·가입코드·게시글 관리</small></span>
+              <span><strong>관리자</strong></span>
             </Link>
           )}
         </nav>

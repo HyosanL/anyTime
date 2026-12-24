@@ -80,7 +80,6 @@ export default function Onboarding() {
       <div className="onboarding-header">
         <span className="onboarding-logo">애</span>
         <h1 className="onboarding-title">애타</h1>
-        <p className="onboarding-subtitle">공군사관학교 강의정보 공유</p>
       </div>
 
       <form onSubmit={handleSubmit} className="card auth-card onboarding-form">
@@ -140,7 +139,7 @@ export default function Onboarding() {
           </button>
         </div>
       </form>
-      <p className="auth-switch"><a href="/privacy">개인정보 처리방침</a> · <a href="/support">지원 및 계정 삭제</a></p>
+      <p className="auth-switch auth-legal"><a href="/privacy">개인정보 처리방침</a><a href="/support">지원 및 계정 삭제</a></p>
 
       {showGeoHelp && <LocationHelp onClose={() => setShowGeoHelp(false)} />}
 

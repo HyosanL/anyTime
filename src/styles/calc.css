@@ -20,13 +20,13 @@
 }
 
 /* ── 공용 ───────────────────────────────────────────── */
-.calc-sem-row { display: flex; align-items: center; gap: 0.6rem; }
+.calc-sem-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.6rem; }
 .calc-sem-label { font-size: 0.85rem; font-weight: 700; color: var(--text-2); flex: 0 0 auto; }
-.calc-sem-select { flex: 1; }
-.calc-sem-add { margin-left: 0.5rem; font-size: 0.78rem; flex: 0 0 auto; }
+.calc-sem-select { flex: 1 1 9rem; min-width: 0; }
 .calc-err { margin: 0; }
 .calc-hint { font-size: 0.82rem; margin: 0; }
 .calc-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.calc-actions button, .calc-body input:not([type="range"]), .calc-body select { min-height: 44px; }
 .calc-sec-title { font-size: 0.95rem; font-weight: 700; margin: 0 0 0.6rem; color: var(--text); }
 
 /* ===================================================== */
@@ -34,14 +34,14 @@
 /* ===================================================== */
 .gpa-rows { display: flex; flex-direction: column; gap: 0.4rem; }
 .gpa-row {
-  display: grid; grid-template-columns: 1fr 64px 72px 34px;
+  display: grid; grid-template-columns: 1fr 56px 72px 44px;
   gap: 0.4rem; align-items: center;
 }
 .gpa-row-head {
   font-size: 0.75rem; color: var(--text-3); font-weight: 700;
   padding: 0 0.1rem;
 }
-.gpa-row-head .gpa-c-credit, .gpa-row-head .gpa-c-grade { text-align: center; }
+.gpa-row-head .gpa-c-credit, .gpa-row-head .gpa-c-grade { text-align: center; font-size: 0.75rem; padding: 0; }
 
 /* 컴팩트 입력(전역 input width:100% 위에 덮어쓴다) */
 .gpa-row input.gpa-c-name { padding: 0.5rem 0.6rem; font-size: 0.9rem; }
@@ -49,7 +49,7 @@
   width: 100%; padding: 0.5rem 0.3rem; font-size: 0.9rem; text-align: center;
 }
 .gpa-c-grade { padding: 0.5rem 0.3rem; font-size: 0.9rem; text-align: center; }
-button.gpa-c-del { width: 34px; height: 34px; font-size: 0.95rem; }
+button.gpa-c-del { width: 44px; height: 44px; }
 
 /* 숫자 입력 스핀 버튼은 좁은 칸에서 방해 → 감춘다 */
 .gpa-c-credit::-webkit-outer-spin-button,
@@ -139,7 +139,7 @@ circle.rank-chart-training { fill: var(--accent); }
 .fc-threshold input {
   width: 52px; padding: 0.45rem 0.3rem; font-size: 0.85rem; text-align: center;
 }
-button.fc-del { width: 34px; height: 34px; flex: 0 0 auto; }
+button.fc-del { width: 44px; height: 44px; flex: 0 0 auto; }
 
 .fc-ratio-warn { font-size: 0.75rem; color: var(--warn); margin: 0; font-weight: 600; }
 
@@ -150,9 +150,9 @@ button.fc-del { width: 34px; height: 34px; flex: 0 0 auto; }
   border-radius: var(--r-md); padding: 0.5rem 0.45rem;
 }
 .fc-eval-top { display: flex; align-items: center; justify-content: space-between; gap: 0.2rem; }
-.fc-eval-name { font-size: 0.8rem; font-weight: 700; color: var(--text-2); }
+.fc-eval-name { white-space: nowrap; font-size: 0.8rem; font-weight: 700; color: var(--text-2); }
 .fc-ratio-wrap { font-size: 0.72rem; color: var(--text-3); display: inline-flex; align-items: center; gap: 1px; }
-.fc-ratio { width: 34px; padding: 0.25rem 0.15rem; font-size: 0.78rem; text-align: center; }
+.fc-ratio-wrap input.fc-ratio { width: 2.7rem; padding: 0.25rem 0.1rem; font-size: 0.82rem; text-align: center; }
 
 .fc-score { width: 100%; padding: 0.5rem 0.35rem; font-size: 0.95rem; text-align: center; font-weight: 700; }
 .fc-score.is-entered { color: var(--text-3); font-weight: 500; background: var(--chip-bg); }

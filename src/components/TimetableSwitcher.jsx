@@ -167,7 +167,6 @@ export default function TimetableSwitcher({
                 <button type="submit" className="btn-add btn-sm" disabled={busy}>만들기</button>
                 <button type="button" className="btn-ghost btn-sm" onClick={() => setCreating(false)}>취소</button>
               </div>
-              <p className="account-note">학기당 5개까지. 새 시간표는 빈 상태로 시작합니다.</p>
             </form>
           ) : (
             <>

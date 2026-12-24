@@ -17,8 +17,13 @@
 .study-list em { font-style: normal; color: var(--text-3); font-size: 0.8rem; }
 .exam-pick { margin: 0 0.9rem 0.5rem; }
 .exam-pick select { width: 100%; }
-.exam th small { display: block; font-size: 0.64rem; font-weight: 600; color: var(--text-3); }
+.exam th[scope="col"] { position: relative; }
+.exam-speech { position: absolute; top: 0; left: 0; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.exam .tt thead th { font-size: 0.8125rem; }
+.exam .link-btn { min-height: 44px; white-space: normal; overflow-wrap: anywhere; }
+.exam th small { display: block; font-size: 0.8125rem; font-weight: 600; color: var(--text-3); }
 .exam-today, .exam-today small { color: var(--primary); }
+.exam-today small { text-decoration: underline; text-underline-offset: 2px; }
 .exam .tt-course { -webkit-line-clamp: 4; }
 .exam .tt-meta { white-space: normal; overflow-wrap: anywhere; }
 .exam > .exam-note, .exam > .link-btn { margin-left: 0.9rem; margin-right: 0.9rem; }
@@ -46,7 +51,7 @@
 .edit-row .is-unknown { border-color: var(--danger-border); }
 
 .exam-switch { display: flex; gap: 2px; margin: 0.2rem 0.7rem 0.6rem; padding: 3px; border-radius: var(--r-md); background: var(--primary-weak); }
-.exam-switch button { flex: 1; min-height: 38px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-3); font: inherit; font-size: 0.86rem; font-weight: 700; cursor: pointer; }
+.exam-switch button { flex: 1; min-height: 44px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-3); font: inherit; font-size: 0.86rem; font-weight: 700; cursor: pointer; }
 .exam-switch button[aria-pressed="true"] { background: var(--card); color: var(--text); }
 .exam-note { margin: 0.5rem 0 0; font-size: 0.74rem; line-height: 1.5; color: var(--text-3); }
 
@@ -87,3 +92,8 @@
 }
 
 .cell-row .shared { flex-basis: 100%; color: var(--text-3); font-size: 0.74rem; }
+.exam-form { display: flex; flex-direction: column; gap: 0.7rem; text-align: left; }
+.exam-form .field :is(input, select) { width: 100%; min-height: 44px; box-sizing: border-box; }
+.exam-actions { display: flex; gap: 0.5rem; margin-top: 0.4rem; }
+.exam-actions > * { flex: 1; min-height: 44px; }
+.exam-remove { color: var(--danger); }

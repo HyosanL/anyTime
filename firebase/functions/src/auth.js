@@ -12,11 +12,9 @@ import { verifySession } from './mobileToday.js';
 import { createHash } from 'node:crypto';
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { onDocumentUpdated } from 'firebase-functions/v2/firestore';
-import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { auth, db, FieldValue, requireAuth, invalid } from './lib/context.js';
 import { callable } from './lib/opts.js';
 import { turnstileSecret, verifyTurnstile } from './lib/turnstile.js';
-import { FEATURES, matchFeatureCode } from './lib/featureCodes.js';
 import { assertUnderLimit } from './lib/rateLimit.js';
 
 const REGION = 'asia-northeast3';
@@ -35,16 +33,11 @@ function haversineM(lat1, lng1, lat2, lng2) {
   return 2 * R * Math.asin(Math.sqrt(a));
 }
 
-// 입력 코드가 어느 가입코드와 맞는지: 기능 키(FEATURES) | 'basic' | null. 대소문자·앞뒤 공백 무시.
-// 기능 코드를 먼저 본다 — 기본 코드와 같게 설정돼도 기능 코드가 우선한다.
+// 가입코드가 맞는가. 대소문자·앞뒤 공백 무시.
 function matchSignupCode(secrets, rawCode) {
-  const feature = matchFeatureCode(secrets, rawCode);
-  if (feature) return feature;
   const norm = (v) => String(v ?? '').trim().toLowerCase();
   const code = norm(rawCode);
-  const basic = norm(secrets.signupCode);
-  if (code && basic && code === basic) return 'basic';
-  return null;
+  return !!code && norm(secrets.signupCode) === code;
 }
 
 // 위치 설정이 제대로 있는지. 좌표·반경이 비어 있으면 거리 계산이 NaN 이 되고 'NaN > 반경' 은 거짓이라
@@ -112,9 +105,7 @@ export const signup = onCall(callable({ region: REGION, secrets: [turnstileSecre
   // client-readable (unlike /config/app's fields, which mirror get_boot_info).
   const secretsSnap = await db.doc('config/secrets').get();
   const secrets = secretsSnap.data() ?? {};
-  // 가입코드는 둘: 일반(커뮤니티 비활성) / 커뮤니티(커뮤니티 활성). 어느 쪽과 맞는지가 곧 모드다.
-  const mode = matchSignupCode(secrets, code);
-  if (!mode) {
+  if (!matchSignupCode(secrets, code)) {
     throw new HttpsError('permission-denied', '가입 코드가 올바르지 않습니다.');
   }
   if (lat === null || lng === null) {
@@ -162,12 +153,6 @@ export const signup = onCall(callable({ region: REGION, secrets: [turnstileSecre
         username,
         isAdmin: false,
         ttPublic: false,
-        // 기능 잠금해제 플래그(communityEnabled 등) — 해당 기능 코드로 가입했거나 이후 redeemCode 로 푼 경우만 true.
-        // 클라이언트는 직접 못 쓴다(Rules allowlist 밖).
-        ...Object.fromEntries(Object.values(FEATURES).map((f) => [f.flag, f.key === mode])),
-        postCount: 0,
-        // Account age — gates report auto-deletion (accountAge.js). geoVerifiedAt
-        // can't serve this: geoVerify() overwrites it on every re-check.
         createdAt: FieldValue.serverTimestamp(),
         geoVerifiedAt: FieldValue.serverTimestamp(),
       });
@@ -231,28 +216,6 @@ export const geoVerify = onCall(callable({ region: REGION }), async (request) =>
   return { status: 'OK' };
 });
 
-// 가입 후 프로필 화면에서 기능 코드를 입력해 해당 기능을 잠금해제한다(단방향).
-// 코드는 여러 개가 될 수 있다 — lib/featureCodes.js 의 FEATURES 에 추가하면 된다.
-// 위치 재검증은 하지 않는다 — 이미 지오펜스를 통과한 가입자이며, 정기 재인증은 geoVerify 가 맡는다.
-// 응답: { status:'OK', feature, label, already } — 어떤 기능이 풀렸는지(이미 풀려 있었는지)를 알려준다.
-async function redeem(request) {
-  const uid = requireAuth(request);
-  const code = String(request.data?.code ?? '').trim();
-  if (!code) invalid('코드를 입력하세요.');
-  await assertUnderLimit(uid, 'redeemCode');
-  const secretsSnap = await db.doc('config/secrets').get();
-  const key = matchFeatureCode(secretsSnap.data() ?? {}, code);
-  if (!key) throw new HttpsError('permission-denied', '코드가 올바르지 않습니다.');
-  const f = FEATURES[key];
-  const userRef = db.doc(`users/${uid}`);
-  const already = (await userRef.get()).get(f.flag) === true;
-  if (!already) await userRef.update({ [f.flag]: true });
-  return { status: 'OK', feature: key, label: f.label, already };
-}
-export const redeemCode = onCall(callable({ region: REGION }), redeem);
-// 구버전 앱(캐시된 PWA)이 부르던 이름 — 같은 동작.
-export const enableCommunity = onCall(callable({ region: REGION }), redeem);
-
 // New mechanism (design doc §2): Firestore has cadet.is_admin as a plain
 // field, but requireAdmin() and Firestore rules both key off the Auth custom
 // claim, not the Firestore field — Postgres RLS could join against `cadet`
@@ -274,40 +237,37 @@ export const syncAdminClaim = onDocumentUpdated({ document: 'users/{uid}', regio
 // purge-board job's own comment ('0 15 * * *' UTC = KST midnight). Kept as
 // the same cron string + Etc/UTC here to fire at the identical wall-clock
 // moment rather than reinterpreting it as KST.
-export const purgeExpiredAccounts = onSchedule(
-  { schedule: '0 18 1 * *', timeZone: 'Etc/UTC', region: REGION },
-  async () => {
-    const [appSnap, secretsSnap] = await Promise.all([
-      db.doc('config/app').get(),
-      db.doc('config/secrets').get(),
-    ]);
-    const geoValidDays = appSnap.get('geoValidDays') ?? 90;
-    const accountDeleteDays = secretsSnap.get('accountDeleteDays') ?? 90;
-    const cutoff = new Date(Date.now() - (geoValidDays + accountDeleteDays) * 86400000);
+export async function purgeExpiredAccounts() {
+  const [appSnap, secretsSnap] = await Promise.all([
+    db.doc('config/app').get(),
+    db.doc('config/secrets').get(),
+  ]);
+  const geoValidDays = appSnap.get('geoValidDays') ?? 90;
+  const accountDeleteDays = secretsSnap.get('accountDeleteDays') ?? 90;
+  const cutoff = new Date(Date.now() - (geoValidDays + accountDeleteDays) * 86400000);
 
-    // A range filter on geoVerifiedAt naturally excludes docs where the field
-    // is absent — the same effect as the old query's explicit
-    // `geo_verified_at IS NOT NULL` guard (never-verified accounts are never
-    // auto-purged).
-    const expiredSnap = await db.collection('users').where('geoVerifiedAt', '<', cutoff).get();
+  // A range filter on geoVerifiedAt naturally excludes docs where the field
+  // is absent — the same effect as the old query's explicit
+  // `geo_verified_at IS NOT NULL` guard (never-verified accounts are never
+  // auto-purged).
+  const expiredSnap = await db.collection('users').where('geoVerifiedAt', '<', cutoff).get();
 
-    // 관리자는 삭제 대상에서 제외한다(마지막 관리자가 재인증을 놓쳐 지워지는 사고 방지).
-    const targets = expiredSnap.docs.filter((d) => d.get('isAdmin') !== true);
-    const skippedAdmins = expiredSnap.size - targets.length;
+  // 관리자는 삭제 대상에서 제외한다(마지막 관리자가 재인증을 놓쳐 지워지는 사고 방지).
+  const targets = expiredSnap.docs.filter((d) => d.get('isAdmin') !== true);
+  const skippedAdmins = expiredSnap.size - targets.length;
 
-    // 설정 실수(geoValidDays·accountDeleteDays 가 너무 작게 바뀜)가 한 번에 전원 삭제로 이어지지 않게,
-    // 대상이 전체의 절반을 넘으면 아무것도 지우지 않고 멈춘다. 삭제는 되돌릴 수 없다.
-    const total = (await db.collection('users').count().get()).data().count;
-    if (targets.length > Math.max(20, total / 2)) {
-      console.error('[purgeExpiredAccounts] ABORT: too many targets', JSON.stringify({ targets: targets.length, total }));
-      return;
-    }
-
-    const results = await Promise.allSettled(targets.map((doc) => deleteUserFully(doc.id)));
-    const failed = results.filter(r => r.status === 'rejected').length;
-    const deleted = results.length - failed;
-    console.log('[purgeExpiredAccounts] summary', JSON.stringify({
-      cutoff: cutoff.toISOString(), candidates: expiredSnap.size, deleted, failed, skippedAdmins,
-    }));
+  // 설정 실수(geoValidDays·accountDeleteDays 가 너무 작게 바뀜)가 한 번에 전원 삭제로 이어지지 않게,
+  // 대상이 전체의 절반을 넘으면 아무것도 지우지 않고 멈춘다. 삭제는 되돌릴 수 없다.
+  const total = (await db.collection('users').count().get()).data().count;
+  if (targets.length > Math.max(20, total / 2)) {
+    console.error('[purgeExpiredAccounts] ABORT: too many targets', JSON.stringify({ targets: targets.length, total }));
+    return;
   }
-);
+
+  const results = await Promise.allSettled(targets.map((doc) => deleteUserFully(doc.id)));
+  const failed = results.filter(r => r.status === 'rejected').length;
+  const deleted = results.length - failed;
+  console.log('[purgeExpiredAccounts] summary', JSON.stringify({
+    cutoff: cutoff.toISOString(), candidates: expiredSnap.size, deleted, failed, skippedAdmins,
+  }));
+}

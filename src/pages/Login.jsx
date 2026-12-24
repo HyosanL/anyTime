@@ -1,9 +1,9 @@
-import { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { login } from '../lib/auth';
 
 export default function Login() {
-  const navigate = useNavigate();
+  const pending = useRef(false);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -11,11 +11,13 @@ export default function Login() {
 
   async function handleSubmit(e) {
     e.preventDefault();
+    if (pending.current) return;
+    pending.current = true;
     setError('');
     setSubmitting(true);
     try {
+      // 인증 상태가 확인된 뒤 PublicOnly가 이동한다. 늦은 응답으로 현재 화면을 덮지 않는다.
       await login(username, password);
-      navigate('/', { replace: true });
     } catch (err) {
       // 실패 사유는 구분하지 않는다 — 아이디 존재 여부를 노출하지 않기 위해(이메일 열거
       // 보호를 켜면 Firebase 도 no-such-user / wrong-password 를 auth/invalid-credential
@@ -29,6 +31,7 @@ export default function Login() {
         setError('아이디 또는 비밀번호를 확인해 주세요. 장기 미인증으로 정리된 계정은 재가입이 필요합니다.');
       }
     } finally {
+      pending.current = false;
       setSubmitting(false);
     }
   }
@@ -38,10 +41,9 @@ export default function Login() {
       <div className="onboarding-header">
         <span className="onboarding-logo">애</span>
         <h1 className="onboarding-title">애타</h1>
-        <p className="onboarding-subtitle">다시 만나서 반가워요. 로그인하세요.</p>
       </div>
 
-      <form onSubmit={handleSubmit} className="card auth-card onboarding-form">
+      <form aria-busy={submitting} onSubmit={handleSubmit} className="card auth-card onboarding-form">
         <label className="field">
           <span className="field-label">아이디</span>
           <input
@@ -68,22 +70,18 @@ export default function Login() {
         </label>
 
         <div className="auth-actions">
-          {error && <p className="error-msg">{error}</p>}
+          {error && <p className="error-msg" role="alert">{error}</p>}
 
           <button type="submit" className="btn-add btn-block btn-lg" disabled={submitting}>
             {submitting ? '로그인 중...' : '로그인'}
           </button>
         </div>
       </form>
-      <p className="auth-switch"><a href="/privacy">개인정보 처리방침</a> · <a href="/support">지원 및 계정 삭제</a></p>
+      <p className="auth-switch auth-legal"><a href="/privacy">개인정보 처리방침</a><a href="/support">지원 및 계정 삭제</a></p>
 
       <p className="auth-switch">
         계정이 없나요? <Link to="/signup">가입하기</Link>
       </p>
-
-      <Link to="/about" className="btn-ghost btn-block auth-about">
-        애타는 어떤 앱인가요?
-      </Link>
     </div>
   );
 }

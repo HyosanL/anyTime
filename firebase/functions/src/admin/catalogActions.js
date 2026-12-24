@@ -2,16 +2,15 @@ import { randomBytes } from 'node:crypto';
 import { HttpsError } from 'firebase-functions/v2/https';
 import { db, FieldValue, invalid } from '../lib/context.js';
 
-// Port of admin-action/index.ts's catalog branches (professor/semester/course/
+// Port of admin-action/index.ts's catalog branches (semester/course/
 // period/commonBlock/section/sectionTime + bulk import + syllabus-metadata
-// apply) plus the DB functions they called: gen_course_code(), gen_professor_
-// code(), merge_professor(), and the bump_catalog_version() trigger (db/schema.sql).
+// apply) plus the DB functions they called: gen_course_code() and the bump_catalog_version() trigger (db/schema.sql).
 // Design doc §3 has the Firestore collection map; §1 explains this file is
 // half of the single admin gateway (adminAction in ../admin.js calls into
 // this map after requireAdmin() already ran — no per-handler auth checks here).
 //
 // Firestore has no statement-level trigger, so unlike the old schema, EVERY
-// handler below that touches a catalog collection (professors/semesters/
+// handler below that touches a catalog collection (semesters/
 // courses/periods/commonBlocks/sections) must increment
 // /config/app.catalogVersion itself, in the same batch/transaction as its
 // mutation (CONVENTIONS.md).
@@ -24,11 +23,14 @@ function sectionKey(courseCode, year, term, sectionNo) {
 function semesterKey(year, term) {
   return `${year}_${term}`;
 }
+// 교수는 분반에 이름 글자로만 둔다(별도 컬렉션 없음).
+export const profName = (v) => String(v ?? '').replace(/\s*\((?:신규|P[0-9A-F]{6})\)\s*$/, '').trim().slice(0, 40) || null;
+
 function commonBlockKey(year, term, dayOfWeek, startPeriod) {
   return `${year}_${term}_${dayOfWeek}_${startPeriod}`;
 }
 
-// Port of gen_course_code()/gen_professor_code(): generate-then-check-existence,
+// Port of gen_course_code(): generate-then-check-existence,
 // retry on collision. Postgres used md5(random()); Admin SDK has no equivalent
 // RNG built in, so this uses node:crypto directly — same collision-avoidance
 // shape, different randomness source.
@@ -78,117 +80,6 @@ async function commitChunked(ops) {
     }
     await batch.commit();
   }
-}
-
-// =====================================================================
-//  professor
-// =====================================================================
-
-async function addProfessor(uid, payload) {
-  const name = String(payload.name ?? '').trim();
-  if (!name) invalid('교수명을 입력하세요.');
-  const code = await genCatalogCode('professors', 'P', 6);
-  const batch = db.batch();
-  batch.set(db.collection('professors').doc(code), { name, department: payload.department ?? null });
-  batch.update(CONFIG_APP_REF(), { catalogVersion: FieldValue.increment(1) });
-  await batch.commit();
-  return { status: 'OK', code };
-}
-
-async function setProfessor(uid, payload) {
-  const code = String(payload.code ?? '');
-  const name = String(payload.name ?? '').trim();
-  if (!code || !name) invalid('교수 코드와 이름이 필요합니다.');
-  // Matches old upsert(): only code/name/department are ever touched here —
-  // office is admin-invisible, managed only by the (inactive) sync-professors job.
-  const batch = db.batch();
-  batch.set(db.collection('professors').doc(code), { name, department: payload.department ?? null }, { merge: true });
-  batch.update(CONFIG_APP_REF(), { catalogVersion: FieldValue.increment(1) });
-  await batch.commit();
-  return { status: 'OK' };
-}
-
-// Pre-merge confirmation: how many sections/reviews does each candidate
-// professor code carry (informs which one the admin keeps as `into`).
-async function professorUsage(uid, payload) {
-  const codes = [...new Set((payload.codes ?? []).map(String).filter(Boolean))].slice(0, 50);
-  const usage = {};
-  await Promise.all(codes.map(async (code) => {
-    const [sectionsCount, reviewsCount] = await Promise.all([
-      db.collection('sections').where('professorCode', '==', code).count().get(),
-      db.collection('reviews').where('professorCode', '==', code).count().get(),
-    ]);
-    usage[code] = { sections: sectionsCount.data().count, reviews: reviewsCount.data().count };
-  }));
-  return { status: 'OK', usage };
-}
-
-// Port of merge_professor(): reassigns from's sections/reviews/corrections to
-// into, absorbs from's department/office only into into's blank fields, fixes
-// up correction.suggested "이름 (코드)" text still pointing at from's old code
-// (apply_correction_row resolves that code literally — a stale one would
-// resolve to "no such professor" and silently fall through to name-matching),
-// then deletes from. Run inside one transaction per code, mirroring the old
-// SQL function being one atomic Postgres transaction.
-async function mergeProfessorOnce(fromCode, intoCode) {
-  const fromRef = db.collection('professors').doc(fromCode);
-  const intoRef = db.collection('professors').doc(intoCode);
-  const [fromSnap, intoSnap] = await Promise.all([fromRef.get(), intoRef.get()]);
-  if (!fromSnap.exists || !intoSnap.exists) return { status: 'NOT_FOUND' };
-
-  const [sectionsSnap, reviewsSnap, correctionsSnap, sectionCorrSnap] = await Promise.all([
-    db.collection('sections').where('professorCode', '==', fromCode).get(),
-    db.collection('reviews').where('professorCode', '==', fromCode).get(),
-    db.collection('corrections').where('professorCode', '==', fromCode).get(),
-    db.collection('corrections').where('target', '==', 'section').where('field', '==', 'professor').get(),
-  ]);
-
-  // 한 교수의 분반·강의평이 트랜잭션 한도(쓰기 500건)를 넘을 수 있어 나눠서 쓴다. 순서는 '옮기기 → 원본 삭제'라
-  // 중간에 실패해도 원본이 남아 있어 같은 통합을 다시 돌리면 이어서 끝난다(이미 옮긴 문서는 조회에서 빠진다).
-  const ops = [
-    ...sectionsSnap.docs.map((d) => ({ ref: d.ref, type: 'update', data: { professorCode: intoCode } })),
-    ...reviewsSnap.docs.map((d) => ({ ref: d.ref, type: 'update', data: { professorCode: intoCode } })),
-    ...correctionsSnap.docs.map((d) => ({ ref: d.ref, type: 'update', data: { professorCode: intoCode } })),
-  ];
-
-  const suffix = `(${fromCode})`;
-  for (const d of sectionCorrSnap.docs) {
-    const suggested = d.get('suggested');
-    if (typeof suggested === 'string' && suggested.trim().endsWith(suffix)) {
-      ops.push({ ref: d.ref, type: 'update', data: { suggested: suggested.replace(new RegExp(`\\(${fromCode}\\)\\s*$`), `(${intoCode})`) } });
-    }
-  }
-
-  const fromData = fromSnap.data();
-  const intoData = intoSnap.data();
-  const patch = {};
-  if (!intoData.department && fromData.department) patch.department = fromData.department;
-  if (!intoData.office && fromData.office) patch.office = fromData.office;
-  if (Object.keys(patch).length) ops.push({ ref: intoRef, type: 'update', data: patch });
-
-  ops.push({ ref: fromRef, type: 'delete' });
-  ops.push({ ref: CONFIG_APP_REF(), type: 'update', data: { catalogVersion: FieldValue.increment(1) } });
-  await commitChunked(ops);
-
-  return { status: 'OK', name: fromData.name, sections: sectionsSnap.size, reviews: reviewsSnap.size, corrections: correctionsSnap.size };
-}
-
-async function mergeProfessors(uid, payload) {
-  const into = String(payload.into ?? '');
-  const from = [...new Set((payload.from ?? []).map(String))].filter((c) => c && c !== into);
-  if (!into || !from.length) invalid('통합 대상을 지정하세요.');
-
-  let sections = 0;
-  let reviews = 0;
-  let corrections = 0;
-  for (const code of from) {
-    const r = await mergeProfessorOnce(code, into);
-    if (r.status !== 'OK') return { status: r.status, detail: `교수 ${code}` };
-    sections += r.sections;
-    reviews += r.reviews;
-    corrections += r.corrections;
-  }
-  return { status: 'OK', merged: from.length, sections, reviews, corrections };
 }
 
 // =====================================================================
@@ -315,12 +206,25 @@ async function setSection(uid, payload) {
   // merge:true — sectionTimes(있다면)는 건드리지 않는다. old section_time 은 별도
   // 테이블이라 이 upsert 와 무관했다; 임베드 배열에서도 동일하게 보존해야 한다.
   batch.set(db.collection('sections').doc(sectionKey(courseCode, year, term, sectionNo)), {
-    courseCode, year, term, sectionNo, professorCode: payload.professorCode ?? null,
+    courseCode, year, term, sectionNo, professorName: profName(payload.professorName),
     ...('aud' in payload ? { aud: audOf(payload) ?? FieldValue.delete() } : {}),   // 보내지 않으면 기존 대상을 그대로 둔다
+    ...('times' in payload ? { sectionTimes: timesOf(payload) } : {}),             // 분반 카드는 시간 전체를 한 번에 저장한다
   }, { merge: true });
   batch.update(CONFIG_APP_REF(), { catalogVersion: FieldValue.increment(1) });
   await batch.commit();
   return { status: 'OK' };
+}
+
+function timesOf(payload) {
+  if (!Array.isArray(payload.times) || payload.times.length > 40) invalid('강의시간 정보가 올바르지 않습니다.');
+  return payload.times.map((t) => {
+    const dayOfWeek = Number(t?.day);
+    const startPeriod = Number(t?.start);
+    const endPeriod = Number(t?.end);
+    if (![dayOfWeek, startPeriod, endPeriod].every(Number.isInteger) || dayOfWeek < 1 || dayOfWeek > 7
+      || startPeriod < 1 || endPeriod < startPeriod || endPeriod > 15) invalid('강의시간 정보가 올바르지 않습니다.');
+    return { dayOfWeek, startPeriod, endPeriod, room: String(t.room ?? '').trim().slice(0, 40) || null };
+  });
 }
 
 async function setSectionTime(uid, payload) {
@@ -414,27 +318,6 @@ async function deleteSectionCascade(courseCode, year, term, sectionNo) {
 //  (courses/semesters cascade deep; periods are RESTRICT-checked; sections/
 //  commonBlocks/sectionTimes are leaves or handled by deleteSectionCascade)
 // =====================================================================
-
-async function deleteProfessorCascade(code) {
-  if (!code) invalid('교수 코드가 필요합니다.');
-  const ref = db.collection('professors').doc(code);
-  const snap = await ref.get();
-  if (!snap.exists) return { status: 'NOT_FOUND' };
-
-  const [sectionsSnap, reviewsSnap, correctionsSnap] = await Promise.all([
-    db.collection('sections').where('professorCode', '==', code).get(),
-    db.collection('reviews').where('professorCode', '==', code).get(),
-    db.collection('corrections').where('professorCode', '==', code).get(),
-  ]);
-  await commitChunked([
-    ...sectionsSnap.docs.map((d) => ({ ref: d.ref, type: 'update', data: { professorCode: null } })), // old: ON DELETE SET NULL
-    ...reviewsSnap.docs.map((d) => ({ ref: d.ref, type: 'update', data: { professorCode: null } })), // old: ON DELETE SET NULL
-    ...correctionsSnap.docs.map((d) => ({ ref: d.ref, type: 'delete' })), // old: ON DELETE CASCADE (target='professor' rows only)
-    { ref, type: 'delete' },
-    { ref: CONFIG_APP_REF(), type: 'update', data: { catalogVersion: FieldValue.increment(1) } },
-  ]);
-  return { status: 'OK' };
-}
 
 async function deleteCourseCascade(code) {
   if (!code) invalid('과목 코드가 필요합니다.');
@@ -530,7 +413,6 @@ async function deleteCatalog(uid, payload) {
   const table = String(payload.table ?? '');
   const key = payload.key ?? {};
   switch (table) {
-    case 'professor': return deleteProfessorCascade(String(key.code ?? ''));
     case 'course': return deleteCourseCascade(String(key.code ?? ''));
     case 'semester': return deleteSemesterCascade(Number(key.year), Number(key.term));
     case 'period': return deletePeriodChecked(Number(key.no));
@@ -573,7 +455,7 @@ async function bulkCatalog(uid, payload) {
       ops.push({
         ref: db.collection('sections').doc(sectionKey(code, se.year, se.term, se.sectionNo)),
         type: 'set',
-        data: { courseCode: code, year: se.year, term: se.term, sectionNo: se.sectionNo, professorCode: se.professorCode ?? null, sectionTimes },
+        data: { courseCode: code, year: se.year, term: se.term, sectionNo: se.sectionNo, professorName: profName(se.professorName), sectionTimes },
       });
     }
     created++;
@@ -609,49 +491,16 @@ async function applyCommonBlocks(uid, payload) {
   return { status: 'OK', blocks: rows.length };
 }
 
-// AI 편람 일괄등록 1단계: 교시 + 교수. 이름→코드 맵을 돌려줘 2단계(과목/분반)가 쓴다.
+// 편람 일괄등록 1단계: 교시.
 async function applySyllabusMeta(uid, payload) {
-  const partial = !!payload.partial;
-  const ops = [];
-
-  for (const pr of (payload.periods ?? [])) {
-    if (pr?.no != null && pr.start && pr.end) {
-      ops.push({ ref: db.collection('periods').doc(String(pr.no)), type: 'set', data: { no: pr.no, startTime: pr.start, endTime: pr.end }, opts: { merge: true } });
-    }
-  }
-
-  const profCodes = {};
-  for (const pf of (payload.professors ?? [])) {
-    const name = String(pf.name ?? '').trim();
-    if (!name) continue;
-    let code = pf.code;
-    if (!code || pf.create) {
-      code = await genCatalogCode('professors', 'P', 6);
-      ops.push({ ref: db.collection('professors').doc(code), type: 'set', data: { name, department: pf.department ?? null } });
-    } else if (pf.update) {
-      if (partial) {
-        // 채울 값이 없으면 아무것도 하지 않는다(기존 값 보존) — old code's `continue`
-        // here also skips the profCodes[name] assignment below; ported exactly.
-        if (!pf.department) continue;
-        const snap = await db.collection('professors').doc(code).get();
-        if (!(snap.exists && !snap.get('department'))) {
-          // 이미 학과가 적혀 있으면 건드리지 않는다(old: q.is('department', null) 필터
-          // 가 0행에 매치해 조용히 아무 일도 안 일어나는 것과 동일 — profCodes 는 채운다).
-        } else {
-          ops.push({ ref: db.collection('professors').doc(code), type: 'update', data: { department: pf.department } });
-        }
-      } else {
-        ops.push({ ref: db.collection('professors').doc(code), type: 'update', data: { department: pf.department ?? null } });
-      }
-    }
-    profCodes[name] = code;
-  }
-
+  const ops = (payload.periods ?? [])
+    .filter((pr) => pr?.no != null && pr.start && pr.end)
+    .map((pr) => ({ ref: db.collection('periods').doc(String(pr.no)), type: 'set', data: { no: pr.no, startTime: pr.start, endTime: pr.end }, opts: { merge: true } }));
   if (ops.length) {
     ops.push({ ref: CONFIG_APP_REF(), type: 'update', data: { catalogVersion: FieldValue.increment(1) } });
     await commitChunked(ops);
   }
-  return { status: 'OK', profCodes };
+  return { status: 'OK' };
 }
 
 // AI 편람 일괄등록 2단계: 과목(병합/신규) + 분반 + 강의시간.
@@ -676,7 +525,7 @@ async function applySyllabusCourses(uid, payload) {
     let code = co.code;
     if (!code || co.create) {
       code = await genCatalogCode('courses', 'C', 7);
-      ops.push({ ref: db.collection('courses').doc(code), type: 'set', data: { name: co.name, department: null } });
+      ops.push({ ref: db.collection('courses').doc(code), type: 'set', data: { name: co.name, department: String(co.department ?? '').trim().slice(0, 40) || null } });
       nC++;
     }
     for (const se of (co.sections ?? [])) {
@@ -690,12 +539,12 @@ async function applySyllabusCourses(uid, payload) {
         if (!snap.exists) {
           ops.push({
             ref: sectionRef, type: 'set',
-            data: { courseCode: code, year, term, sectionNo: se.sectionNo, professorCode: se.professorCode ?? null, sectionTimes: newTimes, ...(audOf(se) ? { aud: audOf(se) } : {}) },
+            data: { courseCode: code, year, term, sectionNo: se.sectionNo, professorName: profName(se.professorName), sectionTimes: newTimes, ...(audOf(se) ? { aud: audOf(se) } : {}) },
           });
         } else {
           const data = snap.data();
           const patch = {};
-          if (!data.professorCode && se.professorCode) patch.professorCode = se.professorCode;
+          if (!data.professorName && profName(se.professorName)) patch.professorName = profName(se.professorName);
           if (!data.aud && audOf(se)) patch.aud = audOf(se);
           const existingTimes = data.sectionTimes ?? [];
           if (existingTimes.length === 0) {
@@ -709,7 +558,7 @@ async function applySyllabusCourses(uid, payload) {
       } else {
         ops.push({
           ref: sectionRef, type: 'set',
-          data: { courseCode: code, year, term, sectionNo: se.sectionNo, professorCode: se.professorCode ?? null, sectionTimes: newTimes, ...(audOf(se) ? { aud: audOf(se) } : {}) },
+          data: { courseCode: code, year, term, sectionNo: se.sectionNo, professorName: profName(se.professorName), sectionTimes: newTimes, ...(audOf(se) ? { aud: audOf(se) } : {}) },
         });
       }
       nS++;
@@ -736,10 +585,6 @@ async function deleteSections(uid, payload) {
 }
 
 export const catalogActions = {
-  add_professor: addProfessor,
-  set_professor: setProfessor,
-  professor_usage: professorUsage,
-  merge_professors: mergeProfessors,
   set_course: setCourse,
   add_course: addCourse,
   set_semester: setSemester,

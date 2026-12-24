@@ -1,15 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { replyToThread, markThreadSeen, threadKeyOf } from '../lib/feedback';
 
-// 한 항목(수정제안/앱문제/신고)의 대화. item.kind ∈ 'correction'|'appReport'|'content'.
+// 한 항목(수정제안/앱문제)의 대화. item.kind ∈ 'correction'|'appReport'.
 // item.thread = { messages:[{seq,who,pid,text,at}], status, outcome } | null.
 // variant: 'sheet' — 부모 높이를 꽉 채우고 스크롤 영역 하나(팝업). 'inline' — 자연 높이, 상한만(페이지 아코디언).
 const REPLY_REF = {
   correction: (it) => ({ correctionId: it.id }),
   appReport: (it) => ({ appReportId: it.id }),
-  content: (it) => ({ contentRef: { type: it.type, id: it.id } }),
 };
-const CHANNEL = { correction: 'correction', appReport: 'app_report', content: 'content_report' };
+const CHANNEL = { correction: 'correction', appReport: 'app_report' };
 const WHO_LABEL = { admin: '관리자', other: '제안자' };
 
 function fmtTime(at) {
@@ -25,16 +24,11 @@ function fmtTime(at) {
 
 // 배포 이전에 스레드 없이 처리된 건 한 줄 표시.
 function legacyLine(item) {
+  if (item.locked) return '본인 확인을 할 수 없는 접수라 내용을 보여 드리지 않아요. 필요하면 새로 접수해 주세요.';
   if (item.kind === 'correction') {
     if (item.status === 'applied') return item.autoApplied ? '여러 명이 같은 제안을 해서 자동 반영됐어요.' : '제안이 반영됐어요.';
     if (item.status === 'rejected') return item.reply ? item.reply : '검토했지만 이번엔 반영하지 않았어요.';
     if (item.status === 'resolved') return '확인 후 처리했어요.';
-    return null;
-  }
-  if (item.kind === 'content') {
-    if (item.outcome === 'removed') return '신고하신 내용이 삭제 조치됐어요.';
-    if (item.outcome === 'edited') return '신고하신 내용이 수정 조치됐어요.';
-    if (item.outcome === 'kept') return item.note ? `검토 결과 유지됩니다 — ${item.note}` : '검토 결과 유지됩니다.';
     return null;
   }
   if (item.kind === 'appReport') return item.reply || null;

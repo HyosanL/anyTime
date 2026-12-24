@@ -7,7 +7,7 @@ import '../styles/feedback.css';
 // 한 번 열리면 그 세션 동안 항목 목록은 고정 — 답장해도 사라지거나 재배치되지 않는다.
 
 const KIND_TITLE = {
-  correction: '수정 제안', content: '신고', appReport: '앱 문제',
+  correction: '수정 제안', appReport: '앱 문제',
 };
 
 function hasNewAdmin(item, seenT) {
@@ -20,7 +20,6 @@ function hasNewAdmin(item, seenT) {
 function toItems(f) {
   return [
     ...(f.corrections || []).map((c) => ({ ...c, kind: 'correction', title: c.summary || c.label || '수정 제안' })),
-    ...(f.contentReports || []).map((c) => ({ ...c, kind: 'content', title: c.type === 'board_post' ? '게시글 신고' : c.type === 'review' ? '강의평 신고' : '메모 신고' })),
     ...(f.appReports || []).map((a) => ({ ...a, kind: 'appReport', title: a.summary || a.text || '앱 문제' })),
   ];
 }
@@ -30,7 +29,6 @@ function preview(item) {
   if (last) return `${last.who === 'me' ? '나' : last.who === 'admin' ? '관리자' : '제안자'}: ${last.text}`;
   if (item.kind === 'correction' && item.status === 'applied') return '제안이 반영됐어요';
   if (item.kind === 'correction' && item.status === 'rejected') return item.reply || '이번엔 반영하지 않았어요';
-  if (item.kind === 'content' && item.outcome) return { removed: '삭제 조치했어요', edited: '수정 조치했어요', kept: '검토 결과 유지돼요' }[item.outcome];
   if (item.kind === 'appReport' && item.reply) return item.reply;
   return '';
 }
@@ -50,7 +48,6 @@ export default function FeedbackPopup() {
         if (item.thread) return false;
         const key = threadKeyOf(item);
         if (item.kind === 'correction') return ['applied', 'rejected', 'resolved'].includes(item.status) && !seen.has(key);
-        if (item.kind === 'content') return !!item.outcome && !seen.has(key);
         if (item.kind === 'appReport') return !!item.reply && !seen.has(key);
         return false;
       });

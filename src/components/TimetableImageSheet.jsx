@@ -190,7 +190,7 @@ export default function TimetableImageSheet({ mine, periods, customClasses, comm
     if (!cv || !g) return;
     const q = Math.min(window.devicePixelRatio || 1, 2);
     if (isWall) {
-      const h = Math.round(0.54 * window.innerHeight * q);
+      const h = Math.round(0.44 * window.innerHeight * q);
       const w = Math.round(h * dims.w / dims.h);
       cv.width = w; cv.height = h;
       cv.style.width = `${Math.round(w / q)}px`;
@@ -484,13 +484,6 @@ export default function TimetableImageSheet({ mine, periods, customClasses, comm
               <p className="tti-hint">시간표가 비어 있어요.</p>
             )}
           </div>
-          {isWall && hasGrid && (
-            <p className="tti-hint">
-              {photo
-                ? '시간표 영역을 드래그하면 시간표, 바깥을 드래그하면 사진이 움직여요'
-                : '드래그·핀치로 시간표 배치 · 가운데에서 살짝 붙어요'}
-            </p>
-          )}
 
           {isWall && (
             <>

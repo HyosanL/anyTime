@@ -1,21 +1,20 @@
 import { pushSupported, pushRegistration } from './push';
 import { callFn } from './functions';
+import { auth } from '../firebase';
 
-// 제안·신고 결과 회신 — 익명 유지. 서버는 제출자를 모르고, 이 기기가 자기 제안 ID·신고
-// 콘텐츠 참조를 쥐고 결과를 조회한다. 설계:
+// 제안·문제 신고 결과 회신 — 익명 유지. 서버는 제출자를 모르고, 이 기기가 자기 접수 ID를
+// 쥐고 결과를 조회한다. 설계:
 // docs/superpowers/specs/2026-09-03-feedback-corrections-reports-design.md
 const MINE_KEY = 'feedback:mine';   // { appReport: [{id,summary,at}], correction: [{id,summary,at}] }
-const SEEN_KEY = 'feedback:seen';   // ["appReport:<id>", "correction:<id>", "content:<type>_<id>"]
+const SEEN_KEY = 'feedback:seen';   // ["appReport:<id>", "correction:<id>"]
 const TSEEN_KEY = 'feedback:threadSeen'; // { "<threadKey>": <lastSeenSeq> }
-const REACTED_KEY = 'bb-reacted';   // reactions.js 와 공유 — 신고한 콘텐츠 추적
 const MAX = 30;
 
 // 스레드별 "여기까지 읽음" seq. 서버 threadId 는 클라가 모르지만 채널+ref 로 안정적인
-// 로컬 키를 만든다(이 기기 안에서만 쓴다). item.kind ∈ 'correction'|'appReport'|'content'.
+// 로컬 키를 만든다(이 기기 안에서만 쓴다). item.kind ∈ 'correction'|'appReport'.
 export function threadKeyOf(item) {
   if (item.kind === 'correction') return `correction:${item.id}`;
   if (item.kind === 'appReport') return `appReport:${item.id}`;
-  if (item.kind === 'content') return `content:${item.type}_${item.id}`;
   return null;
 }
 export function readThreadSeen() { return readObj(TSEEN_KEY, {}); }
@@ -39,6 +38,12 @@ function readObj(key, fb) {
 function writeObj(key, v) { try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* ignore */ } }
 function readArr(key) { const v = readObj(key, []); return Array.isArray(v) ? v : []; }
 
+// 앱 문제의 본인 확인용 비밀값. 서버에는 해시만 남아 누가 냈는지 계산할 수 없다.
+// 계정별로 보관해 같은 기기의 다른 계정은 열지 못한다.
+const secretsKey = () => `feedback:secrets:${auth.currentUser?.uid ?? ''}`;
+const readSecrets = () => readObj(secretsKey(), {});
+const newSecret = () => Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, '0')).join('');
+
 function readMineAll() {
   const o = readObj(MINE_KEY, {});
   return { appReport: Array.isArray(o.appReport) ? o.appReport : [], correction: Array.isArray(o.correction) ? o.correction : [] };
@@ -61,21 +66,6 @@ export function markSeen(keys) {
   writeObj(SEEN_KEY, [...set].slice(-200));
 }
 
-// bb-reacted 에서 report:true 인 콘텐츠 → getMyFeedback 이 이해하는 {type,id}.
-// reactions.js scope: post|review|memo  →  deletedContent.type: board_post|review|class_memo
-const SCOPE_TO_TYPE = { post: 'board_post', review: 'review', memo: 'class_memo' };
-function reportedContentRefs() {
-  const all = readObj(REACTED_KEY, {});
-  const out = [];
-  for (const [k, v] of Object.entries(all)) {
-    if (!v || v.report !== true) continue;
-    const [scope, ...rest] = k.split(':');
-    const type = SCOPE_TO_TYPE[scope];
-    if (type && rest.length) out.push({ type, id: rest.join(':') });
-  }
-  return out.slice(0, MAX);
-}
-
 async function currentEndpoint() {
   try {
     if (!pushSupported()) return null;
@@ -87,8 +77,13 @@ async function currentEndpoint() {
 
 export async function submitAppReport({ text, notifyReply = false }) {
   const endpoint = notifyReply === true ? await currentEndpoint() : null;
-  const r = await callFn('submitAppReport', { text, ...(endpoint ? { notifyReply: true, endpoint } : {}) });
-  if (r.ok && r.data?.id) recordSubmission('appReport', { id: r.data.id, summary: String(text).slice(0, 200) });
+  const secret = newSecret();
+  const key = secretsKey();
+  const r = await callFn('submitAppReport', { text, secret, ...(endpoint ? { notifyReply: true, endpoint } : {}) });
+  if (r.ok && r.data?.id) {
+    writeObj(key, Object.fromEntries([...Object.entries(readObj(key, {})), [r.data.id, secret]].slice(-MAX)));
+    recordSubmission('appReport', { id: r.data.id, summary: String(text).slice(0, 200) });
+  }
   return { ok: r.ok, id: r.data?.id, message: r.message };
 }
 
@@ -104,14 +99,12 @@ export async function fetchMyAppReports() {
   return (await fetchFeedback()).appReports;
 }
 
-// 콘텐츠 신고 CF 호출 시 현재 푸시 endpoint 를 함께 실어 스레드 알림을 받게 한다.
-export async function pushEndpoint() { return currentEndpoint(); }
-
-// 스레드 답장 — 익명. ref: {correctionId} | {appReportId} | {contentRef:{type,id}}
+// 스레드 답장 — 익명. ref: {correctionId} | {appReportId}
 export async function replyToThread(channel, ref, text) {
   const endpoint = channel === 'app_report' ? null : await currentEndpoint();
+  const secret = channel === 'app_report' ? readSecrets()[ref.appReportId] : null;
   const r = await callFn('replyFeedbackThread', {
-    channel, text, ...ref, ...(endpoint ? { endpoint } : {}),
+    channel, text, ...ref, ...(secret ? { secret } : {}), ...(endpoint ? { endpoint } : {}),
   });
   return { ok: r.ok, status: r.status };
 }
@@ -126,26 +119,23 @@ export function unreadCount(feedback) {
     const t = item.thread;
     const newAdmin = t && lastAdminSeq(t) > (seenT[key] ?? 0);
     const newOutcome = (t && t.status === 'closed' && !seen.has(key))
-      || (item.kind === 'correction' && !t && ['applied', 'rejected', 'resolved'].includes(item.status) && !seen.has(key))
-      || (item.kind === 'content' && !t && item.outcome && !seen.has(key));
+      || (item.kind === 'correction' && !t && ['applied', 'rejected', 'resolved'].includes(item.status) && !seen.has(key));
     if (newAdmin || newOutcome) n += 1;
   };
   (feedback.corrections || []).forEach((c) => scan({ ...c, kind: 'correction' }));
   (feedback.appReports || []).forEach((a) => scan({ ...a, kind: 'appReport' }));
-  (feedback.contentReports || []).forEach((c) => scan({ ...c, kind: 'content' }));
   return n;
 }
 
 export async function fetchFeedback() {
   const mine = readMineAll();
-  const contentReports = reportedContentRefs();
-  const empty = { appReports: [], corrections: [], contentReports: [] };
-  if (!mine.appReport.length && !mine.correction.length && !contentReports.length) return empty;
+  const empty = { appReports: [], corrections: [] };
+  if (!mine.appReport.length && !mine.correction.length) return empty;
 
   const r = await callFn('getMyFeedback', {
     appReportIds: mine.appReport.map((m) => m.id),
+    appSecrets: readSecrets(),
     correctionIds: mine.correction.map((m) => m.id),
-    contentReports,
   });
   if (!r.ok) return empty;
 
@@ -160,6 +150,5 @@ export async function fetchFeedback() {
   return {
     appReports: appReports.map((i) => ({ ...i, summary: i.text || sumOf('appReport', i.id) })),
     corrections: corrections.map((i) => ({ ...i, summary: sumOf('correction', i.id) || i.label || '수정 제안' })),
-    contentReports: r.data?.contentReports ?? [],
   };
 }

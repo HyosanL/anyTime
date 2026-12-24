@@ -1,4 +1,5 @@
 import UIKit
+import BackgroundTasks
 import UserNotifications
 import WidgetKit
 import Capacitor
@@ -22,6 +23,14 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         let center = UNUserNotificationCenter.current()
         center.removePendingNotificationRequests(withIdentifiers: ["anytime.next.class"])
         center.removeDeliveredNotifications(withIdentifiers: ["anytime.next.class", "schedule-change"])
+        // 수업 경계에 실시간 현황을 고치도록 iOS 에 부탁한다. 실행 시각은 보장되지 않는다.
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: "app.rokafa.anytime.live", using: .main) { task in
+            guard #available(iOS 16.2, *) else { return task.setTaskCompleted(success: true) }
+            Task { @MainActor in
+                await LiveClass.sync()
+                task.setTaskCompleted(success: true)
+            }
+        }
         return true
     }
 

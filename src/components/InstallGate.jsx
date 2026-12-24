@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { useLocation } from 'react-router-dom';
 import { isNative } from '../lib/native';
 
 // =====================================================================
@@ -62,12 +61,8 @@ export default function InstallGate({ children }) {
   const [installed, setInstalled] = useState(false);
   const [installedApp, setInstalledApp] = useState(false); // 이미 설치된 WebAPK 감지됨
 
-  // 설치 여부는 세션 동안 불변(standalone 은 실행 방식). 앱 소개(/about)만 게이트 예외 —
-  // 설치할지 말지 판단하려고 보는 화면인데 설치 안내로 막으면 순서가 뒤집힌다.
-  // 데이터를 부르지 않는 정적 화면이라 안전하다.
-  const { pathname } = useLocation();
-  const gated = !import.meta.env.DEV && isMobile() && !isStandalone()
-    && pathname !== '/about';
+  // 설치 여부는 세션 동안 불변(standalone 은 실행 방식).
+  const gated = !import.meta.env.DEV && isMobile() && !isStandalone();
 
   useEffect(() => {
     if (!gated) return;

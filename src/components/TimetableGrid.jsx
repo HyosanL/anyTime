@@ -13,7 +13,7 @@ const clock = minutes => `${pad2(Math.floor(minutes / 60))}:${pad2(minutes % 60)
 // showProfessor = 칸에 교수명을 함께 적는다. 교수 상세(한 교수의 담당 시간표)에서는
 //   모든 칸이 같은 이름이라 잡음일 뿐이므로 끈다.
 // readOnly = 읽기 전용(친구 시간표 보기). 링크·삭제/숨기기 없이 그림만 보여준다.
-function TimetableGrid({ mine = [], periods = [], customClasses = [], commonBlocks = [], conflictCells = null, showProfessor = true, readOnly = false, dayHead, onSelect, onDeleteCustom, onHideBlock }) {
+function TimetableGrid({ mine = [], periods = [], customClasses = [], commonBlocks = [], conflictCells = null, showProfessor = true, readOnly = false, tableLabel = '주간 시간표', dayHead, onSelect, onDeleteCustom, onDeleteSection, onHideBlock }) {
   // 사용자가 고른 색 테마 — 바뀌면(다른 화면·시트에서) 이벤트로 여기까지 와서 격자를 재채색한다.
   // prev(리비전)는 '직접설정' 색을 편집했을 때처럼 키는 'custom' 그대로인 채 내용만 바뀐 경우의 재계산 신호.
   const [pkey, , prev] = usePalette();
@@ -37,6 +37,44 @@ function TimetableGrid({ mine = [], periods = [], customClasses = [], commonBloc
   useEffect(() => { if (open && !available) setOpen(null); }, [open, available]);
   const closePanel = () => { setOpen(null); triggerRef.current?.focus(); };
 
+  const wrapRef = useRef(null);
+  const [scrollable, setScrollable] = useState(false);
+  useEffect(() => {
+    const wrap = wrapRef.current;
+    if (!wrap) return;
+    const measure = () => setScrollable(wrap.scrollWidth > wrap.clientWidth);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(wrap);
+    observer.observe(wrap.querySelector('table'));
+    return () => observer.disconnect();
+  }, [grid.empty]);
+
+  // 브라우저 기본 Tab 이동은 칸 일부만 보여도 스크롤을 생략한다.
+  function revealCell(event) {
+    const wrap = event.currentTarget;
+    if (event.target === wrap || !event.target.matches(':focus-visible')) return;
+    const cell = event.target.getBoundingClientRect();
+    const left = wrap.querySelector('.tt-corner').getBoundingClientRect().right;
+    const right = wrap.getBoundingClientRect().right;
+    if (cell.left < left) wrap.scrollLeft += Math.floor(cell.left - left) - 3;
+    else if (cell.right > right) wrap.scrollLeft += Math.ceil(cell.right - right) + 3;
+  }
+
+  function scrollWeek(event) {
+    if (event.target !== event.currentTarget || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const wrap = event.currentTarget;
+    const step = wrap.querySelector('thead th[scope="col"]').getBoundingClientRect().width + 3;
+    switch (event.key) {
+      case 'ArrowLeft': wrap.scrollLeft -= step; break;
+      case 'ArrowRight': wrap.scrollLeft += step; break;
+      case 'Home': wrap.scrollLeft = 0; break;
+      case 'End': wrap.scrollLeft = wrap.scrollWidth; break;
+      default: return;
+    }
+    event.preventDefault();
+  }
+
   if (grid.empty) {
     return (
       <div className="empty tt-empty">
@@ -44,30 +82,35 @@ function TimetableGrid({ mine = [], periods = [], customClasses = [], commonBloc
         <p className="muted">수업을 검색해 시간표에 추가해 보세요.</p>
         <Link to="/search" className="btn btn-primary tt-empty-cta">강의 검색하기</Link>
         <Link to="/wizard" className="link-btn tt-empty-wiz">마법사로 한 번에 짜기</Link>
-        <p className="tt-empty-hint">DB에 없는 수업은 아래 ‘직접 추가’로 넣을 수 있어요.</p>
       </div>
     );
   }
 
   const { days, hours, periodNoByHour, cells } = grid;
-  const hasMultiple = Object.values(cells).some(cell => cell.entries.length > 1);
-
   return (
     <>
-    <div className="tt-wrap">
-      <table className="tt" style={hasMultiple ? { minWidth: `calc(max(30px, 1.875rem) + ${5 + days.length * 53}px)` } : undefined}>
+    <div
+      ref={wrapRef}
+      className={scrollable ? 'tt-wrap is-scrollable' : 'tt-wrap'}
+      role={scrollable ? 'region' : undefined}
+      aria-label={scrollable ? '요일별 가로 스크롤' : undefined}
+      tabIndex={scrollable ? 0 : undefined}
+      onKeyDown={scrollable ? scrollWeek : undefined}
+      onFocus={scrollable ? revealCell : undefined}
+    >
+      <table className="tt" aria-label={tableLabel} style={{ '--tt-days': days.length }}>
         <thead>
           <tr>
             <th className="tt-corner" />
             {days.map((d) => (
-              <th key={d}>{dayHead ? dayHead(d) : dayLabel(d)}</th>
+              <th key={d} scope="col">{dayHead ? dayHead(d) : dayLabel(d)}</th>
             ))}
           </tr>
         </thead>
         <tbody>
           {hours.map((h) => (
             <tr key={h}>
-              <th className="tt-hour">
+              <th className="tt-hour" scope="row" aria-label={periodNoByHour[h] == null ? h + '시' : h + '시 ' + periodNoByHour[h] + '교시'}>
                 {periodNoByHour[h] != null && <span className="tt-period">{periodNoByHour[h]}</span>}
                 <span className="tt-h">{pad2(h)}</span>
               </th>
@@ -137,17 +180,18 @@ function TimetableGrid({ mine = [], periods = [], customClasses = [], commonBloc
                           <span className="tt-course">{c.title}</span>
                           {c.meta && <span className="tt-meta">{c.meta}</span>}
                         </button>
-                      ) : readOnly ? (
+                      ) : onDeleteSection ? (
+                        <button type="button" className="tt-cell tt-cell-class" title={[c.title, c.meta].filter(Boolean).join(' · ')}
+                          onClick={() => onDeleteSection(c.section, c.title)}>
+                          <span className="tt-course">{c.title}</span>
+                          {c.meta && <span className="tt-meta">{c.meta}</span>}
+                        </button>
+                      ) : (
+                        /* 칸이 좁아 강의실·교수명은 말줄임될 수 있다 — 전체 문구는 title 로 남긴다 */
                         <div className="tt-cell tt-readonly" title={[c.title, c.meta].filter(Boolean).join(' · ')}>
                           <span className="tt-course">{c.title}</span>
                           {c.meta && <span className="tt-meta">{c.meta}</span>}
                         </div>
-                      ) : (
-                        /* 칸이 좁아 강의실·교수명은 말줄임될 수 있다 — 전체 문구는 title 로 남긴다 */
-                        <Link className="tt-cell" to={c.memoTo} title={`${[c.title, c.meta].filter(Boolean).join(' · ')} — 수업 메모`}>
-                          <span className="tt-course">{c.title}</span>
-                          {c.meta && <span className="tt-meta">{c.meta}</span>}
-                        </Link>
                       ))}
                   </td>
                 );
@@ -173,7 +217,7 @@ function TimetableGrid({ mine = [], periods = [], customClasses = [], commonBloc
         {openCell.hasOverlap && <p className="tt-multi-note" role="status">시간이 실제로 겹치는 수업이 있어요.</p>}
         <ul className="tt-multi-list">
           {openEntries.map((e, i) => (
-            <li key={`${e.memoTo || e.id || e.title}-${i}`} className="tt-multi-item">
+            <li key={`${e.id || e.title}-${i}`} className="tt-multi-item">
               <span className="tt-multi-dot" style={{ background: e.color }} aria-hidden="true" />
               <span className="tt-multi-txt">
                 <span className="tt-multi-title">{e.title}</span>
@@ -184,8 +228,8 @@ function TimetableGrid({ mine = [], periods = [], customClasses = [], commonBloc
                 !readOnly && onDeleteCustom && <button type="button" className="link-btn tt-op-del" onClick={() => onDeleteCustom?.(e.id, e.title)}>삭제</button>
               ) : onSelect ? (
                 <button type="button" className="link-btn" onClick={() => onSelect(e.time)}>선택</button>
-              ) : !readOnly && e.memoTo ? (
-                <Link className="link-btn" to={e.memoTo}>수업 메모</Link>
+              ) : onDeleteSection ? (
+                <button type="button" className="link-btn tt-op-del" onClick={() => onDeleteSection(e.section, e.title)}>삭제</button>
               ) : null}
             </li>
           ))}

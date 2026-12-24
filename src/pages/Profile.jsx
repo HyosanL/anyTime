@@ -1,38 +1,150 @@
-import { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
-import { featureByKey, unlockedFeatures } from '../lib/featureCodes';
+import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useAuthContext } from '../contexts/AuthContext';
-import useBoardVisible from '../hooks/useBoardVisible';
-import { changePassword, deleteAccount, redeemCode, normalizeCode, CODE_INPUT_PROPS } from '../lib/auth';
-import { pushSupported, pushEnabled, enablePush, disablePush, hotAlertsOn, setHotAlerts, getDnd, setDnd, sendServerTestPush } from '../lib/push';
+import { changePassword, deleteAccount } from '../lib/auth';
+import { sessionGuard, pushSupported, pushEnabled, enablePush, disablePush, getDnd, setDnd, sendServerTestPush } from '../lib/push';
 import { NEXT_CLASS_LEADS, getLead, setLeadPref, syncNextClassAlerts } from '../lib/nextClass';
 import { briefOn, setBriefOn, getBriefTime, setBriefTime, syncDailyBrief } from '../lib/dailyBrief';
-import Badge, { badgeOf } from '../components/Badge';
+import { isNative, lastWidgetNotice, hasSchedulePanel, schedulePanelEnabled, setSchedulePanel, readWidgetMode, setWidgetMode, syncWidgetPause } from '../lib/native';
+import { dayOf, getPause, setPause } from '../lib/nativeSchedule';
 import ThemeToggle from '../components/ThemeToggle';
 import BackButton from '../components/BackButton';
 
-const TIERS = [
-  { key: 'bronze', label: '브론즈', min: 0 },
-  { key: 'silver', label: '실버', min: 20 },
-  { key: 'gold', label: '골드', min: 100 },
-  { key: 'rainbow', label: '레인보우', min: 200 },
-];
+// 설정 화면의 한 묶음과 켜고 끄는 한 줄.
+const Group = ({ title, foot, children, className = '' }) => (
+  <section className={`set ${className}`}>
+    {title && <h3 className="set-title">{title}</h3>}
+    <div className="set-group">{children}</div>
+    {foot && <p className="set-foot">{foot}</p>}
+  </section>
+);
+const Switch = ({ label, sub, ...input }) => (
+  <label className="set-row">
+    <span className="set-label">{label}{sub && <small>{sub}</small>}</span>
+    <input type="checkbox" role="switch" className="switch" {...input} />
+  </label>
+);
+const More = ({ label, value, children, className = '' }) => (
+  <details className={`set-more ${className}`}>
+    <summary className="set-row"><span className="set-label">{label}</span>{value && <span className="set-value">{value}</span>}</summary>
+    <div className="set-body">{children}</div>
+  </details>
+);
+
+function WidgetSettings() {
+  const [storage, setStorage] = useState(lastWidgetNotice);
+  useEffect(() => {
+    const read = () => setStorage(lastWidgetNotice());
+    document.addEventListener('anytime:widget-status', read);
+    read();
+    return () => document.removeEventListener('anytime:widget-status', read);
+  }, []);
+  const [enabled, setEnabled] = useState(null);
+  const [attempt, setAttempt] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState('');
+  useEffect(() => {
+    if (!hasSchedulePanel) return;
+    let active = true;
+    schedulePanelEnabled().then(value => { if (active) setEnabled(value); })
+      .catch(() => { if (active) setNote('설정을 읽지 못했어요. 다시 시도해 주세요.'); });
+    return () => { active = false; };
+  }, [attempt]);
+
+  // 위젯 표시 종류(수업/시험) — 이 기기의 모든 홈 위젯에 공통이다. 알림·알림창 설정과는 별개.
+  const [mode, setMode] = useState(null);
+  const [modeAttempt, setModeAttempt] = useState(0);
+  const [modeBusy, setModeBusy] = useState(false);
+  const [modeNote, setModeNote] = useState('');
+  useEffect(() => {
+    let active = true;
+    readWidgetMode().then(value => { if (active) setMode(value); })
+      .catch(() => { if (active) setModeNote('위젯 표시 설정을 읽지 못했어요.'); });
+    return () => { active = false; };
+  }, [modeAttempt]);
+
+  async function pickMode(next) {
+    if (mode === null) { setModeNote(''); setModeAttempt(n => n + 1); return; }
+    if (next === mode || modeBusy) return;
+    const valid = sessionGuard();
+    setModeBusy(true);
+    setModeNote('');
+    try {
+      const saved = await setWidgetMode(next, valid);
+      if (!valid()) return;
+      if (saved) {
+        setMode(next);
+      } else setModeNote('위젯 표시를 바꾸지 못했어요. 다시 시도해 주세요.');
+    } catch {
+      setModeNote('위젯 표시를 바꾸지 못했어요. 다시 시도해 주세요.');
+    } finally { setModeBusy(false); }
+  }
+
+  async function toggle() {
+    if (enabled === null) { setNote(''); setAttempt(n => n + 1); return; }
+    const valid = sessionGuard();
+    setBusy(true);
+    setNote('');
+    try {
+      const saved = await setSchedulePanel(!enabled, valid);
+      if (!valid()) return;
+      if (saved) {
+        setEnabled(!enabled);
+      } else setNote('기기 설정에서 애타의 알림과 실시간 현황을 허용해 주세요.');
+    } catch {
+      setNote('설정을 바꾸지 못했어요. 다시 시도해 주세요.');
+    } finally { setBusy(false); }
+  }
+
+  return (
+    <Group title="홈 화면 위젯">
+      <div className="set-block">
+        <div className="exam-switch" role="group" aria-label="위젯에 표시할 일정 종류">
+          {[['auto', '자동'], ['classes', '수업'], ['exams', '시험']].map(([key, label]) => (
+            <button key={key} type="button" aria-pressed={mode === key}
+              disabled={modeBusy || (mode === null && !modeNote)} onClick={() => pickMode(key)}>
+              {label}
+            </button>
+          ))}
+        </div>
+        <p role="status" className="set-note">{modeNote}</p>
+        <p className="set-note" role="status">{storage.includes('못했') ? storage : ''}</p>
+      </div>
+      {hasSchedulePanel && (
+        <>
+          <Switch label="실시간 수업 알림"
+            checked={!!enabled} disabled={busy || (enabled === null && !note)} onChange={toggle} />
+          {note && <p role="status" className="set-note set-pad">{note}</p>}
+        </>
+      )}
+    </Group>
+  );
+}
 
 // 푸시 알림 설정(기기별). 익명 유지: 서버엔 이 기기의 구독 endpoint 만 등록되고
 // 계정과 연결되지 않는다. 지원 안 되는 환경(사파리 탭 등)엔 설치 안내를 보여준다.
 function PushSettings() {
-  const board = useBoardVisible();
   const supported = pushSupported();
   const [on, setOn] = useState(() => pushEnabled());
-  const [hot, setHot] = useState(() => hotAlertsOn());
   const [dnd, setDndState] = useState(() => getDnd());
   const [lead, setLeadState] = useState(() => getLead());
   const [brief, setBrief] = useState(() => briefOn());
+  const [pause, setPauseState] = useState(() => getPause());
   const [briefTime, setBriefTimeState] = useState(() => getBriefTime());
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const [testMsg, setTestMsg] = useState('');
   const [testBusy, setTestBusy] = useState(false);
+  const [received, setReceived] = useState('');
+  useEffect(() => {
+    if (!isNative || !on) return;
+    const valid = sessionGuard(true);
+    const receipt = () => {
+      if (valid()) setReceived(new Date().toLocaleTimeString('ko-KR') + ' · 이 기기에서 원격 테스트 알림을 받았어요.');
+    };
+    document.addEventListener('anytime:remote-test', receipt);
+    return () => document.removeEventListener('anytime:remote-test', receipt);
+  }, [on]);
 
   // 다음 수업 알림 리드타임 변경 — 로컬 저장 후 스케줄을 재계산해 서버(발동 시각만)·
   // 기기 Cache(내용)에 반영한다. 실패는 다음 앱 실행 때 App.jsx PushSync 가 재시도.
@@ -62,6 +174,17 @@ function PushSettings() {
     setDnd(next).catch(() => {});
   }
 
+  // 방해금지 기간 — 저장한 뒤 예약 알림·실시간 현황·SW 설정을 다시 맞춘다.
+  function updatePause(next) {
+    if (next && next.to < next.from) next = { ...next, to: next.from };
+    setPauseState(next);
+    setPause(next);
+    syncNextClassAlerts({ force: true }).catch(() => {});
+    syncDailyBrief({ force: true }).catch(() => {});
+    syncWidgetPause(sessionGuard()).catch(() => {});
+    if (!isNative) setDnd({}).catch(() => {});
+  }
+
   // 실기기 푸시 테스트 4종 — 모두 실제 푸시와 같은 경로(서버 발송 → 푸시서비스 → SW)를 탄다.
   // 성공이면 예전처럼 담백한 문구, 실패면 구독 만료/거부/네트워크를 그대로 안내한다.
   const TEST_LABEL = {
@@ -72,6 +195,8 @@ function PushSettings() {
   };
 
   function testResultMessage(kind, r) {
+    if (r.status === 'REGISTRATION') return '원격 알림을 서버에 등록하지 못했어요. 기기 수업 알림은 따로 작동해요.';
+    if (r.status === 'OK' && isNative && ['plain', 'quiet'].includes(kind)) return '푸시 서비스가 요청을 접수했어요. 기기 수신은 별도로 확인해 주세요.';
     if (r.status === 'OK') return TEST_LABEL[kind];
     if (r.status === 'NO_SUB') return '이 기기의 푸시 구독을 찾을 수 없어요. 푸시를 껐다 켜 주세요.';
     if (r.status === 'GONE') return '푸시 구독이 만료됐어요. 푸시를 껐다 켠 뒤 다시 시도해 주세요.';
@@ -83,11 +208,15 @@ function PushSettings() {
   }
 
   async function runTest(kind) {
+    const valid = sessionGuard(true);
+    setReceived('');
     setTestMsg('');
     setTestBusy(true);
     try {
       const r = await sendServerTestPush(kind);
-      setTestMsg(testResultMessage(kind, r));
+      if (valid()) setTestMsg(testResultMessage(kind, r));
+    } catch {
+      if (valid()) setTestMsg('알림을 확인하지 못했어요. 기기 알림 설정과 연결을 확인해 주세요.');
     } finally {
       setTestBusy(false);
     }
@@ -107,168 +236,94 @@ function PushSettings() {
     setBusy(false);
   }
 
-  function toggleHot(e) {
-    const v = e.target.checked;
-    setHot(v);
-    setHotAlerts(v).catch(() => {});
+  if (!supported) {
+    return (
+      <Group title="알림">
+        <p className="set-note set-pad">홈 화면에 설치하면 알림을 받을 수 있어요. (아이폰: Safari 공유 → 홈 화면에 추가)</p>
+      </Group>
+    );
   }
 
   return (
-    <section className="card account-sec">
-      <h3 className="account-sec-title">푸시 알림</h3>
-      {!supported ? (
-        <p className="account-note">
-          홈 화면에 설치하면 알림을 받을 수 있어요. (아이폰: Safari 공유 → 홈 화면에 추가)
-        </p>
-      ) : (
-        <>
-          <p className="account-note">
-            {board ? '내 글·댓글에 새 댓글이 달리면 알려드려요. ' : '수업 알림을 보내드려요. '}브라우저 구독 정보를 서버에 등록합니다. 알림을 끄거나 로그아웃하면 이 기기의 구독 해제를 요청합니다. 거부해도 시간표를 볼 수 있습니다.
-          </p>
-          <button className={on ? 'btn-danger-soft btn-block' : 'btn-add btn-block'} onClick={toggle} disabled={busy}>
-            {on ? '푸시 알림 끄기' : '푸시 알림 켜기'}
-          </button>
-          {on && (
+    <>
+      <Group title="알림">
+        <Switch label="알림 받기" checked={on} onChange={toggle} disabled={busy} />
+        {msg && <p role="status" className="account-msg set-pad">{msg}</p>}
+      </Group>
+
+      {(on || isNative) && (
+        <Group title="방해금지">
+          {!isNative && (
             <>
-              {board && (
-                <label className="account-note" style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8 }}>
-                  <input type="checkbox" checked={hot} onChange={toggleHot} />
-                  HOT 승격 게시글 알림 받기
-                </label>
-              )}
-
-              <label className="account-note" style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8 }}>
-                <input type="checkbox" checked={dnd.on} onChange={(e) => updateDnd({ on: e.target.checked })} />
-                방해금지 시간 (이 시간엔 소리·진동 없이 조용히)
-              </label>
+              <Switch label="방해금지 시간" checked={dnd.on} onChange={(e) => updateDnd({ on: e.target.checked })} />
               {dnd.on && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 6, marginLeft: 22 }}>
-                  <label className="account-note" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                    시작 <input type="time" value={dnd.start} onChange={(e) => updateDnd({ start: e.target.value })} />
-                  </label>
-                  <label className="account-note" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                    종료 <input type="time" value={dnd.end} onChange={(e) => updateDnd({ end: e.target.value })} />
-                  </label>
-                </div>
+                <>
+                  <label className="set-row"><span className="set-label">시작</span>
+                    <input type="time" value={dnd.start} onChange={(e) => updateDnd({ start: e.target.value })} /></label>
+                  <label className="set-row"><span className="set-label">종료</span>
+                    <input type="time" value={dnd.end} onChange={(e) => updateDnd({ end: e.target.value })} /></label>
+                </>
               )}
-              {dnd.on && (
-                <p className="account-note" style={{ marginTop: 6 }}>
-                  이 시간대엔 소리·진동 없이 알림센터로만 조용히 도착해요.
-                </p>
-              )}
-
-              <div className="account-note" style={{ marginTop: 12 }}>
-                <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <input type="checkbox" checked={brief} onChange={toggleBrief} />
-                  오늘 수업 요약 <span className="muted">(다음 수업 알림과 별개 · 방해금지 무시)</span>
-                </label>
-                {brief && (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 6, marginLeft: 22 }}>
-                    발송 시각 <input type="time" step="300" value={briefTime} onChange={(e) => changeBriefTime(e.target.value)} />
-                  </div>
-                )}
-                <p className="account-note" style={{ marginTop: 6 }}>
-                  매일 지정 시각에 그날 수업을 요약해 드려요. 수업 없는 날은 오지 않아요.
-                </p>
-              </div>
-
-              <div className="account-note" style={{ marginTop: 12 }}>
-                <div style={{ marginBottom: 5 }}>⏰ 다음 수업 알림 <span className="muted">(확정 시간표 기준 · 방해금지 무시)</span></div>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                  {NEXT_CLASS_LEADS.map((n) => (
-                    <button
-                      key={n}
-                      type="button"
-                      className={n === lead ? 'btn-add btn-sm' : 'btn-ghost btn-sm'}
-                      onClick={() => changeLead(n)}
-                    >
-                      {n === 0 ? '끄기' : `${n}분 전`}
-                    </button>
-                  ))}
-                </div>
-                <p className="account-note" style={{ marginTop: 6 }}>
-                  수업 시작 전 과목·강의실을 알려드려요. 과목·강의실은 서버에 저장되지 않아요.
-                </p>
-              </div>
-
-              <details className="account-test">
-                <summary>알림 테스트</summary>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
-                  <button className="btn-ghost btn-sm" disabled={testBusy} onClick={() => runTest('plain')}>테스트 알림</button>
-                  <button className="btn-ghost btn-sm" disabled={testBusy} onClick={() => runTest('quiet')}>무음 테스트</button>
-                  <button className="btn-ghost btn-sm" disabled={testBusy} onClick={() => runTest('next_class')}>⏰ 다음 수업</button>
-                  <button className="btn-ghost btn-sm" disabled={testBusy} onClick={() => runTest('today_summary')}>오늘 수업</button>
-                </div>
-                {testMsg && <p className="account-note" style={{ marginTop: 6 }}>{testMsg}</p>}
-              </details>
             </>
           )}
-          {msg && <p className="account-msg">{msg}</p>}
+          <Switch label="방해금지 기간" checked={!!pause}
+            onChange={(e) => updatePause(e.target.checked ? { from: dayOf(new Date()), to: dayOf(new Date()) } : null)} />
+          {pause && (
+            <>
+              <label className="set-row"><span className="set-label">시작일</span>
+                <input type="date" value={pause.from} onChange={(e) => e.target.value && updatePause({ ...pause, from: e.target.value })} /></label>
+              <label className="set-row"><span className="set-label">종료일</span>
+                <input type="date" value={pause.to} min={pause.from > dayOf(new Date()) ? pause.from : dayOf(new Date())}
+                  onChange={(e) => e.target.value >= dayOf(new Date()) && updatePause({ ...pause, to: e.target.value })} /></label>
+            </>
+          )}
+        </Group>
+      )}
+
+      {on && (
+        <>
+          <Group title="수업">
+            <div className="set-block">
+              <span className="set-label">다음 수업 알림</span>
+              <div className="exam-switch" role="group" aria-label="다음 수업 알림 시점">
+                {NEXT_CLASS_LEADS.map((n) => (
+                  <button key={n} type="button" aria-pressed={n === lead} onClick={() => changeLead(n)}>
+                    {n === 0 ? '끄기' : `${n}분 전`}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <Switch label="오늘 수업 요약" checked={brief} onChange={toggleBrief} />
+            {brief && (
+              <label className="set-row">
+                <span className="set-label">요약 받는 시각</span>
+                <input type="time" step="300" value={briefTime} onChange={(e) => changeBriefTime(e.target.value)} />
+              </label>
+            )}
+          </Group>
+
+          <Group>
+            <More label="알림 테스트" className="account-test">
+              <div className="set-actions">
+                <button className="btn-ghost btn-sm" disabled={testBusy} onClick={() => runTest('plain')}>서버 알림</button>
+                {!isNative && <button className="btn-ghost btn-sm" disabled={testBusy} onClick={() => runTest('quiet')}>무음</button>}
+                <button className="btn-ghost btn-sm" disabled={testBusy} onClick={() => runTest('next_class')}>다음 수업</button>
+                <button className="btn-ghost btn-sm" disabled={testBusy} onClick={() => runTest('today_summary')}>오늘 수업</button>
+              </div>
+              <p role="status" className="set-note">{testMsg}</p>
+              {isNative && <p role="status" className="set-note">{received}</p>}
+            </More>
+          </Group>
         </>
       )}
-    </section>
+    </>
   );
 }
 
-// 코드 입력: 코드마다 다른 기능이 풀린다(featureCodes.js). 입력창은 성공 뒤에도 남겨 다음 코드를 바로 넣을 수 있다.
-// 풀린 기능 목록은 해제된 것만 보여준다(없으면 존재를 드러내지 않는다).
-function CodeRedeem() {
-  const { cadet, refreshCadet } = useAuthContext();
-  const [code, setCode] = useState('');
-  const [msg, setMsg] = useState(null); // { ok, text, path? }
-  const [busy, setBusy] = useState(false);
-  const unlocked = unlockedFeatures(cadet);
-
-  async function onSubmit(e) {
-    e.preventDefault();
-    if (!code.trim()) return;
-    setBusy(true); setMsg(null);
-    const r = await redeemCode(code);
-    if (r.ok) {
-      await refreshCadet();
-      setCode('');
-      const f = featureByKey(r.feature);
-      const name = f?.label ?? r.label ?? '새 기능';
-      setMsg({
-        ok: true,
-        text: r.already ? `이미 잠금해제된 기능이에요: ${name}` : `${name} 잠금해제! ${f?.unlocked ?? ''}`.trim(),
-        path: f?.path,
-      });
-    } else {
-      setMsg({ ok: false, text: r.message });
-    }
-    setBusy(false);
-  }
-
-  return (
-    <section className="card account-sec">
-      <h3 className="account-sec-title">코드 입력</h3>
-      <form className="account-form" onSubmit={onSubmit}>
-        <input type="text" value={code} onChange={(e) => setCode(normalizeCode(e.target.value))} placeholder="코드" {...CODE_INPUT_PROPS} />
-        <button type="submit" className="btn-add btn-block" disabled={busy}>확인</button>
-      </form>
-      {msg && (
-        <p className="account-msg">
-          {msg.ok ? '' : ''}{msg.text}
-          {msg.ok && msg.path && <> <Link to={msg.path} className="link-btn">바로가기</Link></>}
-        </p>
-      )}
-      {unlocked.length > 0 && (
-        <p className="account-note" style={{ marginTop: 8 }}>
-          잠금해제된 기능: {unlocked.map((f) => f.label).join(', ')}
-        </p>
-      )}
-    </section>
-  );
-}
-
-// 화면8: 레벨/프로필. cadet.postCount 기준 본인 뱃지(badgeOf) + 다음 등급까지 진행.
+// 설정 화면.
 export default function Profile() {
   const { cadet, logout } = useAuthContext();
-  const board = useBoardVisible();
   const navigate = useNavigate();
-  const count = cadet?.postCount ?? 0;
-  const tier = badgeOf(count);
 
   const [pw, setPw] = useState('');
   const [pw2, setPw2] = useState('');
@@ -312,112 +367,51 @@ export default function Profile() {
     setDelMsg(status === 'BAD_PASSWORD' ? '비밀번호가 일치하지 않습니다.' : '탈퇴 처리에 실패했습니다.');
   }
 
-  const next = TIERS.find((t) => t.min > count);
-  const curMin = [...TIERS].reverse().find((t) => count >= t.min)?.min ?? 0;
-  const pct = next ? Math.round(((count - curMin) / (next.min - curMin)) * 100) : 100;
-
   return (
     <div className="page">
       <header className="page-header">
         <BackButton />
-        <h2>프로필</h2>
+        <h2>설정</h2>
       </header>
 
-      <div className="home-body">
-        <section className="card profile-card">
-          <Badge tier={tier} level={count} size={64} />
-          <p className="profile-name">{cadet?.username}</p>
-          <p className="profile-tier">{TIERS.find((t) => t.key === tier)?.label} · Lv.{count}</p>
-
-          <div className="profile-progress">
-            {next ? (
-              <>
-                <div className="progress-head">
-                  <span>다음 등급 <strong>{next.label}</strong></span>
-                  <span>{count} / {next.min}</span>
-                </div>
-                <div className="progress-bar"><span style={{ width: `${pct}%` }} /></div>
-                <p className="note progress-note">
-                  {next.min - count}회 더 작성하면 {next.label} 등급이 됩니다.
-                </p>
-              </>
-            ) : (
-              <p className="muted center">최고 등급(레인보우)에 도달했습니다</p>
-            )}
-          </div>
-        </section>
-
-        <section className="card profile-tiers">
-          <p className="section-label profile-tiers-label">레벨 등급</p>
-          {TIERS.map((t) => (
-            <div key={t.key} className={`tier-row ${count >= t.min ? 'reached' : ''}`}>
-              <Badge tier={t.key} level={t.min} size={22} />
-              <span className="tier-label">{t.label}</span>
-              <span className="tier-min">{t.min}회+</span>
-            </div>
-          ))}
-          <p className="note profile-todo">강의평·수업메모·족보 작성 +1 / 삭제 −1로 레벨이 오릅니다.</p>
-        </section>
-
-        <CodeRedeem />
-
+      <div className="home-body settings">
         <PushSettings />
+        {isNative && <WidgetSettings />}
 
-        <section className="card account-sec">
-          <h3 className="account-sec-title">화면 테마</h3>
-          <div className="account-theme">
-            <ThemeToggle />
-          </div>
-        </section>
+        <Group title="화면">
+          <div className="set-block account-theme"><ThemeToggle /></div>
+        </Group>
 
-        <section className="card account-sec anon-sec">
-          <h3 className="account-sec-title">이 앱의 익명성</h3>
-          <p className="anon-lead">
-            다른 회원에게 작성자 아이디를 표시하지 않습니다. 글 내용이나 첨부로 신원이 드러날 수 있습니다.
-            {board ? '강의평·수업메모·족보·게시글은' : '강의평·수업메모·족보는'} 글 비밀번호를 이용해 삭제합니다.
-          </p>
-          <details className="anon-more">
-            <summary>자세히</summary>
-            <ul className="anon-list">
-              <li>가입할 때 아이디·비밀번호와 가입 코드를 사용하고 위치로 자격을 확인합니다.</li>
-              <li>악용 방지와 신고 처리를 위해 식별값과 이용 시각을 처리합니다. 기록을 대조하면 작성자를 추정할 수도 있습니다.</li>
-              <li><b>삭제는 글 비밀번호로 해요.</b> 계정 소유로 지우는 게 아니라 글마다 정한 삭제 비밀번호로 지웁니다.</li>
-            </ul>
-            <p className="anon-caveat">
-              글이나 첨부에 개인정보와 내부 자료를 포함하지 마세요.
-              명예훼손·협박 같은 불법 콘텐츠는 다른 인터넷 서비스와 마찬가지로,
-              법적 절차(수사기관의 IP·통신기록 조회 등)에 따라 추적 대상이 될 수 있습니다.
-              서로 존중하며 이용해주세요.
-            </p>
-          </details>
-        </section>
+        <Group title={cadet?.username ?? '계정'}>
+          <More label="비밀번호 변경">
+            <form className="account-form" onSubmit={onChangePw}>
+              <input type="password" value={pw} onChange={(e) => setPw(e.target.value)} placeholder="새 비밀번호(8자 이상)" autoComplete="new-password" />
+              <input type="password" value={pw2} onChange={(e) => setPw2(e.target.value)} placeholder="새 비밀번호 확인" autoComplete="new-password" />
+              <button type="submit" className="btn-add btn-block" disabled={busy}>비밀번호 변경</button>
+            </form>
+            {pwMsg && <p role="status" className="account-msg">{pwMsg}</p>}
+          </More>
+          <button type="button" className="set-row set-action" onClick={logout}>로그아웃</button>
+        </Group>
 
-        <section className="card account-sec">
-          <h3 className="account-sec-title">계정</h3>
-          <form className="account-form" onSubmit={onChangePw}>
-            <input type="password" value={pw} onChange={(e) => setPw(e.target.value)} placeholder="새 비밀번호(8자 이상)" autoComplete="new-password" />
-            <input type="password" value={pw2} onChange={(e) => setPw2(e.target.value)} placeholder="새 비밀번호 확인" autoComplete="new-password" />
-            <button type="submit" className="btn-add btn-block" disabled={busy}>비밀번호 변경</button>
-          </form>
-          {pwMsg && <p className="account-msg">{pwMsg}</p>}
-          <button type="button" className="btn-ghost btn-block" style={{ marginTop: 10 }} onClick={logout}>로그아웃</button>
-        </section>
+        <Group title="정보">
+          <a className="set-row set-link" href="/privacy">개인정보 처리방침</a>
+          <a className="set-row set-link" href="/support">앱 지원</a>
+        </Group>
 
-        <section className="card account-sec danger">
-          <p className="account-note"><a href="/privacy">개인정보 처리방침</a> · <a href="/support">앱 지원</a></p>
-          <h3 className="account-sec-title">회원 탈퇴</h3>
-          <p className="account-note">프로필·시간표·레벨이 삭제됩니다. 익명으로 남긴 강의평·메모·족보·글은 그대로 유지돼요.</p>
+        <Group className="danger">
           {!confirming ? (
-            <button className="btn-danger-soft btn-block" onClick={() => { setConfirming(true); setDelMsg(''); }}>회원 탈퇴</button>
+            <button type="button" className="set-row set-action set-danger" onClick={() => { setConfirming(true); setDelMsg(''); }}>회원 탈퇴</button>
           ) : (
-            <div className="account-form">
+            <div className="set-block account-form">
+              <p className="set-note">프로필과 시간표가 삭제돼요.</p>
               <input type="password" value={delPw} onChange={(e) => setDelPw(e.target.value)} placeholder="비밀번호 확인" autoComplete="current-password" />
               <button className="btn-danger btn-block" onClick={onDelete} disabled={busy}>탈퇴 확정</button>
               <button className="rev-del-btn" onClick={() => { setConfirming(false); setDelPw(''); setDelMsg(''); }}>취소</button>
             </div>
           )}
-          {delMsg && <p className="account-msg">{delMsg}</p>}
-        </section>
+          {delMsg && <p role="status" className="account-msg set-pad">{delMsg}</p>}
+        </Group>
       </div>
     </div>
   );

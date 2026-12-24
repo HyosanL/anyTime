@@ -110,14 +110,12 @@ export default function CustomThemeEditor({ onClose }) {
           <div className="cte-row cte-fg-row">
             <Swatch value={fg} onChange={setFg} ariaLabel="글씨색" />
             <span className="cte-hex">{fg.toUpperCase()}</span>
-            <span className="cte-fg-hint">모든 칸에 공통 적용</span>
           </div>
           {hardToRead > 0 && (
             <p className="cte-warn" role="status">글씨가 잘 안 보이는 색이 {hardToRead}개 있어요. 글씨색을 더 진하게(또는 밝게) 바꿔 보세요.</p>
           )}
         </div>
 
-        <p className="pal-sheet-note">이 기기에만 저장돼요.</p>
         <div className="cte-actions">
           <button type="button" className="btn btn-ghost" onClick={onClose}>취소</button>
           <button type="button" className="btn btn-primary" onClick={save}>저장하고 적용</button>

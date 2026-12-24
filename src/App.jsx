@@ -1,5 +1,5 @@
-import { useState, useEffect, lazy, Suspense } from 'react';
-import { Routes, Route, Navigate, Link, useNavigate, useLocation } from 'react-router-dom';
+import { Fragment, useState, useEffect, lazy, Suspense } from 'react';
+import { Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuthContext } from './contexts/AuthContext';
 import { verifyGeo } from './lib/geo';
 import { syncPush, consumePendingNav, bindPushSession, sessionGuard } from './lib/push';
@@ -17,17 +17,11 @@ import LocationHelp from './components/LocationHelp';
 import TabBar from './components/TabBar';
 
 // 홈/로그인만 초기 번들에 두고, 나머지는 지연 로드한다.
-// (특히 강의평·게시판 계열은 korcen, 관리자는 pdfjs 를 끌고 오므로 초기 번들에서 반드시 분리)
+// (관리자는 pdfjs 를 끌고 오므로 초기 번들에서 반드시 분리)
 const Onboarding = lazy(() => import('./pages/Onboarding'));
 const CourseSearch = lazy(() => import('./pages/CourseSearch'));
 const Wizard = lazy(() => import('./pages/Wizard'));
-const ProfessorSearch = lazy(() => import('./pages/ProfessorSearch'));
 const EmptyRooms = lazy(() => import('./pages/EmptyRooms'));
-const ProfessorDetail = lazy(() => import('./pages/ProfessorDetail'));
-const Reviews = lazy(() => import('./pages/Reviews'));
-const ReviewWrite = lazy(() => import('./pages/ReviewWrite'));
-const Exams = lazy(() => import('./pages/Exams'));
-const Memo = lazy(() => import('./pages/Memo'));
 const Profile = lazy(() => import('./pages/Profile'));
 const Friends = lazy(() => import('./pages/Friends'));
 const Calc = lazy(() => import('./pages/Calc'));
@@ -35,12 +29,6 @@ const Feedback = lazy(() => import('./pages/Feedback'));
 const Admin = lazy(() => import('./pages/Admin'));
 const AdminCourse = lazy(() => import('./pages/AdminCourse'));
 const Moderation = lazy(() => import('./pages/Moderation'));
-const Boards = lazy(() => import('./pages/Boards'));
-const Board = lazy(() => import('./pages/Board'));
-const Post = lazy(() => import('./pages/Post'));
-const About = lazy(() => import('./pages/About'));
-const Curriculum = lazy(() => import('./pages/Curriculum'));
-const AdminCurriculum = lazy(() => import('./pages/AdminStudy').then((m) => ({ default: m.AdminCurriculum })));
 const AdminExam = lazy(() => import('./pages/AdminStudy').then((m) => ({ default: m.AdminExam })));
 
 // 로그인(세션)한 사용자만. 미로그인 시 로그인 화면으로.
@@ -110,26 +98,7 @@ function ProtectedRoute({ children }) {
   if (loading) return cadet ? children : <div className="page-center">불러오는 중…</div>;
   if (!session) return <Navigate to="/login" replace />;
   if (geo?.expired) return <GeoBlockScreen />;
-  return children;
-}
-
-// 익명게시판이 닫혀 있으면(관리자 비활성화) 목록·게시판·글 어디로도 못 들어간다(완전 차단).
-// 링크를 직접 알아도 '준비중' 안내만 보인다 — 예전엔 라우트에 아무 가드가 없어 URL 로 들어가졌다.
-// (관리자 모더레이션은 service_role Edge(admin-action)라 이 가드·RLS 와 무관하게 계속 동작한다.)
-function BoardRoute({ children }) {
-  const { settings, cadet } = useAuthContext();
-  // 해당 모드가 꺼진 계정엔 기능이 있다는 티를 내지 않고 홈으로 돌려보낸다.
-  if (cadet && cadet.communityEnabled !== true) return <Navigate to="/" replace />;
-  if (settings && settings.boardOpen === false) {
-    return (
-      <div className="page-center" style={{ flexDirection: 'column', gap: '0.55rem', textAlign: 'center', padding: '2rem 1.25rem' }}>
-                <p style={{ margin: 0, fontWeight: 700, fontSize: '1.05rem' }}>익명게시판 준비중</p>
-        <p className="muted" style={{ margin: 0 }}>지금은 익명게시판을 열 수 없어요. 준비되면 다시 열게요.</p>
-        <Link to="/" className="btn btn-primary" style={{ marginTop: '0.5rem' }}>홈으로</Link>
-      </div>
-    );
-  }
-  return children;
+  return <Fragment key={JSON.stringify([session.uid, session.metadata?.lastSignInTime])}>{children}</Fragment>;
 }
 
 // 푸시 구독 자가치유: 로그인 세션이 잡히면 구독을 서버에 재업서트(유실·회전 복구).
@@ -149,20 +118,53 @@ function PushSync() {
     const valid = () => active && current();
     if (!valid()) return undefined;
     syncPush().catch(() => {});
-    const sync = (force = false) => {
+    // 복귀 중복은 무시하고, 편집·재연결은 진행 중인 조회 뒤 한 번 더 반영한다.
+    let running = false;
+    let queued = false;
+    let retry = false;
+    let lastSuccess = null;
+    const sync = async (force = false) => {
       if (!valid()) return;
-      syncNextClassAlerts({ force }).catch(() => { /* 다음 기회에 재시도 */ });
-      syncDailyBrief({ force }).catch(() => { /* 다음 기회에 재시도 */ });
-      if (isNative) alertBlocks().then(blocks => valid() && saveWidget(blocks, valid)).catch(() => { /* 오프라인이면 지난 위젯 유지 */ });
+      if (!isNative) {
+        await Promise.allSettled([syncNextClassAlerts({ force }), syncDailyBrief({ force })]);
+        return;
+      }
+      if (running) { queued ||= force; return; }
+      const age = Date.now() - lastSuccess;
+      if (!force && !retry && lastSuccess !== null && age >= 0 && age < 60000) return;
+      running = true;
+      const options = { force: force || retry };
+      const tasks = [syncNextClassAlerts(options), syncDailyBrief(options)];
+      const fresh = () => valid() && !queued;
+      tasks.push(alertBlocks(true).then(blocks => fresh() && saveWidget(blocks, valid)));
+      const results = await Promise.allSettled(tasks);
+      running = false;
+      if (!valid()) return;
+      retry = results.some(result => result.status === 'rejected');
+      if (!retry) lastSuccess = Date.now();
+      if (queued) { queued = false; void sync(true); }
     };
-    sync();
-    const onVisible = () => { if (document.visibilityState === 'visible') sync(); };
-    const onChange = () => sync(true);
+    void sync();
+    let reconnect = false;
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible' || !valid()) return;
+      if (isNative) syncPush({ retryOnly: true, resumed: !reconnect }).catch(() => {});
+      void sync(reconnect);
+      reconnect = false;
+    };
+    const onChange = () => { void sync(true); };
+    const onOnline = () => { reconnect = true; onVisible(); };
+    window.addEventListener('online', onOnline);
+    if (isNative) document.addEventListener('anytime:exam-changed', onChange);
     document.addEventListener('anytime:schedule-changed', onChange);
+    if (isNative) window.addEventListener('palettechange', onChange);
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       active = false;
+      window.removeEventListener('online', onOnline);
+      if (isNative) document.removeEventListener('anytime:exam-changed', onChange);
       document.removeEventListener('anytime:schedule-changed', onChange);
+      window.removeEventListener('palettechange', onChange);
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, [session, login, loading, expired]);
@@ -237,13 +239,7 @@ export default function App() {
           <Route path="/" element={<ProtectedRoute><Home /></ProtectedRoute>} />
           <Route path="/search" element={<ProtectedRoute><CourseSearch /></ProtectedRoute>} />
           <Route path="/wizard" element={<ProtectedRoute><Wizard /></ProtectedRoute>} />
-          <Route path="/professors" element={<ProtectedRoute><ProfessorSearch /></ProtectedRoute>} />
           <Route path="/rooms" element={<ProtectedRoute><EmptyRooms /></ProtectedRoute>} />
-          <Route path="/professor/:code" element={<ProtectedRoute><ProfessorDetail /></ProtectedRoute>} />
-          <Route path="/reviews/:courseCode" element={<ProtectedRoute><Reviews /></ProtectedRoute>} />
-          <Route path="/review-write/:courseCode/:year/:term/:sectionNo" element={<ProtectedRoute><ReviewWrite /></ProtectedRoute>} />
-          <Route path="/exams/:courseCode" element={<ProtectedRoute><Exams /></ProtectedRoute>} />
-          <Route path="/memo/:courseCode/:year/:term/:sectionNo" element={<ProtectedRoute><Memo /></ProtectedRoute>} />
           <Route path="/profile" element={<ProtectedRoute><Profile /></ProtectedRoute>} />
           <Route path="/friends" element={<ProtectedRoute><Friends /></ProtectedRoute>} />
           <Route path="/calc" element={<ProtectedRoute><Calc /></ProtectedRoute>} />
@@ -252,19 +248,10 @@ export default function App() {
           <Route path="/admin/moderation" element={<ProtectedRoute><Moderation /></ProtectedRoute>} />
           {/* 과목 하나만 다루는 화면 — 관리자 허브의 과목 검색에서 새 탭으로 연다 */}
           <Route path="/admin/courses/:code" element={<ProtectedRoute><AdminCourse /></ProtectedRoute>} />
-          <Route path="/admin/curriculum" element={<ProtectedRoute><AdminCurriculum /></ProtectedRoute>} />
           <Route path="/admin/exam" element={<ProtectedRoute><AdminExam /></ProtectedRoute>} />
-          <Route path="/curriculum" element={<ProtectedRoute><Curriculum /></ProtectedRoute>} />
           <Route path="/admin/:section" element={<ProtectedRoute><Admin /></ProtectedRoute>} />
-          <Route path="/boards" element={<ProtectedRoute><BoardRoute><Boards /></BoardRoute></ProtectedRoute>} />
-          <Route path="/board/:id" element={<ProtectedRoute><BoardRoute><Board /></BoardRoute></ProtectedRoute>} />
-          <Route path="/board/post/:id" element={<ProtectedRoute><BoardRoute><Post /></BoardRoute></ProtectedRoute>} />
           <Route path="/signup" element={<PublicOnly><Onboarding /></PublicOnly>} />
           <Route path="/login" element={<PublicOnly><Login /></PublicOnly>} />
-          {/* 앱 소개: 가드 없음(PublicOnly 도 아님) — 로그인 여부와 무관하게 열려야 한다.
-              로그인한 사람도 '이 앱이 뭘 하는지' 보러 올 수 있고, 아직 가입 안 한 사람에게
-              링크로 보낼 수도 있어야 하므로. 데이터를 부르지 않아 세션이 필요 없다. */}
-          <Route path="/about" element={<About />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
         </Suspense>

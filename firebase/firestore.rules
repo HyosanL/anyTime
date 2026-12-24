@@ -36,12 +36,6 @@ service cloud.firestore {
       return isSignedIn() && (isAdmin() || geoValid());
     }
 
-    // 커뮤니티 모드(users/{uid}.communityEnabled — 서버만 씀)가 켜진 사용자만 게시판을 읽는다.
-    function inCommunity() {
-      return isActive()
-        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('communityEnabled', false) == true;
-    }
-
     // ---- app config ----
     match /config/app {
       allow read: if isSignedIn();
@@ -55,21 +49,15 @@ service cloud.firestore {
       allow write: if false; // capBilling (Admin SDK) only
     }
 
-    // ---- notices / banned words: old read_notice/read_banned_word RLS ----
+    // ---- notices ----
     match /notices/{id} {
       allow read: if isSignedIn()
         && resource.data.isActive == true
         && resource.data.expiresAt > request.time;
       allow write: if false; // admin gateway only
     }
-    match /bannedWords/{id} {
-      // Client needs the full list for pre-submit masking (korcen), same as
-      // the old read_banned_word policy — not itself sensitive.
-      allow read: if isSignedIn();
-      allow write: if false; // admin gateway only
-    }
-
     // ---- catalog: read-only to clients, admin gateway writes via Admin SDK ----
+    // professors: 이전 빌드(Android 20 · iOS 21)가 강의 목록과 함께 읽는다. 막으면 동기화가 통째로 실패한다.
     match /professors/{id} { allow read: if isSignedIn(); allow write: if false; }
     match /semesters/{id} { allow read: if isSignedIn(); allow write: if false; }
     match /courses/{id} { allow read: if isSignedIn(); allow write: if false; }
@@ -77,7 +65,8 @@ service cloud.firestore {
     match /commonBlocks/{id} { allow read: if isSignedIn(); allow write: if false; }
     match /sections/{id} { allow read: if isSignedIn(); allow write: if false; }
 
-    // ---- 이수과정·시험시간표: 게시된 것만 읽기, 쓰기는 adminAction 만 ----
+    // ---- 시험시간표: 게시된 것만 읽기, 쓰기는 adminAction 만 ----
+    // curricula: 이전 빌드가 시험표와 함께 읽는다. 막으면 시험표까지 안 뜬다.
     match /curricula/{id} {
       allow read: if isAdmin() || (isActive() && resource.data.published == true);
       allow write: if false;
@@ -96,8 +85,8 @@ service cloud.firestore {
       allow create: if false; // signup Cloud Function only
       allow delete: if false; // delete-account Cloud Function only
       // Allowlist, not blocklist: only these client-preference fields may be
-      // self-edited directly. username/isAdmin/postCount/geoVerifiedAt are all
-      // server-validated (uniqueness, privilege, denormalized counter, geofence
+      // self-edited directly. username/isAdmin/geoVerifiedAt are all
+      // server-validated (uniqueness, privilege, geofence
       // check) and must go through a Cloud Function.
       allow update: if isOwner(uid)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ttPublic'])
@@ -115,10 +104,6 @@ service cloud.firestore {
       match /curriculum/{id} {
         allow read, write: if isOwner(uid);
       }
-      match /favoriteBoards/{id} {
-        allow read, write: if isOwner(uid);
-      }
-
       // Cross-document invariants (5-per-semester cap, auto-primary promotion,
       // semester/overlap checks) can't be expressed in per-document rules —
       // these three stay Cloud-Functions-only even though they're owned data.
@@ -137,38 +122,6 @@ service cloud.firestore {
       }
     }
 
-    // ---- reviews (writes: Cloud Functions only, reads: any signed-in user) ----
-    // list is capped so a scraper can't pull the whole collection in one query
-    // (single-doc get() is unbounded; App Check is the outer gate).
-    match /reviews/{id} {
-      allow get: if isActive();
-      allow list: if isActive() && request.query.limit <= 250;
-      allow write: if false;
-
-      match /_private/{doc} { allow read, write: if false; }
-      match /reactions/{doc} { allow read, write: if false; }
-      match /likes/{doc} { allow read, write: if false; }
-    }
-
-    // ---- exam archive ----
-    match /examArchive/{id} {
-      allow get: if isActive();
-      allow list: if isActive() && request.query.limit <= 120;
-      allow write: if false;
-
-      match /_private/{doc} { allow read, write: if false; }
-    }
-
-    // ---- class memos: gated read (must hold the section in a confirmed
-    // timetable) can't be expressed here — stays a Cloud Function read, same
-    // as the old get_memos() RPC which had no SELECT policy at all. ----
-    match /classMemos/{id} {
-      allow read, write: if false;
-
-      match /_private/{doc} { allow read, write: if false; }
-      match /reactions/{doc} { allow read, write: if false; }
-    }
-
     // ---- correction suggestions: no client access at all, same as the old
     // schema (no RLS policy — submit_correction()/admin-action only). ----
     match /corrections/{id} {
@@ -181,34 +134,10 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
-    // ---- feedback threads (correction / app_report / content_report):
+    // ---- feedback threads (correction / app_report):
     // server-only, same anonymity model. Reads go through getMyFeedback CF. ----
     match /feedbackThreads/{id} {
       allow read, write: if false;
-    }
-
-    // ---- board & anonymity ----
-    match /boards/{id} {
-      allow read: if inCommunity();
-      allow write: if false;
-    }
-    match /boardPosts/{id} {
-      allow get: if inCommunity();
-      allow list: if inCommunity() && request.query.limit <= 30;
-      allow write: if false;
-
-      match /_private/{doc} { allow read, write: if false; }
-
-      match /comments/{cid} {
-        allow get: if inCommunity();
-        allow list: if inCommunity() && request.query.limit <= 500;
-        allow write: if false;
-
-        match /_private/{doc} { allow read, write: if false; }
-      }
-      match /events/{eid} { allow read, write: if false; }
-      match /reactions/{aid} { allow read, write: if false; }
-      match /watchers/{wid} { allow read, write: if false; }
     }
 
     // ---- per-uid rate limit counters (Admin SDK only) ----
@@ -218,17 +147,11 @@ service cloud.firestore {
     match /pushSubscriptions/{id} { allow read, write: if false; }
     match /adminPushSubscriptions/{id} { allow read, write: if false; }
 
-    // ---- admin-only archive / denormalized rating aggregates ----
+    // ---- admin-only archive ----
     // 만료 계정 삭제 감사 기록(purgeExpiredAccounts) — 관리자만 읽는다.
     match /accountPurgeLog/{id} {
       allow read: if isAdmin();
       allow write: if false;
     }
-    match /deletedContent/{id} {
-      allow read: if isAdmin() && resource.data.expireAt is timestamp && request.time < resource.data.expireAt;
-      allow write: if false;
-    }
-    match /courseProfessorRatings/{id} { allow read: if isSignedIn(); allow write: if false; }
-    match /professorRatings/{id} { allow read: if isSignedIn(); allow write: if false; }
   }
 }

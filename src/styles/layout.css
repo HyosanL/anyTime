@@ -110,7 +110,7 @@
 /* ---------- 홈 ---------- */
 :root .home-tools {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   border-top: 1px solid var(--group-line);
 }
 :root .home-tools button {
@@ -123,7 +123,10 @@
   border: 0;
   background: none;
   color: var(--primary);
-  font: 600 0.72rem/1.2 inherit;
+  font-family: inherit;
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.2;
   cursor: pointer;
 }
 :root .home-tools button:active:not(:disabled) { background: var(--card-active); }
@@ -201,7 +204,7 @@
 :root .auth-card > :last-child { margin-bottom: 1rem; margin-top: 0.8rem; }
 
 /* ---------- 안내 문구는 상자 대신 각주 ---------- */
-:root :is(.cor-notice, .rooms-caveat, .rooms-hint) {
+:root :is(.rooms-caveat, .rooms-hint) {
   background: none;
   border: 0;
   padding: 0;
@@ -209,8 +212,6 @@
   font-size: 0.78rem;
   line-height: 1.55;
 }
-:root .cor-notice { margin: 0.8rem calc(var(--pad) + 0.25rem); }
-:root .wz-body .cor-notice { margin: 0 0 0.8rem; }
 :root .rooms-hint { margin: 0; padding: 0.7rem 1rem 1rem; }
 :root .cs-sem-note { margin: 0.2rem 0 0; padding: 0 calc(var(--pad) + 0.25rem); font-size: 0.8rem; color: var(--text-3); }
 
@@ -288,8 +289,6 @@
 :root :is(.section-list, .post-list, .board-dir, .comment-list, .rev-list, .list.flush) { margin-top: var(--stack); }
 :root .section-label + :is(.section-list, .post-list, .board-dir, .comment-list, .rev-list, .list.flush) { margin-top: 0; }
 
-:root .cor-notice { margin: var(--stack) calc(var(--pad) + 0.25rem); }
-:root .wz-body .cor-notice { margin: 0 0 var(--stack); }
 :root .memo-review { padding: 0 var(--pad); }
 :root .memo-list { padding-top: 0; }
 :root .rev-hint { padding: var(--stack) calc(var(--pad) + 0.25rem) 0; }

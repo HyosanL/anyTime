@@ -36,7 +36,6 @@ export const LIMITS = {
   searchUsers: { limit: 60, windowSec: HOUR },
   pushSubscribe: { limit: 100, windowSec: DAY },
   checkPurged: { limit: 100, windowSec: HOUR }, // IP 단위(캠퍼스 공용 IP)
-  redeemCode: { limit: 10, windowSec: HOUR }, // 코드 무차별 대입 방지
 };
 
 // Pure decision — no Firestore. `doc` is { count, windowStartMs } or null.

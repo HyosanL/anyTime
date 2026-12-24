@@ -8,6 +8,14 @@
 .tti-sheet {
   max-height: 94vh;
 }
+.tti-sheet .pal-sheet-x {
+  min-width: 44px;
+  min-height: 44px;
+}
+.tti-sheet .btn,
+.tti-sheet .link-btn {
+  min-height: 44px;
+}
 
 .tti-body {
   display: flex;
@@ -18,6 +26,10 @@
   padding-top: 0.2rem;
   overscroll-behavior: contain;
   touch-action: pan-y;
+}
+/* 내용이 길면 스크롤한다. 줄어들면 미리보기 캔버스가 틀 밖으로 삐져나온다 */
+.tti-body > * {
+  flex-shrink: 0;
 }
 
 /* 세그먼트 토글 (모드 / 글자 크기) */
@@ -34,6 +46,7 @@
 }
 .tti-mode-btn {
   flex: 1;
+  min-height: 44px;
   padding: 0.5rem 0.4rem;
   border: 0;
   border-radius: var(--r-sm);
@@ -58,7 +71,6 @@
   border-radius: var(--r-md);
   background: var(--surface);
   border: 1px solid var(--border);
-  min-height: 0;
 }
 .tti-preview-canvas {
   display: block;
@@ -100,15 +112,15 @@
 
 /* 배경색 — 프리셋 스와치 + 추천 + 스포이트 */
 .tti-colors {
-  display: flex;
+  display: grid;
   flex: 1;
-  flex-wrap: wrap;
-  gap: 0.35rem;
-  align-items: center;
+  grid-template-columns: repeat(5, 44px);
+  justify-content: space-between;
+  gap: 0.35rem 0;
 }
 .tti-color {
-  width: 29px;
-  height: 29px;
+  width: 44px;
+  height: 44px;
   border-radius: var(--r-sm);
   border: 1px solid var(--border);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
@@ -130,8 +142,8 @@
 }
 /* 스포이트 — .cte-swatch(palette.css) 를 재사용하되 크기만 맞춘다 */
 .tti-color-pick.cte-swatch {
-  width: 29px;
-  height: 29px;
+  width: 44px;
+  height: 44px;
   border-radius: var(--r-sm);
   border: 1px dashed var(--border-strong, var(--border));
 }

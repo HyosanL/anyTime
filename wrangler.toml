@@ -1,39 +1,14 @@
 # Cloudflare Pages + Functions 설정
 # - 정적 빌드 출력: dist  (Vite)
-# - Pages Functions(functions/api/*) 는 EXAM_FILES(R2) 와 아래 vars 를 사용
-# 배포: wrangler pages deploy dist   (또는 대시보드 Git 연동)
+# - Pages Functions: functions/api/push-fanout (웹푸시 발송)
+# 배포: wrangler pages deploy dist
 name = "anytime"
 compatibility_date = "2024-09-01"
 pages_build_output_dir = "dist"
 
 # Functions 런타임 변수 (VAPID 공개키는 공개 안전)
-# ※ 비밀값(SWEEP_SECRET·PUSH_SECRET·VAPID_PRIVATE_KEY)은
+# ※ 비밀값(PUSH_SECRET·VAPID_PRIVATE_KEY)은
 #   Pages 대시보드 Secret(또는 wrangler pages secret put)으로만 관리.
 [vars]
 VAPID_PUBLIC_KEY = "BDcPDgsx4wWNOldS3JKoZl9ZDxAhi6T8XfwCM362F2BffEgVYrylVrDPgaNWn1xZkk-FwRAFN5Pa23TdUuZcr2g"
 VAPID_SUBJECT = "mailto:rokafaapp@gmail.com"
-
-# ※ Firebase 이관(2026-08-31, functions/api/_middleware.js): 로그인 검증은 Firebase ID
-#   토큰(RS256, JWKS)으로 한다. 새 시크릿 불필요 — JWKS(https://www.googleapis.com/
-#   service_accounts/v1/jwk/securetoken@system.gserviceaccount.com)는 Google 이 공개
-#   호스팅하므로 인증 없이 조회 가능하고, jose 의 createRemoteJWKSet 이 응답을 캐싱한다.
-#   프로젝트 ID(`anytime-rokafa`)는 issuer/audience 검사에 _middleware.js 안 상수로 쓰인다.
-# ※ board-sweep.js 는 이제 Supabase 대신 Firebase Cloud Functions
-#   (boardReferencedKeys, https://asia-northeast3-anytime-rokafa.cloudfunctions.net/…)
-#   를 직접 호출한다 — Supabase 관련 변수는 모두 제거됨(2026-09-01, Firebase 이관 완료).
-
-# R2 버킷 바인딩 (대시보드에서 'anytime-exams' 비공개 버킷 생성 필요)
-[[r2_buckets]]
-binding = "EXAM_FILES"
-bucket_name = "anytime-exams"
-
-# ※ 강의 PDF AI 파싱(functions/api/parse-syllabus, Gemini 호출)은 2026-09-01 코드에서
-#   폐지했다 — 같은 파일을 다시 돌려도 매번 살짝 다른 결과가 나오는 문제(LLM 샘플링)가
-#   프롬프트를 아무리 좁혀도 완전히 없어지지 않아, 결정적인 CSV 일괄등록(src/lib/syllabus.js)
-#   만 남겼다. GEMINI_API_KEY 시크릿은 Pages 대시보드에서 직접 삭제해야 하고(코드 삭제만으로는
-#   안 지워짐), 발급했던 Google 쪽 키 자체도 AI Studio/Cloud Console 에서 폐기할 것 — 다시
-#   쓸 일이 있으면 그때 새 키를 새로 발급한다.
-
-# ※ 프론트 빌드용 VITE_ 변수(VITE_FIREBASE_*)는 .env.production 에 커밋되어 있다
-#   (Firebase 클라이언트 config 는 공개값 — apiKey 자체는 비밀 아님).
-#   wrangler CLI 로 로컬 빌드 후 배포하면 로컬 .env 가 사용됨.

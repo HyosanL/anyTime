@@ -1,11 +1,11 @@
 // =====================================================================
 //  카탈로그 IndexedDB 캐싱 (idb)
-//  - 대상: professors / semesters / courses / periods / commonBlocks / sections
+//  - 대상: semesters / courses / periods / commonBlocks / sections
 //    (section_time 은 별도 컬렉션이 아니라 section 문서의 sectionTimes 배열 필드로 임베드됨)
 //  - 정책: cache-first + 서버 버전 대조.
 //      관리자가 강의 정보를 고치면 관리자 게이트웨이 Cloud Function 이 /config/app.catalogVersion 을 +1 한다.
 //      앱은 부팅·복귀 때 그 숫자만 확인하고(fetchBootInfo — config/app 문서 읽기),
-//      기기에 찍힌 버전과 다를 때만 6개 컬렉션을 다시 받아 화면에 밀어 넣는다(subscribeCatalog).
+//      기기에 찍힌 버전과 다를 때만 5개 컬렉션을 다시 받아 화면에 밀어 넣는다(subscribeCatalog).
 //      → 관리자의 대규모 수정이 사용자 조작 없이 반영되고,
 //        바뀐 게 없으면 아예 내려받지 않는다(예전엔 변경이 없어도 24시간마다 전원이 통째로 재다운로드).
 //  - 오프라인: 서버 fetch 실패 시 캐시가 있으면 그대로 사용.
@@ -31,14 +31,15 @@ const CATVER_KEY = '_catalogVersion';   // 이 캐시가 어느 catalogVersion �
 //   5: Supabase → Firebase 이관 — 필드가 스네이크→카멜로 바뀌고 section_time 이
 //      section.sectionTimes 배열로 병합됐다(옛 캐시를 그대로 쓰면 필드명이 안 맞아 조립이 깨진다,
 //      2026-08-31)
-const SCHEMA_VERSION = 5;
+//   6: 교수 컬렉션을 없애고 section.professorName 글자로 바꿈(2026-12-23)
+const SCHEMA_VERSION = 6;
 // 버전 대조가 실제 무효화를 맡으므로, 이 시한은 그 확인이 한 번도 못 닿은 기기를 위한 안전망일 뿐이다
 // (예: 부팅 정보 조회가 계속 실패). 24시간이던 것을 7일로 늘려 '변경 없는데도 전원이 매일 통째로
 // 재다운로드' 하던 것을 없앤다 — 무료 요금제에서 유일한 제약인 egress 가 여기서 크게 준다.
 const STALE_MS = 7 * 24 * 60 * 60 * 1000;
 
 // 캐시할 카탈로그 컬렉션 (공용 읽기 전용 데이터). Firestore 컬렉션명과 그대로 맞춘다.
-const TABLES = ['professors', 'semesters', 'courses', 'periods', 'commonBlocks', 'sections'];
+const TABLES = ['semesters', 'courses', 'periods', 'commonBlocks', 'sections'];
 
 function getDB() {
   return openDB(DB_NAME, DB_VERSION, {
@@ -86,7 +87,6 @@ function emitCatalog(catalog) {
 // 문서ID(자연키)를 데이터에 되접어 넣는다 — 단일 필드 자연키(code/no)는 마이그레이션이
 // 필드로도 복제해 뒀는지 신뢰하지 않고 항상 문서ID 를 정답으로 쓴다.
 const NORMALIZERS = {
-  professors: (d) => ({ ...d.data(), code: d.id }),
   semesters: (d) => d.data(),
   courses: (d) => ({ ...d.data(), code: d.id }),
   periods: (d) => ({ ...d.data(), no: Number(d.id) }),
@@ -105,7 +105,7 @@ async function fetchTable(table) {
 }
 
 async function fetchFromServer() {
-  // 6개 카탈로그 컬렉션을 병렬로 받는다(직렬 왕복 6회 → 1회 배치). 하나라도 실패하면 throw.
+  // 카탈로그 컬렉션 5개를 병렬로 받는다. 하나라도 실패하면 throw.
   // Firestore 는 PostgREST 와 달리 요청당 기본 max-rows 가 없어 페이지네이션이 필요 없다.
   const tables = await Promise.all(TABLES.map(fetchTable));
   const result = {};
@@ -121,7 +121,7 @@ let syncing = null;
 // 서버에서 받아 IndexedDB 에 통째로 저장하고 반환.
 // version: 방금 서버에서 확인한 버전(있으면 그대로 찍고, 없으면 본문과 함께 받아 온다).
 //   본문과 버전을 반드시 같이 찍어야 한다 — 따로 찍으면 방금 받은 데이터에 옛 버전이 남아
-//   다음 부팅에서 바뀐 게 없는데도 6개 컬렉션을 한 번 더 통째로 받는다.
+//   다음 부팅에서 바뀐 게 없는데도 5개 컬렉션을 한 번 더 통째로 받는다.
 export function syncCatalog({ version = null, notify = false } = {}) {
   if (syncing) return syncing;
   syncing = (async () => {
@@ -221,8 +221,9 @@ export async function clearCatalog() {
 // Remove only replaceable timetable snapshots, never drafts or legacy migration data.
 export async function clearScheduleSnapshots() {
   try {
-    const keys = Object.keys(localStorage).filter(key => key.startsWith('anytime:customClassCache:tt:') || key.startsWith('anytime:checked:tt:'));
-    for (const key of [...keys, 'anytime:selectedTimetable', 'anytime:selectedTimetableAt']) {
+    const keys = Object.keys(localStorage).filter(key => key.startsWith('anytime:customClassCache:tt:') || key.startsWith('anytime:checked:tt:') ||
+      key.startsWith('anytime:exam-links:') || key.startsWith('anytime:study:') || key.startsWith('exam:view:'));
+    for (const key of [...keys, 'exam:links', 'study:examSchedules', 'study:curricula', 'anytime:selectedTimetable', 'anytime:selectedTimetableAt']) {
       localStorage.removeItem(key);
     }
   } catch { /* storage unavailable */ }
@@ -233,14 +234,6 @@ export async function clearScheduleSnapshots() {
     for (const key of ['timetables', ...entries]) tx.store.delete(key);
     await tx.done;
   } catch { /* reads still require a matching login */ }
-}
-
-// Older web versions stored anonymous posts and favorites without a login boundary.
-export async function clearLegacyBoardCopies() {
-  try {
-    const db = await getDB();
-    await db.delete(STORE, IDBKeyRange.bound('bb:', 'bb:\uffff'));
-  } catch { /* never read legacy copies */ }
 }
 
 export async function kvGet(key) {
@@ -294,7 +287,6 @@ export { semesterForDate };
 // 한 학기의 분반 목록(과목명·교수명·강의시간 조인). sem 을 주지 않으면 현재 학기.
 export function buildSections(catalog, sem = null) {
   const courseByCode = Object.fromEntries((catalog.courses ?? []).map((c) => [c.code, c]));
-  const profByCode = Object.fromEntries((catalog.professors ?? []).map((p) => [p.code, p]));
 
   const current = sem ?? currentSemester(catalog);
   if (!current) return { current: null, sections: [] };
@@ -314,7 +306,7 @@ export function buildSections(catalog, sem = null) {
         ...s,
         courseName: courseByCode[s.courseCode]?.name ?? s.courseCode,
         department: courseByCode[s.courseCode]?.department ?? null,
-        professorName: profByCode[s.professorCode]?.name ?? null,
+        professorName: s.professorName ?? null,
         times,
       };
     })

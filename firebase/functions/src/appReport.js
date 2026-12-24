@@ -1,16 +1,15 @@
 import { onCall } from 'firebase-functions/v2/https';
-import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { db, FieldValue, invalid } from './lib/context.js';
-import { requireActive } from './lib/geoGate.js';
+import { requireActive, requireLive } from './lib/geoGate.js';
 import { pushFanoutUrl, pushFanoutSecret } from './lib/secrets.js';
 import { adminPush } from './lib/adminNotify.js';
 import { callable } from './lib/opts.js';
 import { assertUnderLimit } from './lib/rateLimit.js';
+import { appReportKey, ownsAppReport } from './lib/ownership.js';
 import { subscriptionId, isPushEndpoint } from './lib/pushEndpoint.js';
 
 // 앱 문제 리포트 — 정보 수정 제안(corrections.js, 강의 데이터 오류용)과는 별개 채널.
-// 앱 자체의 버그·오류를 익명으로 접수한다(작성자 정보 미저장, corrections.js 와 동일한
-// 익명성 원칙). 자유 텍스트라 corrections 처럼 대상·자동반영 로직은 없다.
+// 앱 자체의 버그·오류를 익명으로 접수한다(작성자 정보 미저장, 본인 대조는 기기가 만든 비밀값의 해시로). 자유 텍스트라 corrections 처럼 대상·자동반영 로직은 없다.
 // 설계: docs/superpowers/specs/2026-09-03-daily-brief-and-app-report-design.md
 export const submitAppReport = onCall(callable({ secrets: [pushFanoutUrl, pushFanoutSecret] }), async (request) => {
   const uid = await requireActive(request);
@@ -22,7 +21,9 @@ export const submitAppReport = onCall(callable({ secrets: [pushFanoutUrl, pushFa
   const endpoint = request.data?.notifyReply === true ? request.data.endpoint : null;
   const subId = isPushEndpoint(endpoint) ? subscriptionId(endpoint) : null;
 
-  const ref = await db.collection('appReports').add({
+  const ref = db.collection('appReports').doc();
+  await ref.set({
+    ownerKey: appReportKey(request.data?.secret),
     text: t,
     status: 'pending',
     subId,
@@ -43,11 +44,10 @@ export const submitAppReport = onCall(callable({ secrets: [pushFanoutUrl, pushFa
 });
 
 // 내가 낸 리포트의 답변 조회 — 기기가 localStorage 에 적어 둔 자기 리포트 ID 로만 조회한다.
-// uid 검증 없음: ID 를 안다는 것이 곧 소유 증명이다(Firestore auto-ID 20자 ≈ 119비트,
-// 열거 불가 — 푸시 endpoint 와 같은 위협 모델). subId·ua·path 는
+// ownerKey 가 있는 리포트는 본인만 내용을 본다. 증명하지 못하면 잠긴 빈 항목을 돌려준다(화면이 로컬 기록을 지우지 않게). subId·ua·path 는
 // 돌려주지 않는다(기기엔 불필요).
 export const getMyAppReports = onCall(callable(), async (request) => {
-  await requireActive(request);
+  await requireLive(request);
   const ids = Array.isArray(request.data?.ids) ? request.data.ids : [];
   const clean = [...new Set(ids)]
     .filter((x) => typeof x === 'string' && x.length > 0 && x.length <= 64)
@@ -60,6 +60,9 @@ export const getMyAppReports = onCall(callable(), async (request) => {
     .filter((s) => s.exists)
     .map((s) => {
       const d = s.data();
+      if (!ownsAppReport(request.data?.secrets?.[s.id], d)) {
+        return { id: s.id, locked: true, text: '', status: 'pending', reply: null, replyStatus: null, repliedAt: null };
+      }
       return {
         id: s.id,
         text: d.text ?? '',
@@ -75,7 +78,7 @@ export const getMyAppReports = onCall(callable(), async (request) => {
 // 앱 리포트 정리(월간) — 답변 후 15일, 방치된 pending 90일 경과분 삭제. 다른 월간 purge 와
 // 같은 크론('0 18 1 * *' UTC = 매월 2일 03:00 KST). 컬렉션이 작아(버그 신고) 전체 스캔 +
 // 메모리 필터 — purgePastMemos 와 같은 패턴(복합색인 불필요).
-export const purgeAppReports = onSchedule({ schedule: '0 18 1 * *', timeZone: 'UTC' }, async () => {
+export async function purgeAppReports() {
   const now = Date.now();
   const repliedCutoff = now - 15 * 24 * 60 * 60 * 1000;
   const pendingCutoff = now - 90 * 24 * 60 * 60 * 1000;
@@ -96,4 +99,4 @@ export const purgeAppReports = onSchedule({ schedule: '0 18 1 * *', timeZone: 'U
     for (const d of stale.slice(i, i + 400)) batch.delete(d.ref);
     await batch.commit();
   }
-});
+}

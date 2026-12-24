@@ -7,15 +7,12 @@ export {
   signup,
   deleteAccount,
   geoVerify,
-  enableCommunity,
-  redeemCode,
   syncAdminClaim,
-  purgeExpiredAccounts,
   checkPurged,
 } from './src/auth.js';
 
 export { adminAction } from './src/admin.js';
-export { syncProfessors } from './src/syncProfessors.js';
+export { checkAccount } from './src/accountCheck.js';
 
 export {
   createTimetable,
@@ -31,50 +28,14 @@ export {
   getSharedGallery,
 } from './src/timetable.js';
 
-export {
-  createReview,
-  deleteReview,
-  likeReview,
-  reportReview,
-  onReviewWritten,
-} from './src/reviews.js';
-
-export { createExam, deleteExam, purgeOldExams } from './src/examArchive.js';
-
-export {
-  createMemo,
-  getMemos,
-  deleteMemo,
-  reportMemo,
-  purgePastMemos,
-} from './src/classMemo.js';
-
 export { submitCorrection } from './src/corrections.js';
-export { submitAppReport, getMyAppReports, purgeAppReports } from './src/appReport.js';
-export { getMyFeedback, purgeCorrections } from './src/feedback.js';
-export { replyFeedbackThread, purgeFeedbackThreads } from './src/feedbackThreads.js';
-
-export {
-  createBoard,
-  createPost,
-  getPost,
-  boardReact,
-  createComment,
-  deletePost,
-  deleteComment,
-  boardReferencedKeys,
-  boardImageSweep,
-  purgeBoard,
-  onCommentCreatedPush,
-  onPostHotChangedPush,
-} from './src/board.js';
+export { submitAppReport, getMyAppReports } from './src/appReport.js';
+export { getMyFeedback } from './src/feedback.js';
+export { replyFeedbackThread } from './src/feedbackThreads.js';
 
 export {
   pushSubscribe,
   pushUnsubscribe,
-  pushSetHot,
-  pushWatch,
-  pushUnwatch,
   pushPrune,
   adminPushSubscribe,
   adminPushUnsubscribe,
@@ -82,9 +43,8 @@ export {
 } from './src/push.js';
 
 export { setNextClassAlerts, setTodaySummaryAlert, nextClassNotify } from './src/nextClass.js';
-export { rolloverSemester } from './src/semester.js';
 export { capBilling } from './src/ops.js';
-export { mobileLibrary } from './src/mobileLibrary.js';
 export { mobileToday, setMobileSharing, editMobileClass } from './src/mobileToday.js';
 export { issueMobileRecovery, recoverMobileAccount, deleteMobileAccount } from './src/mobileRecovery.js';
 export { setNativePush, nativeEntryChanged, nativeCustomChanged } from './src/nativePush.js';
+export { dailyMaintenance } from './src/daily.js';

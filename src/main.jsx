@@ -3,6 +3,8 @@ import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import StoreInfo, { isInfo } from './StoreInfo';
 import './index.css';
+import { Capacitor } from '@capacitor/core';
+import { startSurface } from './lib/appSurface';
 import { initTheme } from './lib/theme';
 import { initSheetDrag } from './lib/sheetDrag';
 
@@ -10,6 +12,7 @@ import { initSheetDrag } from './lib/sheetDrag';
 const App = lazy(() => import('./App'));
 initTheme();
 initSheetDrag();
+if (Capacitor.isNativePlatform() && !isInfo) startSurface();
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>

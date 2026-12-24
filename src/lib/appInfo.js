@@ -12,7 +12,7 @@
 //  누구나 읽을 수 있게 Rules 가 이미 열려 있어 직접 읽기로 충분하다(설계 문서 §3).
 // =====================================================================
 import { doc, getDoc } from 'firebase/firestore';
-import { db } from '../firebase';
+import { auth, db } from '../firebase';
 import { withDeadline } from './serverDocs';
 
 // 서버 응답 전(그리고 오프라인)에 쓰는 기본값. 게시판은 '열림'이 기본이라 첫 화면이 깜빡이지 않는다.
@@ -27,10 +27,14 @@ export const BOOT_DEFAULTS = {
 let inFlight = null;
 
 export function fetchBootInfo() {
-  if (inFlight) return inFlight;
-  inFlight = withDeadline(getDoc(doc(db, 'config', 'app')))   // 느린 망이면 기본값으로 먼저 굴러간다
+  const user = auth.currentUser;
+  const login = user?.metadata?.lastSignInTime;
+  if (inFlight && inFlight.user === user && inFlight.login === login) return inFlight.promise;
+  const request = { user, login };
+  request.promise = withDeadline(getDoc(doc(db, 'config', 'app')))   // 느린 망이면 기본값으로 먼저 굴러간다
     .then((snap) => {
       // 오프라인이면 getDoc 이 throw 한다 → 아래 catch 에서 기본값으로 계속 굴러간다.
+      if (snap.metadata?.fromCache) return BOOT_DEFAULTS;
       const data = snap.data();
       return {
         geoValidDays: data?.geoValidDays ?? BOOT_DEFAULTS.geoValidDays,
@@ -41,6 +45,7 @@ export function fetchBootInfo() {
       };
     })
     .catch(() => BOOT_DEFAULTS)
-    .finally(() => { inFlight = null; });
-  return inFlight;
+    .finally(() => { if (inFlight === request) inFlight = null; });
+  inFlight = request;
+  return request.promise;
 }

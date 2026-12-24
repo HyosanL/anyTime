@@ -540,3 +540,17 @@ a.list-row, .list-row a { color: inherit; }
 .tabbar-item:focus-visible { outline: 2px solid var(--ring); outline-offset: -3px; border-radius: var(--r-md); }
 /* 탭이 본문을 가리지 않도록 */
 .app:has(.tabbar) { padding-bottom: calc(56px + var(--safe-area-inset-bottom, env(safe-area-inset-bottom))); }
+
+/* 입력과 지원 링크는 이웃 조작 영역을 침범하지 않는다. */
+.account-sec label, .account-sec .btn-sm { min-height: 44px; }
+.account-sec .account-note a, .auth-switch a {
+  display: inline-flex;
+  min-height: 44px;
+  padding-inline: 0.4rem;
+  align-items: center;
+  vertical-align: middle;
+}
+.account-sec .btn-sm[aria-pressed="true"] { text-decoration: underline; text-underline-offset: 3px; }
+@media (max-height: 420px) {
+  :root .onboarding { justify-content: flex-start; padding-bottom: calc(1rem + var(--safe-area-inset-bottom, env(safe-area-inset-bottom))); padding-top: calc(1rem + var(--safe-area-inset-top, env(safe-area-inset-top))); }
+}

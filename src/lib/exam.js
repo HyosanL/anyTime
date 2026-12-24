@@ -71,6 +71,22 @@ function parseSheet(xml, strings) {
   return { columns, cells: out };
 }
 
+// 첫 시트를 [행][열] 문자열 표로(빈 행도 자리를 지켜 행 번호가 엑셀과 같다). 강의 양식 올리기가 쓴다.
+export function sheetRows(raw) {
+  const files = Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, v.replace(/<(\/?)x:/g, '<$1')]));
+  const strings = [...(files['xl/sharedStrings.xml'] ?? '').matchAll(/<si>([\s\S]*?)<\/si>/g)].map((m) => textOf(m[1]));
+  const name = Object.keys(files).filter((k) => /^xl\/worksheets\/[^/]+\.xml$/.test(k)).sort()[0];
+  if (!name) throw new Error('엑셀에서 시트를 찾지 못했습니다.');
+  const rows = [];
+  for (const m of files[name].matchAll(/<c r="([A-Z]+)(\d+)"([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+    const [, col, row, attrs, body = ''] = m;
+    const v = body.match(/<v>([\s\S]*?)<\/v>/)?.[1];
+    const text = /t="s"/.test(attrs) ? strings[Number(v)] : /t="inlineStr"/.test(attrs) ? textOf(body) : v && decode(v);
+    (rows[row - 1] ??= [])[colNo(col) - 1] = text ?? '';
+  }
+  return Array.from(rows, (r) => Array.from(r ?? [], (c) => c ?? ''));
+}
+
 export function parseWorkbook(raw) {
   // 한셀은 모든 태그에 'x:' 접두어를 붙인다 — 떼고 읽는다.
   const files = Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, v.replace(/<(\/?)x:/g, '<$1')]));

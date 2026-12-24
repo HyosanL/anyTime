@@ -1,22 +1,18 @@
-// 관리자: 이수과정(/admin/curriculum)·시험시간표(/admin/exam) 편집.
+// 관리자: 시험시간표(/admin/exam) 편집.
 // 문서를 통째로 불러와 이 화면에서 고친 뒤 '저장'으로 한 번에 보낸다. 권한·형식은 서버가 다시 검사한다.
 import { useEffect, useState } from 'react';
 import BackButton from '../components/BackButton';
 import { useAuthContext } from '../contexts/AuthContext';
 import { callAdmin } from '../lib/admin';
-import { getCatalog } from '../lib/cache';
-import { TRACKS } from '../lib/curriculum';
-import { addDays, cellDate, editColumn, normName, parseWorkbook, todayStr, unzip } from '../lib/exam';
-import { listCurricula, listExams } from '../lib/studyStore';
+import { addDays, cellDate, editColumn, parseWorkbook, todayStr, unzip } from '../lib/exam';
+import { listExams } from '../lib/studyStore';
 import '../styles/study.css';
 import '../styles/admin.css';
 
-const csv = (v) => (v ?? []).join(', ');
-const uncsv = (s) => s.split(',').map((x) => x.trimStart());   // 끝 공백·빈 항목은 서버가 정리(여기서 지우면 띄어쓰기를 못 친다)
 const put = (list, i, patch) => list.map((x, j) => (j === i ? { ...x, ...patch } : x));
 const drop = (list, i) => list.filter((_, j) => j !== i);
 
-// 두 편집 화면이 같이 쓰는 틀: 관리자 확인, 목록, 저장/삭제 결과 안내.
+// 편집 화면의 틀: 관리자 확인, 목록, 저장/삭제 결과 안내.
 function useEditor(load) {
   const { cadet } = useAuthContext();
   const [list, setList] = useState([]);
@@ -98,173 +94,6 @@ function JsonImport({ onData, ed }) {
   );
 }
 
-export function AdminCurriculum() {
-  const ed = useEditor(listCurricula);
-  const { list, draft } = ed;
-  const [major, setMajor] = useState('');
-  const [sem, setSem] = useState('21');
-  const [names, setNames] = useState([]);
-
-  useEffect(() => { getCatalog().then((c) => setNames([...new Set((c.courses ?? []).map((x) => x.name))])).catch(() => {}); }, []);
-  const known = new Set(names.map(normName));
-
-  function copyFrom(src) {
-    const cohort = Number(prompt('새 기수 번호', String(Math.max(...list.map((c) => c.cohort)) + 1)));
-    if (!cohort) return;
-    if (list.some((c) => c.cohort === cohort)) { ed.setMsg(`${cohort}기가 이미 있습니다.`); return; }
-    ed.open({ ...structuredClone(src), cohort, published: false }, true);
-  }
-
-  const courses = draft?.courses ?? [];
-  const shown = courses.map((c, i) => [c, i]).filter(([c]) =>
-    c.year * 10 + c.term === Number(sem) && (!major || !c.majors?.length || c.majors.includes(major)));
-  const editCourse = (i, patch) => ed.edit({ courses: put(courses, i, patch) });
-
-  return (
-    <Shell title="이수과정" ed={ed}>
-      <div className="study-cols">
-      <aside>
-      <section className="card card-pad">
-        <div className="edit-row">
-          {list.map((c) => (
-            <button key={c.cohort} type="button" className="btn-ghost btn-sm" onClick={() => ed.open(c)}>
-              {c.cohort}기{c.published ? '' : ' (게시 전)'}
-            </button>
-          ))}
-        </div>
-        <details>
-        <summary>새 기수 추가</summary>
-        {draft && <button type="button" className="link-btn" onClick={() => copyFrom(draft)}>{draft.cohort}기를 복사해 만들기</button>}
-        <JsonImport ed={ed} onData={(d) => {
-          if (!d.cohort || !Array.isArray(d.courses) || !Array.isArray(d.areas) || !Array.isArray(d.majors)) { ed.setMsg('이수과정 형식이 아닙니다.'); return; }
-          ed.open({ total: 140, electives: [], ...d, published: false }, true);
-        }} />
-        </details>
-      </section>
-
-      {draft && (
-        <>
-          <section className="card card-pad">
-            <strong>{draft.cohort}기 {ed.dirty && <span className="muted">· 저장 안 됨</span>}</strong>
-            <details>
-              <summary>학점 기준 · 전공 목록 · 교양선택 후보</summary>
-            {draft.areas.map((a, i) => (
-              <div className="edit-row" key={a.id}>
-                <input type="text" className="grow" aria-label="영역 이름" value={a.name} onChange={(e) => ed.edit({ areas: put(draft.areas, i, { name: e.target.value }) })} />
-                <input type="number" className="narrow" aria-label="기준 학점" value={a.need} onChange={(e) => ed.edit({ areas: put(draft.areas, i, { need: e.target.value }) })} />
-              </div>
-            ))}
-              {draft.majors.map((m, i) => (
-                <div className="edit-row" key={i}>
-                  <input type="text" className="narrow" aria-label="전공 코드(바꾸지 않음)" value={m.id} onChange={(e) => ed.edit({ majors: put(draft.majors, i, { id: e.target.value }) })} />
-                  <input type="text" className="grow" aria-label="전공 이름" value={m.name} onChange={(e) => ed.edit({ majors: put(draft.majors, i, { name: e.target.value }) })} />
-                  <select aria-label="계열" value={m.track} onChange={(e) => ed.edit({ majors: put(draft.majors, i, { track: e.target.value }) })}>
-                    {Object.entries(TRACKS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                  </select>
-                  <button type="button" className="link-btn" onClick={() => confirm(`'${m.name}' 전공을 지울까요?`) && ed.edit({ majors: drop(draft.majors, i) })}>삭제</button>
-                </div>
-              ))}
-              <button type="button" className="link-btn" onClick={() => ed.edit({ majors: [...draft.majors, { id: `m${Date.now()}`, name: '새 전공', track: 'sci' }] })}>전공 추가</button>
-              {draft.electiveAreas ? (
-                <>
-                  {draft.electiveAreas.map((a, i) => (
-                    <div className="edit-row" key={i}>
-                      <input type="text" className="grow" aria-label="교양 영역 이름" value={a.name} onChange={(e) => ed.edit({ electiveAreas: put(draft.electiveAreas, i, { name: e.target.value }) })} />
-                      <textarea className="grow" aria-label={`${a.name} 과목(쉼표로 구분)`} value={csv(a.courses)} onChange={(e) => ed.edit({ electiveAreas: put(draft.electiveAreas, i, { courses: uncsv(e.target.value) }) })} />
-                    </div>
-                  ))}
-                  <div className="edit-row">
-                    {Object.entries(TRACKS).map(([k, v]) => (
-                      <label key={k}>{v} 교양선택 학점
-                        <input type="number" className="narrow" value={draft.electiveNeed?.[k] ?? 0} onChange={(e) => ed.edit({ electiveNeed: { ...draft.electiveNeed, [k]: Number(e.target.value) } })} />
-                      </label>
-                    ))}
-                  </div>
-                </>
-              ) : (
-                <div className="edit-row">
-                  <textarea className="grow" aria-label="교양선택 후보(쉼표로 구분)" value={csv(draft.electives)} onChange={(e) => ed.edit({ electives: uncsv(e.target.value) })} />
-                </div>
-              )}
-            </details>
-          </section>
-          <SaveBar ed={ed} action="set_curriculum" field="curriculum" onDelete={async () => {
-            if (!confirm(`${draft.cohort}기 이수과정을 삭제할까요?`)) return;
-            if (await ed.send('delete_curriculum', { cohort: draft.cohort }, '삭제했습니다.')) ed.setDraft(null);
-          }} />
-        </>
-      )}
-      </aside>
-      <div>
-      {draft && (
-          <section className="card card-pad">
-            <div className="edit-row">
-              <select aria-label="전공" value={major} onChange={(e) => setMajor(e.target.value)}>
-                <option value="">모든 전공</option>
-                {draft.majors.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-              </select>
-              <select aria-label="학기" value={sem} onChange={(e) => setSem(e.target.value)}>
-                <option value="10">1학년</option>
-                {[21, 22, 31, 32, 41, 42].map((k) => <option key={k} value={k}>{Math.floor(k / 10)}-{k % 10}</option>)}
-              </select>
-            </div>
-            <p className="note">이름이 바뀐 과목은 앞 칸에 현재 이름, '기존 수업명'에 교육안내서의 예전 이름을 적으세요. 시험시간표 자동 연결에도 쓰입니다. 빨간 테두리는 수업 DB에 없는 이름입니다.</p>
-            <datalist id="db-courses">{names.map((n) => <option key={n} value={n} />)}</datalist>
-            {shown.map(([c, i]) => {
-              const found = [c.name, ...(c.aka ?? [])].some((n) => known.has(normName(n)));
-              return (
-                <div className="edit-row course-row" key={c.id}>
-                  <input type="text" list="db-courses" aria-label="현재 수업명" className={`grow${names.length && !found ? ' is-unknown' : ''}`}
-                    value={c.aka?.length ? c.aka[0] : c.name}
-                    onChange={(e) => editCourse(i, c.aka?.length ? { aka: [e.target.value, ...c.aka.slice(1)] } : { name: e.target.value })} />
-                  <input type="number" step="0.5" className="narrow" aria-label="학점" value={c.credit} onChange={(e) => editCourse(i, { credit: Number(e.target.value) })} />
-                  <div className="course-extra">
-                  <select aria-label="영역" value={c.area} onChange={(e) => editCourse(i, { area: e.target.value })}>
-                    {draft.areas.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-                  </select>
-                  <input type="text" className="grow" aria-label="기존 수업명" placeholder="기존 수업명(바뀐 경우)"
-                    value={c.aka?.length ? c.name : ''} onChange={(e) => {
-                      const old = e.target.value;
-                      if (old) editCourse(i, c.aka?.length ? { name: old } : { name: old, aka: [c.name] });
-                      else if (c.aka?.length) editCourse(i, { name: c.aka[0], aka: c.aka.slice(1) });
-                    }} />
-                  </div>
-                  <details className="grow">
-                    <summary>더 고치기</summary>
-                    <div className="edit-row">
-                      {draft.majors.map((m) => (
-                        <label key={m.id}>
-                          <input type="checkbox" checked={c.majors?.includes(m.id) ?? false}
-                            onChange={(e) => editCourse(i, { majors: e.target.checked ? [...(c.majors ?? []), m.id] : c.majors.filter((x) => x !== m.id) })} />
-                          {m.name}
-                        </label>
-                      ))}
-                    </div>
-                    <p className="note">전공을 하나도 고르지 않으면 모든 전공 대상입니다.{c.track ? ` (${TRACKS[c.track]} 계열만)` : ''}</p>
-                    <div className="edit-row">
-                      <textarea className="grow" aria-label="선택 후보(쉼표로 구분)" placeholder="택1 후보(쉼표로 구분)" value={csv(c.options)} onChange={(e) => editCourse(i, { options: e.target.value ? uncsv(e.target.value) : [] })} />
-                      <input type="text" className="grow" aria-label="주석" placeholder="주석" value={c.note ?? ''} onChange={(e) => editCourse(i, { note: e.target.value })} />
-                    </div>
-                  </details>
-                  <button type="button" className="link-btn" onClick={() => confirm(`'${c.aka?.[0] || c.name}'을(를) 지울까요?`) && ed.edit({ courses: drop(courses, i) })}>삭제</button>
-                </div>
-              );
-            })}
-            <button type="button" className="btn-ghost btn-sm" onClick={() => ed.edit({
-              courses: [...courses, {
-                id: `c${Date.now()}`, name: '새 과목', credit: 3, area: draft.areas[0].id,
-                year: Math.floor(sem / 10), term: sem % 10, ...(major && { majors: [major] }),
-              }],
-            })}>과목 추가</button>
-          </section>
-      )}
-      </div>
-      </div>
-    </Shell>
-  );
-}
-
-// ─────────────────────────── 시험시간표 ───────────────────────────
 const examTitle = (e) => `${e.year}-${e.term} ${e.kind === 'mid' ? '중간' : '기말'}`;
 const DAYS = ['월', '화', '수', '목', '금', '토', '일'];
 

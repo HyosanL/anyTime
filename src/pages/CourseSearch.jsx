@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { useAuthContext } from '../contexts/AuthContext';
 import { getCatalog, subscribeCatalog, buildSections, formatTimes, currentSemester, semesterPhase } from '../lib/cache';
 import {
   listTimetables, listEntries, addSection, removeSection,
   readSelectedId, selectTimetable, readSelectedAt, pickTimetable, isOverlapError,
 } from '../lib/timetable';
+import BackButton from '../components/BackButton';
 import CorrectionModal from '../components/CorrectionModal';
 import { correctionMeta, sectionCorrectionOptions, sectionSubject } from '../lib/correction';
 import PullToRefresh from '../components/PullToRefresh';
@@ -101,11 +101,6 @@ export default function CourseSearch() {
   }, [targetId]);
 
   const q = query.trim().toLowerCase();
-  // 이 시간표에 담은 강의 — 검색 전에도 상단에 노출
-  const mine = useMemo(
-    () => sections.filter((s) => registered.has(s.id)),
-    [sections, registered]
-  );
   // 검색 결과 — 검색어가 있을 때만 노출(처음부터 전체 목록을 뿌리지 않음)
   const results = useMemo(() => {
     if (!q) return [];
@@ -154,7 +149,6 @@ export default function CourseSearch() {
     setBusyKey(null);
   }
 
-  // 분반 카드 — '내 강의'와 '검색 결과' 목록에서 공통 사용
   const renderCard = (s) => {
     const on = registered.has(s.id);
     return (
@@ -171,15 +165,6 @@ export default function CourseSearch() {
             {formatTimes(s.times)}
           </p>
           <span className="section-links">
-            <Link
-              className="section-review-link"
-              to={`/reviews/${s.courseCode}${s.professorCode ? `?prof=${s.professorCode}` : ''}`}
-            >
-              강의평 →
-            </Link>
-            <Link className="section-review-link" to={`/exams/${s.courseCode}`}>
-              족보 →
-            </Link>
             <button
               type="button"
               className="cor-flag-btn"
@@ -202,13 +187,15 @@ export default function CourseSearch() {
 
   return (
     <PullToRefresh className="page" onRefresh={() => loadCatalog(true).then((cat) => loadTimetables(cat))}>
-      <header className="page-header is-large">
-        <h1>강의 검색</h1>
+      <header className="page-header">
+        <BackButton />
+        <h2>강의 검색</h2>
       </header>
 
       <div className="search-bar">
         <input
           type="text"
+          autoFocus
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="과목명 · 과목코드 · 교수명 검색"
@@ -263,45 +250,13 @@ export default function CourseSearch() {
           {target.year}-{target.term}학기 강의 정보가 아직 등록되지 않았습니다.
           <span className="muted">홈의 ‘직접 추가’로 직접 넣을 수 있어요.</span>
         </div>
-      ) : q ? (
-        <>
-          {/* 검색 중: 검색 결과가 맨 위 */}
-          <h3 className="section-label">검색 결과</h3>
-          {results.length === 0 ? (
-            <div className="empty">
-              검색 결과가 없습니다.
-            </div>
-          ) : (
-            <ul className="section-list">{results.map(renderCard)}</ul>
-          )}
-          {mine.length > 0 && (
-            <>
-              <h3 className="section-label">내 강의</h3>
-              <ul className="section-list">{mine.map(renderCard)}</ul>
-            </>
-          )}
-        </>
+      ) : !q ? null : results.length === 0 ? (
+        <div className="empty">
+          검색 결과가 없습니다.
+        </div>
       ) : (
-        <>
-          {/* 검색 전: 내 강의가 맨 위 */}
-          {mine.length > 0 ? (
-            <>
-              <h3 className="section-label">내 강의</h3>
-              <ul className="section-list">{mine.map(renderCard)}</ul>
-            </>
-          ) : (
-            <div className="empty">
-              과목명·과목코드·교수명으로 검색해 강의를 추가하세요.
-            </div>
-          )}
-        </>
+        <ul className="section-list">{results.map(renderCard)}</ul>
       )}
-
-      {/* 카탈로그는 학교 공지를 옮겨 담은 것이라 실제와 다를 수 있다 — 고치는 길을 함께 알려 준다 */}
-      <p className="cor-notice">
-        강의 정보(시간·강의실·교수)가 실제와 다를 수 있습니다.
-        틀린 곳이 보이면 강의 카드의 <b>수정 제안</b>으로 알려 주세요.
-      </p>
 
       {corr && (
         <CorrectionModal subject={corr.subject} options={corr.options} onClose={() => setCorr(null)} />

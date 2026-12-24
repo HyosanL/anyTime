@@ -42,3 +42,7 @@
 
 /push-sw.js
   Cache-Control: no-store
+
+# Public style data only. Never expose API, account or attachment routes.
+/app-surface-v1.json
+  Access-Control-Allow-Origin: *

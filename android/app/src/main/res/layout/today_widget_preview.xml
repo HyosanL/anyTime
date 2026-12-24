@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:padding="12dp" android:background="@drawable/widget_background">
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="다음 수업"
+        android:textSize="13sp" android:textStyle="bold" android:textColor="@color/widget_muted" />
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp"
+        android:padding="7dp" android:background="#DBEAFE" android:textColor="#1F2937" android:textSize="12sp"
+        android:text="항공역학\n09:00  공학관 201" />
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp"
+        android:padding="7dp" android:background="#DCFCE7" android:textColor="#1F2937" android:textSize="12sp"
+        android:text="영어회화\n11:00  인문관 105" />
+</LinearLayout>

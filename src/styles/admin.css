@@ -13,7 +13,7 @@
 }
 .admin-msg.is-ok {
   background: var(--success-weak);
-  color: var(--success);
+  color: color-mix(in srgb, var(--success) 65%, var(--text));   /* 옅은 초록 바탕 위 4.5:1 */
 }
 .admin-msg.is-fail {
   background: var(--danger-weak);
@@ -484,7 +484,7 @@ code {
   line-height: 1.3rem;
   text-align: center;
   border-radius: 999px;
-  color: #fff;
+  color: var(--on-primary);
   background: var(--primary);
 }
 .mod-tab-badge.warn { background: var(--warn); }
@@ -604,9 +604,13 @@ p.mod-time { margin: 0.1rem 0 0; }
 
 /* ====================== AI 강의 일괄등록(검토 UI) ====================== */
 .syl { display: flex; flex-direction: column; gap: 0.6rem; }
-.syl-file { margin-top: 0.1rem; }
-.syl-csv-tools { align-items: center; justify-content: space-between; gap: 0.5rem; }
-.syl-csv-tools .syl-file { flex: 1; margin-top: 0; }
+.syl-get > button { flex: 1; min-height: 44px; }
+/* 파일 입력은 라벨(버튼) 전체가 누르는 영역 — 화면에는 안 보이되 키보드로는 닿는다. */
+.syl-file { position: relative; cursor: pointer; text-align: center; }
+.syl-file input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.syl-file:focus-within { outline: 2px solid var(--primary); outline-offset: 2px; }
+.syl-fold > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; color: var(--text-2); }
+.syl-collapse > summary { min-height: 44px; }
 .syl-paste textarea {
   width: 100%;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -618,28 +622,13 @@ p.mod-time { margin: 0.1rem 0 0; }
   color: var(--text-1);
   resize: vertical;
 }
-.syl-progress { color: var(--primary); font-weight: 600; }
 .syl-plan { display: flex; flex-direction: column; gap: 0.55rem; }
-.syl-stats { display: flex; flex-wrap: wrap; gap: 0.35rem; }
 .syl-sum { margin: 0; font-size: 0.85rem; color: var(--text-2); }
-.syl-ok { margin: 0; padding: 0.55rem 0.7rem; border-radius: 10px; background: var(--success-weak, #e8f6ee); color: var(--success, #12805c); font-weight: 600; font-size: 0.88rem; }
 .syl-issues { border: 1px solid var(--warn-border); background: var(--warn-weak); border-radius: 10px; padding: 0.6rem 0.7rem; }
 .syl-issues-head { margin: 0 0 0.4rem; font-weight: 700; display: flex; align-items: center; gap: 0.4rem; }
 .syl-issues ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.55rem; max-height: 360px; overflow-y: auto; }
 .syl-issues li { display: flex; flex-direction: column; gap: 0.1rem; font-size: 0.82rem; padding-left: 0.55rem; border-left: 3px solid var(--warn-border); }
 .syl-issues li.is-error { border-left-color: var(--danger, #d64545); }
-.syl-issue-who { color: var(--text-2); font-size: 0.78rem; }
-.syl-period { padding: 0.3rem 0; }
-.syl-partial { display: block; margin: 0.3rem 0; }
-.syl-only-missing {
-  text-transform: none; letter-spacing: normal; font-weight: 500;
-  font-size: 0.78rem; color: var(--text-2);
-  display: inline-flex; align-items: center; gap: 0.3rem;
-}
-/* 검토 화면이 경고·목록·체크박스가 순서 없이 쭉 이어져 정신없다는 지적을 받아,
-   구간마다 카드로 묶고 접었다 펼 수 있게 했다(<details> — 상태 저장용 JS 없이 됨).
-   기본으로 열어 두는 건 경고류(그리드 어긋남·충돌·교수 미정)와 과목·분반뿐이고,
-   교수 매칭(대개 다 맞음)과 '이 파일에 없는 기존 분반'(참고용)은 기본으로 접는다. */
 .syl-collapse {
   display: flex; flex-direction: column; gap: 0.5rem;
   padding: 0.6rem 0.7rem;
@@ -661,16 +650,6 @@ p.mod-time { margin: 0.1rem 0 0; }
   display: flex; flex-direction: column; gap: 0.5rem;
   max-height: 360px; overflow-y: auto; padding-right: 0.15rem;
 }
-.syl-prof {
-  display: flex; flex-direction: column; gap: 0.4rem;
-  padding: 0.6rem 0.7rem;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--r-md);
-}
-.syl-prof.is-warn { border-color: var(--warn-border); background: var(--warn-weak); }
-.syl-prof-head { display: flex; align-items: center; gap: 0.4rem; }
-.syl-prof-meta { display: grid; grid-template-columns: 1fr 1fr; gap: 0.4rem; }
 .syl-course {
   padding: 0.55rem 0.7rem;
   background: var(--surface);
@@ -706,14 +685,6 @@ p.mod-time { margin: 0.1rem 0 0; }
 .syl-sec-prev { padding-left: 0.6rem; font-size: 0.75rem; }
 .syl-sec-pick { display: flex; align-items: center; gap: 0.4rem; cursor: pointer; }
 .syl-sec-pick input { flex: none; }
-.syl-conflicts { display: flex; flex-direction: column; gap: 0.35rem; }
-.syl-conflict {
-  font-size: 0.82rem;
-  padding: 0.5rem 0.7rem;
-  background: var(--warn-weak);
-  border: 1px solid var(--warn-border);
-  border-radius: var(--r-md);
-}
 
 /* ── 공통 공강 시간 관리(모바일 우선) ─────────────────────────────────
    좁은 표에 숫자 입력을 우겨넣으면 손가락으로 못 만진다. 블록 하나를 카드 한 장으로
@@ -747,7 +718,6 @@ p.mod-time { margin: 0.1rem 0 0; }
 .adm-blk-acts button { flex: 1; }
 
 /* 공통 공강 시간에 이름 붙이기(편람 일괄등록 미리보기) */
-.syl-blocks { display: flex; flex-direction: column; gap: 0.3rem; }
 .syl-block {
   display: flex;
   align-items: center;
@@ -789,10 +759,6 @@ p.mod-time { margin: 0.1rem 0 0; }
 .syl-steps li { line-height: 1.5; }
 .syl-steps .adm-btn-row { margin-top: 0.4rem; }
 
-/* 기수·학과별 열린 분반 — 체크 한 줄이 분반 하나 */
-.check-row { display: flex; align-items: flex-start; gap: .6rem; padding: .45rem 0; cursor: pointer; line-height: 1.4; word-break: keep-all; }
-.check-row input { margin-top: .2rem; flex: none; }
-
 .adm-list-plain { margin: 0 0 0.6rem; padding-left: 1.2rem; font-size: 0.85rem; line-height: 1.6; color: var(--text-2); }
 
 .syl-step { border: 1px solid var(--border); border-radius: 12px; padding: 0.8rem 0.85rem; margin-bottom: 0.7rem; display: flex; flex-direction: column; gap: 0.55rem; background: var(--surface, transparent); }
@@ -802,3 +768,45 @@ p.mod-time { margin: 0.1rem 0 0; }
 .syl-fold > summary { cursor: pointer; font-size: 0.85rem; color: var(--primary); padding: 0.2rem 0; }
 .syl-fold[open] > summary { margin-bottom: 0.4rem; }
 .syl-apply { position: sticky; bottom: 0; padding: 0.6rem 0 0.2rem; background: linear-gradient(to top, var(--bg, #fff) 70%, transparent); z-index: 2; }
+
+/* 편람 올리기 파일 선택 칸 */
+.board-file-field {
+  position: relative;
+  display: flex; align-items: center;
+  padding: 0.6rem 0.8rem;
+  background: var(--input-bg);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--r-md);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.board-file-field:hover { border-color: var(--primary); background: var(--card-hover); }
+.board-file-label {
+  font-size: 0.85rem; color: var(--text-2); font-weight: 600;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.board-file-field input[type="file"] {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  opacity: 0; cursor: pointer;
+}
+
+/* 글자를 키우면 긴 삭제 버튼은 줄바꿈한다. */
+.admin .btn-danger.btn-block { white-space: normal; }
+
+/* 분반 카드: 눌러서 고르는 요일×교시 표와 대상 학과 칩 */
+.sec-grid { display: grid; grid-template-columns: 1.6rem repeat(var(--days), minmax(0, 1fr)); gap: 3px; }
+.sec-grid > span { display: flex; align-items: center; justify-content: center; font-size: 0.78rem; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.sec-grid > button { min-height: 44px; padding: 0; border: 1px solid var(--border); border-radius: 8px; background: var(--card); color: var(--on-primary); touch-action: manipulation; }
+.sec-grid > button[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); }
+.sec-grid > button:active { transform: scale(0.96); }
+.sec-chips { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.sec-chips > button { min-height: 44px; padding: 0 0.8rem; border: 1px solid var(--border-strong); border-radius: var(--r-full); background: var(--card); color: var(--text-2); }
+.sec-chips > button[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+@media (prefers-reduced-motion: reduce) { .sec-grid > button:active { transform: none; } }
+.adm-sec-lead { min-height: 44px; }
+.adm-sec-head .rev-del-btn, .syl-block .rev-del-btn { min-width: 44px; min-height: 44px; }
+.syl .btn-sm { min-height: 44px; }
+/* 320px·큰 글자에서도 칸이 잘리거나 겹치지 않게 */
+.syl .adm-form-grid { grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); }
+.adm-sec-lead { flex-wrap: wrap; row-gap: 0; }
+@media (max-width: 360px) { .sec-grid { grid-template-columns: 1rem repeat(var(--days), minmax(0, 1fr)); gap: 2px; } }

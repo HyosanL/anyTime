@@ -1,18 +1,14 @@
 import { auth } from '../firebase';
 import { callFn } from './functions';
 import { isNative, nativeRegistration, notifyPermission, notifyNow, cancelAlerts, clearNativeData, forgetNativeToken } from './native';
+import { getPause } from './nativeSchedule';
 
 // 웹은 서비스워커, 네이티브는 같은 모양의 FCM 어댑터.
 export const pushRegistration = () => (isNative ? Promise.resolve(nativeRegistration) : navigator.serviceWorker.ready);
 
 // 웹푸시 클라이언트 — 익명성 원칙: 서버에 보내는 식별자는 endpoint(브라우저가 발급한
-// 임의 URL)뿐이고, 계정(uid)과는 어디서도 연결하지 않는다. "내가 지켜보는 글"의
-// 목록·이유(작성/댓글/수동)는 이 기기(localStorage)만 안다 — reactions.js 와 같은 패턴.
+// 임의 URL)뿐이고, 계정(uid)과는 어디서도 연결하지 않는다.
 const ENABLED_KEY = 'push:enabled';   // '1' = 이 기기에서 푸시 켬
-const WATCHED_KEY = 'push:watched';   // { [postId]: reason } — 벨 토글 UI 상태(서버 조회 안 함)
-                                      // reason: 'post'(내가 쓴 글)|'comment'(내가 댓글 단 글)|'watch'(수동 벨)
-                                      // 구버전 값 1 은 'watch' 로 취급.
-const HOT_KEY = 'push:hot';           // '0' = HOT 방송 끔(기본 켬)
 const DND_KEY = 'push:dnd';           // 방해금지 시간(디바이스 시간 기준). { on, start, end }
 
 // SW 와 공유하는 저장소(SW 는 localStorage 접근 불가 → Cache API 로 미러).
@@ -36,6 +32,11 @@ let owner;
 let login;
 let detached = false;
 let pendingRegistration;
+let retryRegistration = false;
+let lastAttempt = null;
+let stopChanges;
+let confirmedEndpoint;
+let testRequest;
 
 export function sessionGuard(forPush = false) {
   const user = auth.currentUser;
@@ -56,6 +57,23 @@ export function bindPushSession(user) {
   login = signedIn;
   sessionVersion++;
   detached = !user;
+  stopChanges?.();
+  stopChanges = undefined;
+  if (isNative && user) {
+    const current = sessionGuard();
+    stopChanges = nativeRegistration.listenForChange(stillChanged => {
+      if (!current() || !pushEnabled()) return;
+      const valid = sessionGuard(true);
+      // Registration in progress may itself have triggered tokenReceived.
+      if (pendingRegistration) {
+        void pendingRegistration.then(sub => {
+          if (!valid() || !stillChanged()) return;
+          if (!sub) retryRegistration = true;
+          else void registerNative(valid);
+        });
+      } else void registerNative(valid);
+    });
+  }
 }
 
 let mirrorTail = Promise.resolve();
@@ -114,14 +132,39 @@ async function ensureSubscription(reg, valid) {
 async function registerToServer(sub, valid) {
   if (!sub || !valid()) return;
   const j = sub.toJSON();
-  await callFn('pushSubscribe', { endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth });
+  const response = await callFn('pushSubscribe', { endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth },
+    undefined, isNative ? { timeout: 12000 } : undefined);
   if (!valid()) {
     if (!pushEnabled()) await callFn('pushUnsubscribe', { endpoint: j.endpoint }, undefined, { timeout: 3000 });
     return;
   }
-  if (localStorage.getItem(HOT_KEY) === '0') {
-    await callFn('pushSetHot', { endpoint: j.endpoint, on: false });
-  }
+  return !!response?.ok;
+}
+
+function registerNative(valid, prompt = false) {
+  if (pendingRegistration) return pendingRegistration;
+  lastAttempt = Date.now();
+  const previous = confirmedEndpoint || nativeRegistration.currentEndpoint();
+  const pending = nativeRegistration.pushManager.subscribe({ prompt, valid })
+    .then(async sub => {
+      const ok = await registerToServer(sub, valid);
+      if (!valid()) return null;
+      retryRegistration = !ok;
+      if (ok) {
+        confirmedEndpoint = sub.endpoint;
+        if (previous && previous !== sub.endpoint) {
+          // Device token rotation. Do not remove the new registration or reuse another login.
+          const payload = { endpoint: previous };
+          await Promise.allSettled(['pushUnsubscribe','adminPushUnsubscribe'].map(name =>
+            callFn(name, payload, undefined, { timeout: 3000 })));
+        }
+      }
+      return sub;
+    })
+    .catch(() => { if (valid()) retryRegistration = true; return null; })
+    .finally(() => { if (pendingRegistration === pending) pendingRegistration = null; });
+  pendingRegistration = pending;
+  return pending;
 }
 
 // 푸시 켜기 — 반드시 사용자 제스처(버튼 클릭)에서 호출(권한 프롬프트 정책).
@@ -136,11 +179,7 @@ export async function enablePush() {
       if (!valid()) return 'ERROR';
       localStorage.setItem(ENABLED_KEY, '1');   // 수업 알림은 기기 예약이라 FCM 없이도 동작
       // 원격 플러그인의 설정 누락·응답 지연은 기기 알림을 막지 않는다.
-      const pending = nativeRegistration.pushManager.subscribe({ prompt: true, valid })
-        .then(async sub => { await registerToServer(sub, valid); return sub; })
-        .catch(() => null);
-      pendingRegistration = pending;
-      pending.then(() => { if (pendingRegistration === pending) pendingRegistration = null; });
+      void registerNative(valid, true);
       return 'ON';
     }
     const perm = await Notification.requestPermission();
@@ -161,7 +200,6 @@ export async function enablePush() {
 export async function detachPush() {
   detached = true;
   sessionVersion++;
-  try { localStorage.removeItem(WATCHED_KEY); } catch { /* unavailable */ }
   const clear = async () => {
     if (!('caches' in window)) return;
     const cache = await caches.open(META_CACHE);
@@ -176,6 +214,10 @@ export async function detachPush() {
 export async function disablePush(detach = false) {
   pushVersion++;
   pendingRegistration = null;
+  testRequest = null;
+  lastAttempt = null;
+  confirmedEndpoint = null;
+  retryRegistration = false;
   try { localStorage.removeItem('nextclass:ranAt'); localStorage.removeItem('dailybrief:ranAt'); } catch { /* 무시 */ }
   try { localStorage.removeItem(ENABLED_KEY); } catch { /* 무시 */ }
   // 구독이 지워지면 서버 nextClassAlerts/todaySummaryAlerts 필드도 문서와 함께 사라진다 —
@@ -215,9 +257,17 @@ export async function syncAdminPush() {
 // 앱 시작 시 자가치유(로그인 후 1회) — 구독이 살아있으면 서버에 재업서트(서버 유실·
 // endpoint 회전 복구), 권한은 있는데 구독이 사라졌으면 조용히 재구독(프롬프트 안 뜸).
 // 앱/SW 업데이트로 구독이 끊기는 문제를 사용자의 다음 방문 시점으로 바운드한다.
-export async function syncPush() {
+export async function syncPush({ retryOnly = false, resumed = false } = {}) {
   const valid = sessionGuard(true);
   if (!pushEnabled()) return;
+  if (isNative) {
+    if (resumed && (pendingRegistration || !retryRegistration ||
+      (lastAttempt !== null && Date.now() - lastAttempt < 300000))) return;
+    if (retryOnly && pendingRegistration) await pendingRegistration;
+    if (valid() && pushEnabled() && (!retryOnly || retryRegistration)) await registerNative(valid);
+    return;
+  }
+  if (retryOnly) return;
   if ('caches' in window) caches.open(META_CACHE).then(c => c.delete('/watch-reasons')).catch(() => {});
   mirrorDnd(getDnd());           // 방해금지 설정도 SW(Cache)로 미러 — 조용한 알림 판정에 사용
   try {
@@ -227,38 +277,6 @@ export async function syncPush() {
     if (!valid() || !pushEnabled() || !sub) return;
     await registerToServer(sub, valid);
   } catch { /* 오프라인 등 — 다음 실행 때 재시도 */ }
-}
-
-// ── 글 지켜보기(댓글 알림 단위) ──────────────────────────────────────
-function watchedMap() {
-  try { return JSON.parse(localStorage.getItem(WATCHED_KEY)) || {}; } catch { return {}; }
-}
-function saveWatched(all) {
-  try { localStorage.setItem(WATCHED_KEY, JSON.stringify(all)); } catch { /* 무시 */ }
-}
-export function isWatched(postId) { return !!watchedMap()[postId]; }
-
-// reason: 'post'(내가 쓴 글)|'comment'(내가 댓글 단 글)|'watch'(수동 벨)
-export async function watchPost(postId, reason = 'watch') {
-  const valid = sessionGuard(true);
-  const sub = await getSubscription();
-  if (!sub) return;
-  // postId 는 이제 Firestore 문서ID(문자열) — 옛 bigint 라 걸었던 Number() 변환은 버린다.
-  if (!valid()) return;
-  const result = await callFn('pushWatch', { endpoint: sub.endpoint, postId });
-  if (!valid() || !result.ok) return;
-  const all = watchedMap();
-  all[postId] = reason;
-  saveWatched(all);
-}
-
-export async function unwatchPost(postId) {
-  const all = watchedMap();
-  delete all[postId];
-  saveWatched(all);
-  const sub = await getSubscription();
-  if (!sub) return;
-  await callFn('pushUnwatch', { endpoint: sub.endpoint, postId });
 }
 
 // ── 알림 클릭 딥링크 ─────────────────────────────────────────────────
@@ -278,15 +296,6 @@ export async function consumePendingNav() {
   } catch { return null; }
 }
 
-// ── HOT 방송 수신(기기별 설정) ───────────────────────────────────────
-export function hotAlertsOn() { return localStorage.getItem(HOT_KEY) !== '0'; }
-export async function setHotAlerts(on) {
-  try { localStorage.setItem(HOT_KEY, on ? '1' : '0'); } catch { /* 무시 */ }
-  const sub = await getSubscription();
-  if (!sub) return;
-  await callFn('pushSetHot', { endpoint: sub.endpoint, on: !!on });
-}
-
 // ── 방해금지 시간(디바이스 시간 기준, 기기별 설정) ────────────────────
 // 서버는 관여하지 않는다 — 창 판정·조용한 알림 처리는 전부 이 기기의 SW 가 한다
 // (익명성 유지: 서버에 시간대·수면패턴 같은 정보를 남기지 않는다). SW 는 localStorage
@@ -301,7 +310,7 @@ export function getDnd() {
 async function mirrorDnd(cfg) {
   try {
     const c = await caches.open(META_CACHE);
-    await c.put('/dnd-config', new Response(JSON.stringify(cfg)));
+    await c.put('/dnd-config', new Response(JSON.stringify({ ...cfg, pause: getPause() ?? undefined })));
   } catch { /* 미러 실패 시 SW 는 자체 기본값(기본 켬)으로 폴백 — 무시 */ }
 }
 export async function setDnd(patch) {
@@ -315,18 +324,44 @@ export async function setDnd(patch) {
 // → 푸시서비스 → SW)로 한 건 발송하고, 발송 결과를 돌려받는다. 성공이면 { status:'OK' },
 // 실패면 구독 만료/거부/네트워크 등을 그대로 실어 준다(호출부가 문구로 변환).
 // kind: 'plain' | 'quiet' | 'next_class' | 'today_summary'
-export async function sendServerTestPush(kind) {
+export function sendServerTestPush(kind) {
+  if (!isNative || kind === 'next_class' || kind === 'today_summary') return runSelfTest(kind);
+  if (testRequest) return testRequest;
+  const request = runSelfTest(kind).finally(() => { if (testRequest === request) testRequest = null; });
+  testRequest = request;
+  return request;
+}
+
+async function runSelfTest(kind) {
+  const valid = sessionGuard(true);
+  if (!valid() || !pushEnabled()) return { status: 'NO_SUB' };
   // 네이티브의 수업 알림은 서버를 거치지 않으므로 기기 알림으로 확인한다.
   if (isNative && (kind === 'next_class' || kind === 'today_summary')) {
     await notifyNow(kind === 'next_class' ? '⏰ 다음 수업' : '🌅 오늘 수업', '09:00 경제원론 · 302');
-    return { status: 'OK' };
+    return { status: valid() ? 'OK' : 'NO_SUB' };
   }
+  if (navigator.onLine === false) return { status: 'NETWORK' };
   let sub;
   try {
-    sub = await getSubscription();
+    // Await the server registration, including an offline retry. Never resend a test.
+    if (isNative) {
+      const cached = nativeRegistration.currentEndpoint();
+      sub = cached && confirmedEndpoint === cached && !retryRegistration && !pendingRegistration
+        ? { endpoint: cached } : await registerNative(valid);
+      if (!valid()) return { status: 'NO_SUB' };
+      if (sub && retryRegistration) return { status: 'REGISTRATION' };
+    } else sub = await getSubscription();
   } catch { /* 아래에서 NO_SUB 처리 */ }
-  if (!sub) return { status: 'NO_SUB' };
-  const res = await callFn('sendSelfTestPush', { endpoint: sub.endpoint, kind });
+  if (!sub || !valid()) return { status: 'NO_SUB' };
+  const res = await callFn('sendSelfTestPush', { endpoint: sub.endpoint, kind }, undefined, { timeout: 15000 });
+  if (!valid()) return { status: 'NO_SUB' };
+  if (isNative && (!res.ok || res.data?.status === 'GONE')) {
+    if (res.data?.status === 'GONE' && nativeRegistration.currentEndpoint() === sub.endpoint) {
+      forgetNativeToken();
+    }
+    confirmedEndpoint = null;
+    retryRegistration = true;
+  }
   if (res.ok) return res.data || { status: 'OK' };
   // callFn 이 HttpsError('invalid-argument') 등을 { ok:false, status:<code>, message } 로 감싼다.
   return { status: 'FAIL', code: res.status, message: res.message };

@@ -2,9 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as functions from '../index.js';
 
-const routes = ['signup', 'geoVerify', 'mobileToday', 'mobileLibrary', 'editMobileClass', 'setMobileSharing',
-  'issueMobileRecovery', 'recoverMobileAccount', 'deleteMobileAccount', 'createPost', 'createComment',
-  'deletePost', 'deleteComment', 'boardReact', 'createReview', 'deleteReview', 'reportReview'];
+const routes = ['signup', 'geoVerify', 'mobileToday', 'editMobileClass', 'setMobileSharing',
+  'issueMobileRecovery', 'recoverMobileAccount', 'deleteMobileAccount'];
 
 test('native callable entry points load through the deployment index in the app region', () => {
   for (const name of routes) {

@@ -1,5 +1,5 @@
 import { onCall, onRequest } from 'firebase-functions/v2/https';
-import { db, FieldValue, requireAdmin, invalid } from './lib/context.js';
+import { db, requireAdmin, invalid } from './lib/context.js';
 import { requireActive } from './lib/geoGate.js';
 import { pushFanoutUrl, pushFanoutSecret } from './lib/secrets.js';
 import { pushFanout } from './lib/pushFanout.js';
@@ -38,16 +38,10 @@ export const pushSubscribe = onCall(callable(), async (request) => {
   assertSubscriptionShape(endpoint, p256dh, authKey);
   await assertUnderLimit(uid, 'pushSubscribe');
 
-  // HOT 알림은 게시판 활동을 알린다 — 게시판이 꺼진 계정의 기기에는 절대 가면 안 된다.
-  // 구독 문서엔 uid 가 없어 나중에 가려낼 수 없으므로 여기서 막는다. 앱이 켜질 때마다 이 함수가 다시
-  // 불리므로, 예전에 켜진 채로 등록된 기기도 다음 실행 때 꺼진다.
-  const community = (await db.doc(`users/${uid}`).get()).get('communityEnabled') === true;
   const ref = db.collection('pushSubscriptions').doc(subscriptionId(endpoint));
   await db.runTransaction(async (tx) => {
     const snap = await tx.get(ref);
-    // 이미 있는 기기의 토글은 재구독(키 회전 등)에도 유지한다 — 게시판이 꺼진 계정만 강제로 끈다.
-    const hot = !community ? { hotAlerts: false } : (snap.exists ? {} : { hotAlerts: true });
-    const next = { endpoint, p256dh, auth: authKey, ...hot };
+    const next = { endpoint, p256dh, auth: authKey };
     if (snap.exists && subscriptionMatches(snap.data(), next)) return;
     tx.set(ref, next, { merge: true });
   });
@@ -58,61 +52,14 @@ export const pushUnsubscribe = onCall(callable(), async (request) => {
   await requireActive(request);
   const { endpoint } = request.data ?? {};
   if (typeof endpoint !== 'string') invalid('잘못된 요청입니다.');
-  // Old DELETE cascaded into post_watch via FK; here stale
-  // watchers/{subscriptionId} docs are simply skipped by the `.exists` check
-  // in onCommentCreatedPush (board.js) — no reverse index exists to find
-  // every post this subscription watched, and none is needed for correctness.
   await db.collection('pushSubscriptions').doc(subscriptionId(endpoint)).delete();
-  return { status: 'OK' };
-});
-
-export const pushSetHot = onCall(callable(), async (request) => {
-  const uid = await requireActive(request);
-  const { endpoint, on } = request.data ?? {};
-  if (typeof endpoint !== 'string') invalid('잘못된 요청입니다.');
-
-  const ref = db.collection('pushSubscriptions').doc(subscriptionId(endpoint));
-  const [snap, userSnap] = await Promise.all([ref.get(), db.doc(`users/${uid}`).get()]);
-  if (!snap.exists) return { status: 'OK' }; // old UPDATE ... WHERE matching 0 rows was silent
-  // COALESCE(p_on, TRUE): null/undefined means "on", anything else is coerced.
-  // 게시판이 꺼진 계정은 켤 수 없다(pushSubscribe 와 같은 이유).
-  const want = on === null || on === undefined ? true : Boolean(on);
-  await ref.update({ hotAlerts: want && userSnap.get('communityEnabled') === true });
-  return { status: 'OK' };
-});
-
-export const pushWatch = onCall(callable(), async (request) => {
-  await requireActive(request);
-  const { endpoint, postId } = request.data ?? {};
-  if (typeof endpoint !== 'string' || !postId) invalid('잘못된 요청입니다.');
-
-  const postRef = db.collection('boardPosts').doc(postId);
-  const postSnap = await postRef.get();
-  if (!postSnap.exists) return { status: 'OK' }; // old function: silent RETURN if the post doesn't exist
-
-  const subId = subscriptionId(endpoint);
-  const subSnap = await db.collection('pushSubscriptions').doc(subId).get();
-  // INSERT ... SELECT ... FROM push_subscription WHERE endpoint=… matched 0
-  // rows (and inserted nothing) for an endpoint with no subscription row.
-  if (!subSnap.exists) return { status: 'OK' };
-
-  await postRef.collection('watchers').doc(subId).set({ createdAt: FieldValue.serverTimestamp() }, { merge: true });
-  return { status: 'OK' };
-});
-
-export const pushUnwatch = onCall(callable(), async (request) => {
-  await requireActive(request);
-  const { endpoint, postId } = request.data ?? {};
-  if (typeof endpoint !== 'string' || !postId) invalid('잘못된 요청입니다.');
-  await db.collection('boardPosts').doc(postId).collection('watchers').doc(subscriptionId(endpoint)).delete();
   return { status: 'OK' };
 });
 
 // Secret-gated HTTP endpoint (NOT onCall) — invoked by functions/api/push-fanout.js
 // after a Web Push send 404/410s, with no Firebase user session. Reuses
 // pushFanoutSecret/X-Push-Secret rather than a new Secret Manager param
-// (CONVENTIONS.md forbids editing lib/secrets.js here), same pattern as
-// board.js's boardReferencedKeys.
+// (CONVENTIONS.md forbids editing lib/secrets.js here).
 export const pushPrune = onRequest({ secrets: [pushFanoutSecret] }, async (req, res) => {
   if (req.method !== 'POST') {
     res.status(405).json({ status: 'METHOD_NOT_ALLOWED' });
@@ -223,7 +170,7 @@ export const sendSelfTestPush = onCall(callable({ secrets: [pushFanoutUrl, pushF
   const snap = await db.collection('pushSubscriptions').doc(subscriptionId(endpoint)).get();
   if (!snap.exists) invalid('이 기기의 푸시 구독을 찾을 수 없어요. 푸시를 껐다 켜 주세요.');
   const d = snap.data();
-  if (!d.endpoint || !d.p256dh || !d.auth) invalid('구독 정보가 손상됐어요. 푸시를 껐다 켜 주세요.');
+  if (d.endpoint !== endpoint || !d.p256dh || !d.auth) invalid('구독 정보가 손상됐어요. 푸시를 껐다 켜 주세요.');
 
   const results = await pushFanout(
     pushFanoutUrl.value(),

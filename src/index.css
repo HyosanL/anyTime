@@ -12,3 +12,194 @@
 @import './styles/auth.css';
 @import './styles/glass.css';
 @import './styles/layout.css';
+
+/* ============================================================
+   접근성·키보드·상태 표시줄 보정 (tools/ui-review-2.mjs 가 지킨다)
+   글래스·레이아웃과 같은 이유로 선택자 앞에 :root — 지연 로드 CSS 가 나중에 붙어도 지지 않게.
+   색 값은 토큰 둘을 섞어서만 만든다(새 색 없음).
+   ============================================================ */
+
+/* ---------- 글자 대비: 연한 바탕 위 의미색 글자는 본문색을 섞어 4.5:1 로 ---------- */
+:root .banner-warn { color: color-mix(in srgb, var(--warn) 55%, var(--text)); }
+:root .tag-warn { color: color-mix(in srgb, var(--danger) 75%, var(--text)); }
+:root .tag-accent { color: color-mix(in srgb, var(--accent) 60%, var(--text)); }
+:root .tag-success { color: color-mix(in srgb, var(--success) 60%, var(--text)); }
+
+/* ---------- 주간표: 원본(5870b24) 글자 크기·농도를 명시한다 — 다른 층이 덮어쓰지 못하게 :root 로 고정 ---------- */
+:root .tt-meta { font-size: 0.625rem; opacity: 0.9; }
+:root .tt-period { font-size: 0.625rem; }
+/* 교시 번호(어깨 글자)와 시각을 같은 윗선에 — vertical-align:super 는 번호 없는 행과 1.3px 어긋난다 */
+:root :is(.tt-period, .tt-h) { display: inline-block; vertical-align: top; }
+:root .tt-custom-tag { font-size: 0.625rem; opacity: 0.9; line-height: 1; }
+/* 직접 추가 칸: 배지는 원본처럼 오른쪽 위에 두고, 과목명은 배지 아래(top 2px + 글자 0.625rem + 1px)부터 시작한다 */
+:root .tt-cell-custom { padding-top: calc(3px + 0.625rem); }
+:root .tt-cell-custom .tt-course { max-width: 100%; overflow-wrap: anywhere; }
+/* 320px 전용: 바깥·칸 사이 여백만 줄여 칸 너비 48px 이상 확보(360px 이상은 기존 그대로) */
+@media (max-width: 340px) {
+  :root .home-body { padding-inline: 8px; }
+  :root .home-tt-body { padding-inline: 3px; }
+  :root .tt-wrap { --tt-axis: max(30px, 1.875rem); }
+  :root .tt { border-spacing: 2px; }
+}
+
+/* ---------- 상태 표시줄: 배너가 있으면 헤더는 이미 상태바 아래라 '상태바 구간' 불투명 띠가 필요 없다 ---------- */
+:root .app-banners:not(:empty) ~ :is(.page-header, .appbar),
+:root .app-banners:not(:empty) ~ * :is(.page-header, .appbar) {
+  background: linear-gradient(var(--status-bar), color-mix(in srgb, var(--status-bar) 72%, transparent));
+}
+
+/* ---------- 키보드 ----------
+   터치 기기에서 글자를 입력하는 동안은 떠 있는 탭·토스트를 숨긴다 —
+   줄어든 화면에서 입력칸을 가리고, 키보드 위에 얹혀 남는다. 체크·라디오·버튼·선택창은 키보드를 안 띄우므로 제외. */
+@media (pointer: coarse) {
+  :root .app:has(:is(input:not([type="checkbox"], [type="radio"], [type="button"], [type="submit"], [type="reset"], [type="range"], [type="file"], [type="color"], [type="image"]), textarea):focus) :is(.tabbar, .update-toast) {
+    display: none;
+  }
+}
+/* 고정 헤더 밑으로 입력칸이 스크롤돼 들어가지 않게 */
+:root :is(input, textarea):focus { scroll-margin-top: calc(5.5rem + var(--safe-area-inset-top, env(safe-area-inset-top))); }
+
+/* ---------- 포커스 링: --ring(35% 투명)은 흰 바탕에서 3:1 미만이라 --primary 로 ---------- */
+:root :is(a, button, summary, [role="button"], [tabindex]:not([tabindex="-1"])):focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+:root .tabbar-item:focus-visible { outline-offset: -3px; border-radius: var(--r-full); }
+/* 주간표 칸: 칸 사이가 3px 라 바깥 링은 이웃 칸에 덮인다. 칸 안쪽에, 그 칸 팔레트의 글자색(--cell-fg)으로 —
+   --primary 는 다크 테마에서 밝은 파스텔 칸 위 대비가 2:1 이하다. 위 규칙보다 특정도를 한 단계 높인다. */
+:root .tt td .tt-cell:focus-visible { outline: 2px solid var(--cell-fg, var(--on-pastel)); outline-offset: -4px; }
+
+/* ---------- 작은 버튼: 보이는 크기는 그대로, 누르는 영역만 넓힌다(glass.css 의 icon-btn 과 같은 방식) ---------- */
+:root :is(.btn-sm, .link-btn, .rev-del-btn, .update-no, .update-yes) { position: relative; }
+:root :is(.btn-sm, .link-btn, .rev-del-btn, .update-no, .update-yes)::after {
+  content: "";
+  position: absolute;
+  inset: -6px -4px;
+}
+
+/* ---------- 모션 줄이기: base.css 가 모든 애니메이션을 0.01ms 로 줄이는데, 무한 반복은 그러면 깜빡거린다 ---------- */
+@media (prefers-reduced-motion: reduce) {
+  :root .ptr-spinner { animation-duration: 1.6s !important; }
+  :root .skeleton { animation: none !important; }
+}
+
+/* ---------- 로그인·가입 하단 링크: 좁은 화면·큰 글자에서 줄이 바뀌어도 구분점이 줄 끝에 남지 않게 ---------- */
+:root .auth-legal { display: flex; flex-wrap: wrap; justify-content: center; column-gap: 1.1rem; }
+
+/* ---------- 알림 켜기 배너: 반전색(어두운 테마에서 밝은 띠가 화면을 가로지름) 대신 토스트와 같은 옅은 면 ---------- */
+:root .install-banner { background: var(--primary-weak); color: var(--text); border-bottom: 1px solid var(--primary-weak-border); }
+
+/* ---------- 하단 탭: 글자를 크게 키워도 한 줄(줄바꿈으로 탭이 높아지면 토스트·본문 여백과 어긋난다).
+   라벨은 12px 까지만 커지고, 그래도 모자라면 말줄임 — 아이콘과 aria 이름으로 구분된다 ---------- */
+:root .tabbar-item { min-width: 0; }
+:root .tabbar-item > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: min(0.68rem, 12px); }
+
+/* ---------- 글자를 키웠을 때 분할 선택기·등급 띠가 글자를 세로로 꺾지 않게 ---------- */
+:root .theme-toggle button { white-space: nowrap; height: auto; min-height: 40px; padding-inline: 0.4rem; }
+:root .profile-tiers { grid-template-columns: repeat(auto-fit, minmax(4.5rem, 1fr)); }
+:root .profile-tiers .tier-label { word-break: keep-all; }
+
+/* ---------- 누르는 크기: 합성 화면 감사에서 28px 미만이던 조작들 ---------- */
+:root .tt-switch-btn { min-height: 44px; }
+:root .anon-more > summary { display: flex; align-items: center; min-height: 44px; }
+:root .auth-legal a { display: inline-flex; align-items: center; min-height: 44px; padding-inline: 0.4rem; }
+
+/* ---------- 머리글 오른쪽 동작("글쓰기")은 글자를 키워도 한 줄. 게시글 제목은 두 줄까지 보여 준다(한 줄 말줄임은 큰 글자에서 제목이 잘려 구분이 안 된다) ---------- */
+:root :is(.appbar, .page-header) .link-btn { white-space: nowrap; }
+:root .post-item-title { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+:root .post-line { align-items: flex-start; }
+
+/* 게시글의 게시판 칩은 버튼인데 21px — 보이는 크기는 그대로 누르는 영역만 넓힌다 */
+:root button.post-board-chip { position: relative; }
+:root button.post-board-chip::after { content: ""; position: absolute; inset: -12px -4px; }
+
+/* 별점 줄: 큰 글자에서 라벨이 한 글자씩 세로로 깨지고 별이 밖으로 넘치던 문제 — 줄바꿈 허용 + 별 터치 높이 44px */
+:root .score-row { flex-wrap: wrap; row-gap: 0.1rem; }
+:root .score-label { white-space: nowrap; }
+:root .score-stars { max-width: 100%; }
+:root .score-stars .star { min-height: 44px; flex: 0 1 2.4rem; min-width: 1.75rem; padding-inline: 0; }
+
+/* 정보 수정 제안(18px 높이) — 보이는 크기는 두고 누르는 영역만 세로로 확장 */
+:root button.cor-flag-btn { position: relative; }
+:root button.cor-flag-btn::after { content: ""; position: absolute; inset: -13px -4px; }
+
+/* ---------- 2026-12-22 디자인 감사 (apple-design) ---------- */
+/* 강의실이 "공학관 R…" 로 잘려 호실이 안 보이던 것: 두 줄까지(시험 시간표는 전부). 글자 크기는 원복한 그대로 */
+:root .tt .tt-meta { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+:root .exam .tt-meta { -webkit-line-clamp: unset; }
+/* 누르는 영역 44pt: 보이는 모양이 있는 것은 키우고, 글 링크는 영역만 넓힌다 */
+:root :is(.react-pill, .er-daybtn, .auth-about, .btn-add.btn-block) { min-height: 44px; }
+:root .fav-btn { width: 44px; height: 44px; }
+:root .section-review-link { position: relative; }
+:root .section-review-link::after { content: ""; position: absolute; inset: -9px -2px; }
+/* 대비: 별 아이콘 3:1, HOT 글자 4.5:1 */
+:root .post-flag-hot, :root .board-hot-title { color: color-mix(in srgb, var(--warn) 55%, var(--text)); }
+:root .score-stars .star:not(.on) { color: color-mix(in srgb, var(--text-3) 80%, var(--surface)); }
+/* 큰 글자: 안내 문장이 한 글자 폭으로 눌리거나 버튼·별이 카드 밖으로 나가던 것 */
+:root .wz-resume, :root .rooms-head { flex-wrap: wrap; }
+:root .wz-resume-t { flex-basis: 12rem; }
+:root .score-stars .star { min-width: 28px; }
+/* 가입 동의 고지: 입력 칸과 같은 안쪽 여백, 본문보다 낮은 위계 */
+:root .onboarding-form > p, :root .onboarding-form .consent { margin: 0; padding: 0.6rem 1rem 0; font-size: 0.8rem; line-height: 1.6; color: var(--text-2); }
+:root .onboarding-form .consent { padding-top: 0.4rem; }
+:root .consent label { display: flex; align-items: center; gap: 0.6rem; min-height: 44px; margin-top: 0.4rem; font-weight: 700; color: var(--text); }
+:root .consent input { flex: none; width: 1.25rem; height: 1.25rem; }
+:root .consent a { display: inline-block; padding-block: 0.6rem; }
+
+/* 소개 화면 상단바·탭도 누르는 영역 44pt */
+:root .ab-head-back { min-width: 44px; min-height: 44px; }
+:root .ab-tab { min-height: 44px; }
+:root .ab-bar-cta { position: relative; }
+:root .ab-bar-cta::after { content: ""; position: absolute; inset: -13px -4px; }
+
+/* 홈: 시간표를 위로 — 큰 제목 위 여백을 상태바 바로 아래까지 줄인다. */
+:root .home .page-header.is-large { align-items: center; padding-top: calc(0.25rem + var(--header-inset, var(--safe-area-inset-top, env(safe-area-inset-top)))); padding-bottom: 0.25rem; }
+:root .home .page-header.is-large h1 { font-size: 1.6rem; }
+:root .home .home-body { padding-top: 0.35rem; }
+:root .home .home-tt-head { padding: 0.65rem 1.05rem 0.45rem; }
+
+/* 설정: 묶음 목록 — 한 줄에 하나, 켜고 끄기는 스위치. */
+:root .settings .set { display: flex; flex-direction: column; gap: 0.4rem; }
+:root .set-title { font-size: 0.82rem; font-weight: 700; color: var(--text-2); padding: 0 1rem; margin: 0.6rem 0 0; }
+:root .set-foot { font-size: 0.78rem; line-height: 1.5; color: var(--text-3); padding: 0 1rem; margin: 0; word-break: keep-all; }
+:root .set-group { display: block; background: var(--card); border: 1px solid var(--border); border-radius: var(--r-lg); overflow: hidden; }
+:root .set-group > * + :is(*, .set-row) { border-top: 1px solid var(--border); }
+:root .set-row { display: flex; align-items: center; gap: 0.75rem; width: 100%; min-height: 50px; padding: 0.65rem 1rem; box-sizing: border-box; background: none; border: 0; color: var(--text); font: inherit; font-size: 1rem; text-align: left; cursor: pointer; }
+:root .set-row:active { background: var(--card-active); }
+:root .set-row input:is([type=date], [type=time]) { width: auto; min-height: 44px; padding: 0 0.75rem; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-sm); }
+:root .set-label { flex: 1; min-width: 0; word-break: keep-all; }
+:root .set-label small { display: block; font-size: 0.78rem; line-height: 1.4; color: var(--text-3); }
+:root .set-value { color: var(--text-3); }
+:root .set-action { color: var(--primary); font-weight: 600; }
+:root .set-danger { color: var(--danger); justify-content: center; }
+:root .set-block { padding: 0.75rem 1rem; }
+:root .set-block .exam-switch { margin: 0.4rem 0 0; }
+:root .set-block.account-theme { margin: 0; }
+:root .set-block.account-theme > * { width: 100%; }
+:root .set-pad { padding: 0 1rem 0.65rem; border-top: 0; }
+:root .set-note { font-size: 0.82rem; line-height: 1.55; color: var(--text-3); margin: 0.4rem 0 0; word-break: keep-all; }
+:root .set-note:empty { display: none; }
+:root .set-pad.set-note { margin: 0; }
+:root .set-more > summary { list-style: none; }
+:root .set-more > summary::-webkit-details-marker { display: none; }
+:root .set-more > summary::after, :root .set-link::after, :root .set-profile > summary::after { content: '›'; margin-inline-start: auto; font-size: 1.25rem; line-height: 1; color: var(--text-3); transition: transform 0.2s ease; }
+:root .set-more[open] > summary::after, :root .set-profile[open] > summary::after { transform: rotate(90deg); }
+:root .set-body { padding: 0 1rem 0.9rem; }
+:root .set-actions { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+:root .set-actions .btn-sm { min-height: 44px; }
+:root .set-profile > summary { padding-block: 0.9rem; }
+:root .set-profile .set-label { font-size: 1.1rem; font-weight: 750; }
+:root .set-profile .progress-bar { display: block; margin-top: 0.4rem; }
+:root .set-profile .progress-bar > span { display: block; }
+:root .set-profile .profile-tiers { padding: 0.6rem 0 0; }
+:root .set input[type="time"] { font: inherit; min-height: 34px; }
+:root input.switch { appearance: none; -webkit-appearance: none; flex: none; width: 51px; height: 31px; margin: 0; padding: 0; border: 0; border-radius: 999px; background: color-mix(in srgb, var(--text) 22%, var(--card)); position: relative; cursor: pointer; transition: background 0.2s ease; }
+:root input.switch::after { content: ''; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; box-shadow: 0 2px 5px rgba(0, 0, 0, 0.25); transition: transform 0.25s var(--spring); }
+:root input.switch:checked { background: #34c759; }
+:root input.switch:checked::after { transform: translateX(20px); }
+:root input.switch:disabled { opacity: 0.5; }
+@media (prefers-reduced-motion: reduce) { :root input.switch, :root input.switch::after, :root .set-more > summary::after { transition: none; } }
+:root .settings .exam-switch button { min-height: 44px; font: inherit; font-size: 0.86rem; font-weight: 700; border: 0; cursor: pointer; white-space: nowrap; }
+:root .settings details.set-more { margin: 0; padding: 0; }
+:root .settings .exam-switch { flex-wrap: wrap; border-radius: var(--r-lg); }
+:root .settings .exam-switch button { flex: 1 0 auto; padding-inline: 0.6rem; }

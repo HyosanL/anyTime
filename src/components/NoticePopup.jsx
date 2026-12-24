@@ -34,7 +34,8 @@ export default function NoticePopup() {
     const q = query(
       collection(db, 'notices'),
       where('isActive', '==', true),
-      where('expiresAt', '>', Timestamp.now()),
+      // 규칙은 expiresAt > request.time 이 보장돼야 조회를 허용한다. 기기 시계가 조금 늦어도 되게 여유를 둔다.
+      where('expiresAt', '>', Timestamp.fromMillis(Date.now() + 300_000)),
     );
     getDocs(q).then((snap) => {
       if (!active) return;

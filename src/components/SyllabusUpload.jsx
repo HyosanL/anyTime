@@ -1,256 +1,156 @@
 import { useMemo, useState } from 'react';
 import { getCatalog } from '../lib/cache';
-import { isFillableSection } from '../lib/syllabusPlan';
 import { checkPlan } from '../lib/syllabusCheck';
-import { listCurricula } from '../lib/studyStore';
+import { isNative, shareBlob } from '../lib/native';
 
 const DAY = { 1: '월', 2: '화', 3: '수', 4: '목', 5: '금', 6: '토', 7: '일' };
-// 교수 매칭 결과 배지. similar = 파일의 짧은 이름("Justin")으로 기존 교수("Justin Bunting")를
-// 찾아 이어붙인 것 — 자동이지만 확실하지 않으니 사람이 보게 경고색으로 띄운다.
-const PROF_TAG = {
-  create: ['신규', 'tag-primary'],
-  match: ['기존', 'tag-success'],
-  similar: ['비슷한 이름', 'tag-warn'],
-  ambiguous: ['동명이인?', 'tag-warn'],
-};
-// 과목 매칭 결과 배지. similar = 파일의 과목명("체육(럭비)")이 기존 과목("럭비")과 정규화 구간이
-// 통째로 일치 — 자동이지만 확실치 않으니 사람이 확인. ambiguous = 후보가 여럿(관리자가 고름).
-const COURSE_TAG = {
-  create: ['신규', 'tag-primary'],
-  match: ['통합', 'tag-success'],
-  linked: ['연결됨', 'tag-success'],
-  similar: ['비슷한 이름', 'tag-warn'],
-  ambiguous: ['여러 후보', 'tag-warn'],
-};
 const fmtTimes = (blocks) =>
-  (blocks || []).map((b) => `${DAY[b.day]}${b.start}${b.end > b.start ? `-${b.end}` : ''}`).join(' ') || '시간미정';
+  (blocks || []).map((b) => `${DAY[b.day]}${b.start}${b.end > b.start ? `-${b.end}` : ''}`).join(' ') || '시간 미정';
+const line = (s) => [s.professorName || '교수 미정', fmtTimes(s.times), s.room].filter(Boolean).join(' · ');
 
 function downloadCsv(name, text) {
   const blob = new Blob(['﻿' + text], { type: 'text/csv;charset=utf-8' });
+  if (isNative) return shareBlob(blob, name);
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url; a.download = name; a.click();
   URL.revokeObjectURL(url);
 }
 
-// 관리자: 강의 CSV → 결정적 파싱 → 기존 DB 대조(reconcile) → 검토 UI → 적용(applyPlan).
-// 2026-09 AI(PDF/HWP → Gemini) 경로 폐지 — 같은 표를 다시 돌려도 매번 살짝 다른 결과가
-// 나오는 문제를 프롬프트로 계속 좁혀도 완전히 없어지지 않아, 결정적인 CSV 경로만 남겼다
-// (수강편람을 CSV로 옮겨 적어 올리는 흐름은 그대로 — 옮겨 적는 사람이 곧 검증자가 된다).
+// 관리자: 양식 받기 → 파일 고르기(바로 점검) → 바뀌는 것만 확인 → 적용.
+// 빈 칸은 지금 값을 그대로 두고 '미정'은 지운다(lib/syllabus.js).
 export default function SyllabusUpload({ defaultYear = 2026, defaultTerm = 1, onApplied }) {
-  const [file, setFile] = useState(null);
-  const [paste, setPaste] = useState('');
   const [year, setYear] = useState(defaultYear);
   const [term, setTerm] = useState(defaultTerm);
-
-  const [busy, setBusy] = useState(false);
-  const [progress, setProgress] = useState(null);
-  const [plan, setPlan] = useState(null);
-  const [curricula, setCurricula] = useState([]);   // 이수과정 대조용 — 못 읽으면 그 점검만 빠진다
+  const [src, setSrc] = useState(null);       // { name, parsed, catalog }
+  const [paste, setPaste] = useState('');
+  const [choices, setChoices] = useState({}); // 과목명 → 연결할 과목코드 | null
+  const [skipped, setSkipped] = useState(new Set());
+  const [labels, setLabels] = useState({});   // 공통 공강 이름(null = 뺌)
+  const [stale, setStale] = useState(new Set());
+  const [lib, setLib] = useState(null);
+  const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
   const [result, setResult] = useState('');
-  // 빈 칸만 채우기 모드: 이미 값이 있는 교수·강의실·강의시간은 이 CSV로 덮어쓰지 않고,
-  // 비어 있는 칸만 채운다. 일부 분반만 미입력인 표도 안심하고 통째로 올릴 수 있다.
-  const [partial, setPartial] = useState(false);
-  // 위 모드에서 검토 목록을 줄이려는 화면 필터 — 실제 적용 범위는 partial 이 결정한다.
-  const [onlyMissing, setOnlyMissing] = useState(false);
-  // "이 파일에 없는 기존 분반" 중 삭제하기로 고른 것들(courseCode|sectionNo). 전체삭제 스위치가
-  // 아니라 항목별 체크박스 — 시간이 바뀌어 번호만 새로 잡힌 분반과 진짜 폐강된 분반은 사람만
-  // 구분할 수 있다.
-  const [staleSelected, setStaleSelected] = useState(new Set());
-  function toggleStale(key) {
-    setStaleSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key); else next.add(key);
-      return next;
-    });
-  }
 
-  function patchPlan(updater) {
-    setPlan((p) => {
-      const next = { ...p };
-      updater(next);
-      return next;
-    });
-  }
+  const reset = () => { setChoices({}); setSkipped(new Set()); setLabels({}); setStale(new Set()); setErr(''); setResult(''); };
 
-  function resetOut() { setPlan(null); setResult(''); setStaleSelected(new Set()); }
-
-  async function analyze() {
-    if (!paste.trim() && !file) return setErr('CSV 파일을 선택하거나 아래에 붙여넣으세요.');
-    setErr(''); setResult(''); setPlan(null); setBusy(true);
-    setProgress({ label: 'CSV 읽는 중…', done: 0, total: 0 });
+  async function load(name, read) {
+    reset(); setSrc(null); setBusy('읽는 중…');
     try {
-      const lib = await import('../lib/syllabus');
-      const catalog = await getCatalog({ force: true }).catch(() => null);
-      const text = paste.trim() ? paste : await file.text();
-      const { rows, periods } = lib.parseCsvRows(text);
-      if (!rows.length) {
-        setErr('읽어들인 과목이 없습니다. 헤더(과목명/분반/담당교수/강의시간…)와 형식을 확인하세요.');
-        return;
-      }
-      setCurricula(await listCurricula(true).catch(() => []));
-      setPlan(lib.reconcile(rows, periods, catalog || {}, Number(year), Number(term)));
+      const l = await import('../lib/syllabus');
+      // 지금 자료를 못 읽은 채 대조하면 전부 '신규'가 되어 덮어쓰므로, 실패하면 멈춘다.
+      const [table, catalog] = await Promise.all([read(l), getCatalog({ force: true })]);
+      setLib(l);
+      setSrc({ name, catalog, parsed: l.parseCsvRows(table) });
     } catch (e) {
-      setErr('분석 실패: ' + (e?.message || e));
-    } finally {
-      setBusy(false); setProgress(null);
-    }
+      setErr('읽기 실패: ' + (e?.message || e));
+    } finally { setBusy(''); }
   }
+
+  const plan = useMemo(() => {
+    if (!src || src.parsed.errors.length) return null;
+    const { rows, periods, ignored } = src.parsed;
+    const p = lib.reconcile(rows, periods, src.catalog, Number(year), Number(term), choices);
+    if (ignored.length) p.notes.push(`읽지 않은 열: ${ignored.join(', ')}`);
+    p.courses = p.courses.map((c) => ({ ...c, include: !skipped.has(c.name) }));
+    p.commonBlocks = p.commonBlocks
+      .map((b) => ({ ...b, key: `${b.day}-${b.start}`, label: labels[`${b.day}-${b.start}`] === undefined ? b.label : labels[`${b.day}-${b.start}`] }))
+      .filter((b) => b.label !== null);
+    return p;
+  }, [src, lib, year, term, choices, skipped, labels]);
+
+  const issues = useMemo(() => checkPlan(plan), [plan]);
+  // 그대로인 분반은 감춘다 — 새로 생기거나 바뀌는 것, 과목 연결을 골라야 하는 것만 본다.
+  const shown = useMemo(() => (plan?.courses ?? [])
+    .map((c) => ({ ...c, sections: c.sections.filter((s) => s.status !== 'same') }))
+    .filter((c) => c.sections.length || c.candidates.length), [plan]);
+  const errors = src?.parsed.errors ?? [];
 
   async function apply() {
-    if (!plan) return;
-    setBusy(true); setErr('');
-    const total = plan.courses.filter((c) => c.include !== false).length;
-    setProgress({ label: '적용 중…', done: 0, total });
+    setBusy('적용 중…'); setErr('');
     try {
-      const lib = await import('../lib/syllabus');
-      const deleteStale = plan.stale.filter((s) => staleSelected.has(`${s.courseCode}|${s.sectionNo}`))
-        .map((s) => ({ courseCode: s.courseCode, sectionNo: s.sectionNo }));
-      const r = await lib.applyPlan(plan, { partial, deleteStale, onProgress: (d, t) => setProgress({ label: '적용 중…', done: d, total: t }) });
-      const cleaned = r.removed
-        ? ` 파일에 없던 기존 분반 ${r.removed.sections}개 삭제${r.removed.entries ? ` (생도 시간표 ${r.removed.entries}건에서 함께 제거됨)` : ''}.`
-        : '';
-      const named = r.blocks ? ` 공통 공강 시간 이름 ${r.blocks}개 저장.` : '';
-      const partialNote = partial ? ' (빈 칸만 채우기 — 이미 값이 있던 항목은 그대로 두었습니다.)' : '';
-      setResult(`적용 완료 — 과목 ${total}개(신규 ${r.courses}), 분반 ${r.sections}개, 교수 신규 ${plan.stats.newProfessors}개.${cleaned}${named}${partialNote}`);
-      setPlan(null); setFile(null); setPaste('');
+      const deleteStale = plan.stale.filter((s) => stale.has(`${s.courseCode}|${s.sectionNo}`));
+      const r = await lib.applyPlan(plan, { deleteStale, onProgress: (d, t) => setBusy(`적용 중… ${d}/${t}`) });
+      const removed = r.removed?.sections ? ` · 삭제 ${r.removed.sections}${r.removed.entries ? `(생도 시간표 ${r.removed.entries}건)` : ''}` : '';
+      const summary = `적용 완료 — 새 분반 ${plan.stats.newSections} · 변경 ${plan.stats.changedSections}${removed}`;
+      setSrc(null); setPaste(''); reset(); setResult(summary);
       onApplied?.();
     } catch (e) {
       setErr('적용 실패: ' + (e?.message || e));
-    } finally {
-      setBusy(false); setProgress(null);
-    }
+    } finally { setBusy(''); }
   }
 
-  function setProfChoice(i, val) {
-    patchPlan((p) => {
-      const arr = [...p.professors];
-      const pr = { ...arr[i] };
-      if (val === '__new__') { pr.code = null; pr.action = 'create'; pr.update = false; }
-      else {
-        pr.code = val; pr.action = 'match';
-        const cand = pr.candidates.find((c) => c.code === val);
-        if (cand) { pr.department = cand.department ?? pr.department; }
-        pr.update = false;
-      }
-      arr[i] = pr; p.professors = arr;
-    });
-  }
-  function setProfField(i, field, value) {
-    patchPlan((p) => {
-      const arr = [...p.professors];
-      arr[i] = { ...arr[i], [field]: value, update: arr[i].code != null };
-      p.professors = arr;
-    });
-  }
-  function setCourseInclude(i, v) {
-    patchPlan((p) => { const arr = [...p.courses]; arr[i] = { ...arr[i], include: v }; p.courses = arr; });
-  }
-  // 과목 매칭 확정: 기존 과목에 연결하거나 새 과목으로 등록. 연결하면 그 과목코드로 분반이 붙는다.
-  function setCourseChoice(i, val) {
-    patchPlan((p) => {
-      const arr = [...p.courses];
-      const c = { ...arr[i] };
-      if (val === '__new__') { c.code = null; c.action = 'create'; }
-      else { c.code = val; c.action = 'linked'; }
-      arr[i] = c; p.courses = arr;
-    });
-  }
-  function setBlockLabel(i, v) {
-    patchPlan((p) => {
-      const arr = [...p.commonBlocks];
-      arr[i] = { ...arr[i], label: v };
-      p.commonBlocks = arr;
-    });
-  }
-  function removeBlock(i) {
-    patchPlan((p) => { p.commonBlocks = p.commonBlocks.filter((_, k) => k !== i); });
+  const template = () => import('../lib/syllabus').then((l) => downloadCsv('강의양식.csv', l.CSV_TEMPLATE));
+  async function current() {
+    setErr('');
+    try {
+      const l = await import('../lib/syllabus');
+      const text = l.exportCatalogCsv(await getCatalog({ force: true }), Number(year), Number(term));
+      if (text === l.CSV_HEADER) return setErr(`${year}-${term} 학기에 등록된 분반이 없습니다.`);
+      await downloadCsv(`강의_${year}-${term}.csv`, text);
+    } catch (e) { setErr('내려받기 실패: ' + (e?.message || e)); }
   }
 
-  const canAnalyze = !!paste.trim() || !!file;
-
-  // 적용 전 점검 — 제외한 과목은 빼고 계산한다(체크를 바꾸면 바로 다시 센다).
-  const issues = useMemo(() => checkPlan(plan, curricula), [plan, curricula]);
-
-  // "미입력만 보기": 검토 목록을 DB에 이미 없던 값(교수/강의실)을 채울 수 있는 분반만으로 줄인다.
-  // 화면 필터일 뿐이며, 실제로 무엇을 덮어쓰는지는 partial(빈 칸만 채우기 모드)이 결정한다.
-  const visibleCourses = useMemo(() => {
-    const list = (plan?.courses ?? []).map((c, i) => ({ c, i, sections: c.sections }));
-    if (!onlyMissing) return list;
-    return list
-      .map((x) => ({ ...x, sections: x.c.sections.filter(isFillableSection) }))
-      .filter((x) => x.sections.length > 0);
-  }, [plan, onlyMissing]);
+  const toggle = (set, key) => { const next = new Set(set); if (!next.delete(key)) next.add(key); return next; };
 
   return (
     <div className="syl">
       <section className="syl-step">
-        <h4 className="syl-step-h"><span className="syl-n">1</span>빈 CSV 양식 받기</h4>
         <p className="note">이용·배포 허락을 받은 자료만 기기에서 작성하세요. 내부 자료와 교직원 정보를 외부 서비스에 올리지 마세요.</p>
-        <button className="btn-add" type="button" onClick={() => import('../lib/syllabus').then(l => downloadCsv('강의양식.csv', l.CSV_HEADER))}>빈 양식 내려받기</button>
-
-      </section>
-
-      <section className="syl-step">
-        <h4 className="syl-step-h"><span className="syl-n">2</span>작성한 CSV 올리기</h4>
         <div className="adm-form-grid">
           <label className="field"><span className="field-label">연도</span>
             <input type="number" value={year} onChange={(e) => setYear(e.target.value)} /></label>
           <label className="field"><span className="field-label">학기</span>
             <select value={term} onChange={(e) => setTerm(e.target.value)}><option value={1}>1</option><option value={2}>2</option></select></label>
         </div>
-        <label className="board-file-field syl-file">
-          <span className="board-file-label">{file ? `📄 ${file.name}` : 'CSV 파일 선택'}</span>
-          <input type="file" accept=".csv,text/csv,text/plain" onChange={(e) => { setFile(e.target.files?.[0] || null); resetOut(); }} />
+        <div className="adm-btn-row syl-get">
+          <button className="btn-ghost" type="button" onClick={current}>지금 자료 받기</button>
+          <button className="btn-ghost" type="button" onClick={template}>빈 양식 받기</button>
+        </div>
+        <label className="btn-add btn-block syl-file">
+          {busy || '작성한 파일 올리기'}
+          <input type="file" accept=".csv,.xlsx,.cell,.tsv,.txt" disabled={!!busy}
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              e.target.value = '';   // 고친 같은 파일을 다시 골라도 읽도록
+              if (f) load(f.name, async (l) => l.readSheet(await f.arrayBuffer()));
+            }} />
         </label>
         <details className="syl-fold">
-          <summary>파일 대신 붙여넣기 · 옵션</summary>
+          <summary>붙여넣기</summary>
           <label className="field syl-paste">
-            <span className="field-label">CSV 붙여넣기</span>
-            <textarea rows={5} placeholder={'과목명,분반,담당교수,학과,강의시간,강의실,대상,교수코드,과목코드\n기초물리학및실험,,김득수,,수1 수2 금1,403'}
-              value={paste} onChange={(e) => { setPaste(e.target.value); resetOut(); }} />
+            <textarea rows={5} aria-label="표 붙여넣기" placeholder={'과목명,분반,담당교수,학과,강의시간,강의실,과목코드'}
+              value={paste} onChange={(e) => setPaste(e.target.value)} />
           </label>
-          <label className="note syl-partial">
-            <input type="checkbox" checked={partial} onChange={(e) => { setPartial(e.target.checked); setOnlyMissing(e.target.checked); }} />
-            {' '}<b>빈 칸만 채우기</b> — 이미 교수·강의실·강의시간이 있는 분반은 덮어쓰지 않고 빈 값만 채웁니다.
-          </label>
+          <button className="btn-add btn-block" disabled={!!busy || !paste.trim()} onClick={() => load('붙여넣기', async () => paste)}>확인</button>
         </details>
-        <button className="btn-add btn-block" disabled={busy || !canAnalyze} onClick={analyze}>
-          {busy && !plan ? '분석 중…' : '분석하기'}
-        </button>
       </section>
 
-      {progress && (
-        <p className="note syl-progress">{progress.label}{progress.total ? ` (${progress.done}/${progress.total})` : ''}</p>
-      )}
+      {err && <p className="error-msg" role="alert">{err}</p>}
+      {result && <p className="admin-msg is-ok" role="status">{result}</p>}
 
-      {err && <p className="error-msg">{err}</p>}
-      {result && <p className="admin-msg is-ok">{result}</p>}
+      {errors.length > 0 && (
+        <section className="syl-step syl-issues" role="alert">
+          <p className="syl-issues-head">{src.name} — 고칠 곳 {errors.length}개</p>
+          <ul>{errors.map((m) => <li key={m} className="is-error">{m}</li>)}</ul>
+        </section>
+      )}
 
       {plan && (
         <section className="syl-step syl-plan">
-          <h4 className="syl-step-h"><span className="syl-n">3</span>확인하고 적용</h4>
           <p className="syl-sum">
-            과목 <b>{plan.stats.courses}</b>(신규 {plan.stats.newCourses}) · 교수 <b>{plan.stats.professors}</b>(신규 {plan.stats.newProfessors})
-            {plan.stats.reusedSections > 0 && <> · 기존 분반 {plan.stats.reusedSections}</>}
-            {plan.stats.fillableSections > 0 && <> · 빈 칸 채움 {plan.stats.fillableSections}</>}
-            {plan.stats.commonBlocks > 0 && <> · 공통 공강 {plan.stats.commonBlocks}</>}
+            {src.name} · 새 분반 <b>{plan.stats.newSections}</b> · 변경 <b>{plan.stats.changedSections}</b>
+            {' '}· 그대로 {plan.stats.reusedSections - plan.stats.changedSections}
           </p>
 
-          {issues.length === 0 ? (
-            <p className="syl-ok">✓ 점검 결과 문제 없음{curricula.length ? '' : ' (이수과정을 못 읽어 이수과정 대조는 빠졌습니다)'}</p>
-          ) : (
+          {issues.length > 0 && (
             <div className="syl-issues">
-              <p className="syl-issues-head">
-                확인할 것 {issues.length}개
-                {issues.some((x) => x.level === 'error') && <span className="tag tag-warn">문제 {issues.filter((x) => x.level === 'error').length}</span>}
-              </p>
+              <p className="syl-issues-head">확인할 것 {issues.length}개</p>
               <ul>
-                {issues.map((x, i) => (
-                  <li key={i} className={x.level === 'error' ? 'is-error' : ''}>
+                {issues.map((x) => (
+                  <li key={x.title + x.detail} className={x.level === 'error' ? 'is-error' : ''}>
                     <b>{x.title}</b>
-                    {x.who && <span className="syl-issue-who">{x.who}</span>}
                     <span className="muted">{x.detail}</span>
                   </li>
                 ))}
@@ -258,179 +158,76 @@ export default function SyllabusUpload({ defaultYear = 2026, defaultTerm = 1, on
             </div>
           )}
 
-          {plan.periods.length > 0 && (
-            <label className="adm-check syl-period">
-              <input type="checkbox" checked={plan.includePeriods} onChange={(e) => patchPlan((p) => { p.includePeriods = e.target.checked; })} />
-              교시 시각 {plan.periods.length}개도 갱신 ({plan.periods.map((p) => `${p.no}:${p.start}`).join(', ')})
-            </label>
+          {shown.length > 0 && (
+            <div className="syl-list">
+              {shown.map((c) => (
+                <div className={`syl-course${c.action === 'similar' || c.action === 'ambiguous' ? ' is-warn' : ''}`} key={c.name}>
+                  <label className="syl-course-head">
+                    <input type="checkbox" checked={c.include} onChange={() => setSkipped(toggle(skipped, c.name))} />
+                    <b>{c.name}</b>
+                    {c.action === 'create' && <span className="tag tag-primary">새 과목</span>}
+                  </label>
+                  {c.candidates.length > 0 && (
+                    <select className="syl-course-pick" aria-label={`${c.name} 연결`} value={c.code ?? ''}
+                      onChange={(e) => setChoices({ ...choices, [c.name]: e.target.value || null })}>
+                      <option value="">새 과목 «{c.name}»</option>
+                      {c.candidates.map((cd) => (
+                        <option key={cd.code} value={cd.code}>기존 «{cd.name}» · {cd.sectionCount}분반</option>
+                      ))}
+                    </select>
+                  )}
+                  <div className="syl-sections">
+                    {c.sections.map((s) => {
+                      return (
+                        <div className="syl-sec" key={s.sectionNo}>
+                          <b>{s.sectionNo}분반</b> <span className={`tag ${s.status === 'new' ? 'tag-primary' : 'tag-warn'}`}>{s.status === 'new' ? '새' : '변경'}</span>
+                          {s.prev && <div className="muted syl-sec-prev"><s>{line(s.prev)}</s></div>}
+                          <div>{line(s)}</div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
           )}
 
-          {/* 전 생도 공통 비수업 시간 — 이 파일에서 어떤 분반도 열리지 않는 요일·교시. */}
-          {plan.commonBlocks?.length > 0 && (
+          {plan.commonBlocks.length > 0 && (
             <details className="syl-collapse">
-              <summary className="section-label adm-sub-label">
-                공통 공강 시간 ({plan.commonBlocks.length}) — 이름 붙이기
-              </summary>
-              <div className="syl-blocks">
-              <p className="note">
-                이 파일에서 <b>어떤 분반도 열리지 않는</b> 시간입니다. 이미 저장된 이름이 있으면 그대로 이어받고,
-                없으면 비워 둡니다 — 이름을 채우거나, <b>×</b>로 뺄 수 있습니다(계산은 이름과 무관합니다).
-                시간표·마법사 격자에 회색으로 깔리고, 마법사가 이 시간을 <b>빈 시간(공강)으로 세지 않습니다</b>.
-              </p>
+              <summary className="section-label adm-sub-label">공통 공강 시간 ({plan.commonBlocks.length})</summary>
               <div className="syl-list">
-                {plan.commonBlocks.map((b, i) => (
-                  <div className="syl-block" key={`${b.day}-${b.start}`}>
-                    <span className="syl-block-when">
-                      {DAY[b.day]} {b.start}{b.end > b.start ? `~${b.end}` : ''}교시
-                      {b.manual && <em className="syl-block-manual"> 직접</em>}
-                    </span>
-                    <input
-                      className="syl-block-label"
-                      list="syl-block-names"
-                      maxLength={20}
-                      placeholder="이름 (비워도 됨)"
-                      value={b.label}
-                      onChange={(e) => setBlockLabel(i, e.target.value)}
-                    />
-                    <button className="rev-del-btn" title="이 블록 빼기" onClick={() => removeBlock(i)}>×</button>
+                {plan.commonBlocks.map((b) => (
+                  <div className="syl-block" key={b.key}>
+                    <span className="syl-block-when">{DAY[b.day]} {b.start}{b.end > b.start ? `~${b.end}` : ''}교시</span>
+                    <input className="syl-block-label" list="syl-block-names" maxLength={20} placeholder="이름" aria-label="이름"
+                      value={b.label} onChange={(e) => setLabels({ ...labels, [b.key]: e.target.value })} />
+                    <button className="rev-del-btn" aria-label="빼기" onClick={() => setLabels({ ...labels, [b.key]: null })}>×</button>
                   </div>
                 ))}
               </div>
               <datalist id="syl-block-names">
-                <option value="생도대시간" />
-                <option value="군사훈련" />
-                <option value="자율선택형교과" />
-                <option value="전 생도 연구시간" />
-                <option value="체육" />
+                {['생도대시간', '군사훈련', '자율선택형교과', '전 생도 연구시간', '체육'].map((v) => <option key={v} value={v} />)}
               </datalist>
-              </div>
             </details>
           )}
 
-          {/* 교수 매칭은 대부분 그대로 맞는다 — 확인이 필요할 때(동명이인·비슷한 이름·신규)만 펼쳐 둔다. */}
-          <details className="syl-collapse" open={plan.stats.ambiguous > 0 || plan.stats.similar > 0}>
-            <summary className="section-label adm-sub-label">교수 ({plan.professors.length}) — 매칭 확인</summary>
-            <div className="syl-list">
-            {plan.professors.map((p, i) => (
-              <div className={`syl-prof ${p.action === 'ambiguous' || p.action === 'similar' ? 'is-warn' : ''}`} key={p.name}>
-                <div className="syl-prof-head">
-                  <b>{p.name}</b>
-                  <span className={`tag ${PROF_TAG[p.action]?.[1] ?? 'tag-success'}`}>
-                    {PROF_TAG[p.action]?.[0] ?? '기존'}
-                  </span>
-                </div>
-                {/* 후보는 '이름'까지 보여준다 — 학과·코드만 보고는 어느 교수인지 알 수 없다.
-                    비슷한 이름으로 이어붙인 경우(similar) 파일의 이름과 DB 이름이 다르기 때문. */}
-                {p.candidates.length > 0 && (
-                  <select value={p.code ?? '__new__'} onChange={(e) => setProfChoice(i, e.target.value)}>
-                    <option value="__new__">+ 새 교수로 등록</option>
-                    {p.candidates.map((c) => (
-                      <option key={c.code} value={c.code}>{[c.name, c.department, c.code].filter(Boolean).join(' · ')}</option>
-                    ))}
-                  </select>
-                )}
-                {p.aliases?.length > 0 && (
-                  <p className="note">
-                    파일 표기: <b>{p.aliases.join(', ')}</b> → 기존 교수 <b>{p.name}</b> 로 봤습니다.
-                    {p.action === 'similar' && ' 다른 사람이면 위에서 «새 교수로 등록»을 고르세요.'}
-                  </p>
-                )}
-                <div className="syl-prof-meta">
-                  <input placeholder="학과(추정)" value={p.department || ''} onChange={(e) => setProfField(i, 'department', e.target.value)} />
-                </div>
-              </div>
-            ))}
-            </div>
-          </details>
-
-          <details className="syl-collapse" open={plan.stats.similarCourses > 0 || plan.stats.ambiguousCourses > 0}>
-            <summary className="section-label adm-sub-label">
-              과목 · 분반 ({visibleCourses.length}{onlyMissing ? `/${plan.courses.length}` : ''})
-            </summary>
-            {plan.stats.fillableSections > 0 && (
-              <label className="syl-only-missing">
-                <input type="checkbox" checked={onlyMissing} onChange={(e) => setOnlyMissing(e.target.checked)} />
-                {' '}빈 칸 채울 수 있는 분반만 보기
-              </label>
-            )}
-            <div className="syl-list">
-            {visibleCourses.map(({ c, i, sections }) => {
-              const warn = c.action === 'similar' || c.action === 'ambiguous';
-              const [tagText, tagCls] = COURSE_TAG[c.action] ?? (c.code == null ? ['신규', 'tag-primary'] : ['통합', 'tag-success']);
-              return (
-              <div className={`syl-course${warn ? ' is-warn' : ''}`} key={c.name}>
-                <label className="syl-course-head">
-                  <input type="checkbox" checked={c.include !== false} onChange={(e) => setCourseInclude(i, e.target.checked)} />
-                  <b>{c.name}</b>
-                  <span className={`tag ${tagCls}`}>{tagText}</span>
-                  <span className="muted">{onlyMissing ? `${sections.length}/${c.sections.length}` : c.sections.length}분반</span>
-                </label>
-                {/* 비슷한 이름·후보 여럿: 기존 과목에 연결할지, 새 과목으로 등록할지 관리자가 고른다.
-                    후보엔 학과·분반 수를 함께 보여 준다(예: 3학년 항공체력관리론 vs 1학년 항공우주체력관리론 구분). */}
-                {c.candidates?.length > 0 && (
-                  <>
-                    <select className="syl-course-pick" value={c.code ?? '__new__'} onChange={(e) => setCourseChoice(i, e.target.value)}>
-                      <option value="__new__">+ 새 과목으로 등록 «{c.name}»</option>
-                      {c.candidates.map((cd) => (
-                        <option key={cd.code} value={cd.code}>
-                          기존 «{cd.name}»{cd.department ? ` · ${cd.department}` : ''} · {cd.sectionCount}분반
-                        </option>
-                      ))}
-                    </select>
-                    <p className="note">
-                      파일의 <b>{c.name}</b> 을(를) {c.code ? <>기존 과목 <b>«{c.candidates.find((cd) => cd.code === c.code)?.name ?? c.code}»</b> 에 이어붙입니다.</> : '새 과목으로 등록합니다.'}
-                      {' '}다른 과목이면 위에서 바꾸세요.
-                    </p>
-                  </>
-                )}
-                <div className="syl-sections">
-                  {sections.map((s) => (
-                    <div className="syl-sec" key={s.sectionNo}>
-                      <b>{s.sectionNo}분반</b>{s.reused ? <span className="tag tag-success">기존 분반</span> : null} · {s.professorName || '교수미정'} · {fmtTimes(s.times)}{s.room ? ` · ${s.room}` : ''}
-                      {isFillableSection(s) && <span className="tag tag-primary">빈 칸 채움</span>}
-                      {/* 교수·강의실·시간이 바뀌는 경우 — 무엇에서 무엇으로 바뀌는지 그대로 보여준다
-                          (partial 모드에선 이미 값 있는 칸은 안 덮어쓰므로 실제로는 안 바뀐다). */}
-                      {s.prev && !partial && (
-                        <div className="muted syl-sec-prev">
-                          변경: {s.prev.professor || '교수미정'} · {fmtTimes(s.prev.times)}{s.prev.room ? ` · ${s.prev.room}` : ''} → {s.professorName || '교수미정'} · {fmtTimes(s.times)}{s.room ? ` · ${s.room}` : ''}
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
-              );
-            })}
-            </div>
-          </details>
-
-          {/* 참고용 목록이라 기본은 접어 둔다 — 삭제 체크박스도 안에 있으니, 정리하려면 펼쳐서 본다. */}
           {plan.stale.length > 0 && (
             <details className="syl-collapse">
-              <summary className="section-label adm-sub-label">이 파일에 없는 기존 분반 ({plan.stale.length}{staleSelected.size ? ` · 삭제 선택 ${staleSelected.size}` : ''})</summary>
-              <p className="note">
-                {plan.year}-{plan.term} 학기에 <b>이미 등록돼 있는데</b> 이번 파일에는 없는 분반입니다.
-                다른 CSV로 두 번 적재해 생긴 <b>중복</b>이거나 폐강된 분반일 수 있고, 시간이 바뀌어
-                <b>새 번호로 다시 등록</b>됐을 수도 있습니다(그런 경우 위 "과목·분반"에 새 분반으로
-                나타나 있을 거예요) — <b>진짜 없어진 것만 체크</b>해서 골라 지우세요.
-              </p>
+              <summary className="section-label adm-sub-label">파일에 없는 분반 ({plan.stale.length}{stale.size ? ` · 삭제 ${stale.size}` : ''})</summary>
               <div className="adm-btn-row">
                 <button type="button" className="btn-ghost btn-sm"
-                  onClick={() => setStaleSelected(new Set(plan.stale.map((s) => `${s.courseCode}|${s.sectionNo}`)))}>
-                  전체 선택
-                </button>
-                <button type="button" className="btn-ghost btn-sm" onClick={() => setStaleSelected(new Set())}>
-                  전체 해제
+                  onClick={() => setStale(stale.size ? new Set() : new Set(plan.stale.map((s) => `${s.courseCode}|${s.sectionNo}`)))}>
+                  {stale.size ? '선택 해제' : '전체 선택'}
                 </button>
               </div>
               <div className="syl-list">
                 {plan.stale.map((s) => {
                   const key = `${s.courseCode}|${s.sectionNo}`;
                   return (
-                  <label className="syl-sec syl-sec-pick" key={key}>
-                    <input type="checkbox" checked={staleSelected.has(key)} onChange={() => toggleStale(key)} />
-                    <b>{s.courseName}</b> {s.sectionNo}분반 · {s.professorName || '교수미정'} · {fmtTimes(s.times)}
-                  </label>
+                    <label className="syl-sec syl-sec-pick" key={key}>
+                      <input type="checkbox" checked={stale.has(key)} onChange={() => setStale(toggle(stale, key))} />
+                      <b>{s.courseName}</b> {s.sectionNo}분반 · {s.professorName || '교수 미정'} · {fmtTimes(s.times)}
+                    </label>
                   );
                 })}
               </div>
@@ -438,8 +235,8 @@ export default function SyllabusUpload({ defaultYear = 2026, defaultTerm = 1, on
           )}
 
           <div className="syl-apply">
-            <button className="btn-add btn-block" disabled={busy} onClick={apply}>
-              {busy ? '적용 중…' : issues.some((x) => x.level === 'error') ? '문제를 확인했고, 그래도 적용' : 'DB에 적용'}
+            <button className={stale.size ? 'btn-danger btn-block' : 'btn-add btn-block'} disabled={!!busy} onClick={apply}>
+              {busy || (stale.size ? `적용하고 ${stale.size}개 삭제` : '적용')}
             </button>
           </div>
         </section>

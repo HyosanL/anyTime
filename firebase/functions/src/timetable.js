@@ -415,20 +415,10 @@ async function galleryRowFor(uid, followDoc, current) {
   if (ttSnap.empty) return row;
 
   const tt = ttSnap.docs[0];
-  const [entriesSnap, customsSnap] = await Promise.all([
-    tt.ref.collection('entries').get(),
-    tt.ref.collection('customClasses').get(),
-  ]);
+  // 직접 추가한 일정은 본인이 쓴 글이라 남에게 보내지 않는다(row.customs 는 옛 화면용 빈 배열).
+  const entriesSnap = await tt.ref.collection('entries').get();
   row.timetable = { id: tt.id, year: tt.get('year'), term: tt.get('term'), name: tt.get('name') };
   row.entries = entriesSnap.docs.map((e) => ({ sectionKey: e.id }));
-  row.customs = customsSnap.docs.map((c) => ({
-    id: c.id,
-    title: c.get('title'),
-    day: c.get('day'),
-    startMin: c.get('startMin'),
-    endMin: c.get('endMin'),
-    room: c.get('room') || '',
-  }));
   return row;
 }
 

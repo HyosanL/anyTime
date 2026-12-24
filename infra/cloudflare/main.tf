@@ -62,7 +62,7 @@ resource "cloudflare_ruleset" "custom_fw" {
     {
       ref         = "api_requires_auth"
       description = "anytime: block /api/* POST with no Authorization header (secret-gated webhooks excluded)"
-      expression  = "(starts_with(http.request.uri.path, \"/api/\") and http.request.method eq \"POST\" and not len(http.request.headers[\"authorization\"][0]) > 0 and not http.request.uri.path in {\"/api/board-sweep\" \"/api/push-fanout\"})"
+      expression  = "(starts_with(http.request.uri.path, \"/api/\") and http.request.method eq \"POST\" and not len(http.request.headers[\"authorization\"][0]) > 0 and not http.request.uri.path in {\"/api/push-fanout\"})"
       action      = "block"
     },
     {

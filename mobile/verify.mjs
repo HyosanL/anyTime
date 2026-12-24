@@ -18,7 +18,7 @@ assert.doesNotMatch(project, /mobile\/ios|ANYTIME_SOLO/)
 assert.match(ios('App/App.swift'), /@main\s+struct \w+: App[\s\S]*WindowGroup\s*\{\s*CapacitorView\(\)/)
 assert.match(ios('App/CapacitorView.swift'), /CAPBridgeViewController\s*\{\s*BridgeController\(\)/)
 assert.match(ios('App/WidgetBridge.swift'), /registerPluginInstance\(WidgetBridgePlugin\(\)\)/)
-assert.match(ios('Widget/TodayWidget.swift'), /@main\s+struct TodayWidget: Widget/)
+assert.match(ios('Widget/TodayWidget.swift'), /@main\s+struct AnyTimeWidgets: WidgetBundle[\s\S]*TodayWidget\(\)[\s\S]*ClassActivityWidget\(\)/)
 assert.doesNotMatch(ios('Widget/TodayWidget.swift'), /URLSession|\.token\b/)
 assert.match(ios('App/Info.plist'), /UIApplicationSceneManifest/)
 assert.match(ios('App/Info.plist'), /FirebaseMessagingAutoInitEnabled<\/key>\s*<false\/>/)
@@ -96,9 +96,8 @@ assert.doesNotMatch(manifest, /SCHEDULE_EXACT_ALARM|USE_EXACT_ALARM|ACCESS_BACKG
 assert.doesNotMatch(read('android/build.gradle'), /browserhelper/)
 assert.match(read('android/build.gradle'), /preReleaseBuild.*dependsOn releaseCheck/)
 const exports = read('../firebase/functions/index.js')
-for (const fn of ['mobileLibrary', 'mobileToday', 'signup', 'recoverMobileAccount', 'issueMobileRecovery',
-  'deleteMobileAccount', 'setMobileSharing', 'geoVerify', 'editMobileClass', 'createPost', 'createComment',
-  'boardReact', 'deletePost', 'deleteComment', 'createReview', 'deleteReview', 'reportReview']) assert.ok(exports.includes(fn), 'Missing function ' + fn)
+for (const fn of ['mobileToday', 'signup', 'recoverMobileAccount', 'issueMobileRecovery',
+  'deleteMobileAccount', 'setMobileSharing', 'geoVerify', 'editMobileClass']) assert.ok(exports.includes(fn), 'Missing function ' + fn)
 {
   const path = 'android/src/main/java/MemberApi.kt'
   const source = read(path)

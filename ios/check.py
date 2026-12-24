@@ -61,7 +61,10 @@ for target, folder, bundle, profile in [
         assert info['NSExtension']['NSExtensionPointIdentifier'] == 'com.apple.widgetkit-extension'
 
 bridge, widget = source('App/WidgetBridge.swift'), source('Widget/TodayWidget.swift')
-assert group in widget and group in bridge
+shared = source('Shared/Schedule.swift')
+assert main.count('- path: Shared') == 1 and extension.count('- path: Shared') == 1
+assert plist('App/Info.plist')['NSSupportsLiveActivities'] is True
+assert group in shared and group in bridge
 assert 'registerPluginInstance(WidgetBridgePlugin())' in bridge and 'jsName = "WidgetBridge"' in bridge
 assert 'BridgeController()' in source('App/CapacitorView.swift')
 kind = re.search(r'StaticConfiguration\(kind: "([^"]+)"', widget).group(1)

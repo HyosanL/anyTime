@@ -11,13 +11,16 @@
 //  공통 공강(commonBlocks)은 애초에 저장되지 않으므로 자연히 제외된다.
 //  설계: docs/superpowers/specs/2026-09-01-next-class-alert-design.md
 // =====================================================================
+import { memberStudy } from './studyStore';
+import { widgetExams, readExamLinks } from './examPlan';
 import { readOnce } from './scheduleReads';
 import { auth } from '../firebase';
 import { callFn } from './functions';
 import { getCatalog, buildMyTimetable, currentSemester } from './cache';
 import { listTimetables, listEntries } from './timetable';
 import { listCustomClasses, minToHM } from './customClass';
-import { parseHM } from './timetableLayout';
+import { parseHM, buildClassBlocks } from './timetableLayout';
+import { paletteByKey, getPaletteKey } from './palettes';
 import { META_CACHE, pushEnabled, sessionGuard, queueMirror } from './push';
 import { isNative, scheduleWeekly } from './native';
 
@@ -101,20 +104,36 @@ async function clearSchedule() {
   try { await (await caches.open(META_CACHE)).delete(SCHEDULE_URL); } catch { /* 무시 */ }
 }
 
-export function alertBlocks() {
+export function alertBlocks(widget = false) {
+  const user = auth.currentUser;
   return readOnce(auth, 'alert-blocks', async valid => {
     const catalog = await getCatalog();
     if (!valid() || !catalog) throw new Error('시간표를 확인할 수 없습니다.');
     const sem = currentSemester(catalog);
-    if (!sem) return [];
+    if (!sem) return { blocks:[] };
     const list = await listTimetables();
     const primary = list.find(t => t.year === sem.year && t.term === sem.term && t.isPrimary);
-    if (!primary || !valid()) return [];
+    if (!primary || !valid()) return { blocks:[] };
     const [entries, customs] = await Promise.all([
       listEntries(primary.id), listCustomClasses(auth.currentUser.uid, primary.id, { serverOnly: true }),
     ]);
-    return computeBlocks(catalog, entries, customs, sem);
+    return { blocks:computeBlocks(catalog, entries, customs, sem), sem, customs,
+      courses:() => buildMyTimetable(catalog, entries, sem) };
+  }).then(async plan => {
+    // 시험은 특정 날짜에만 표시한다. 주간 알림 예약에 섞으면 매주 반복된다.
+    if (!widget || !plan.sem) return plan.blocks;
+    const study = await memberStudy(user).catch(() => null);
+    const courses = plan.courses();
+    const exams = study ? widgetExams(study, plan.sem, courses, readExamLinks(user)) : [];
+    return paint(plan.blocks.concat(exams), courses, plan.customs);
   });
+}
+
+// 위젯도 앱 시간표와 같은 색 테마를 쓴다(과목별 색 배정까지 같게).
+function paint(blocks, { mine, periods }, customClasses) {
+  const { colors, fg } = paletteByKey(getPaletteKey());
+  const byName = new Map(buildClassBlocks({ mine, periods, customClasses, colors, fg }).map(b => [b.title, b.color]));
+  return blocks.map(b => ({ ...b, color: byName.get(b.subject) ?? colors[0], fg }));
 }
 
 function readSig() { try { return localStorage.getItem(SIG_KEY); } catch { return null; } }

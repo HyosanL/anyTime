@@ -9,8 +9,8 @@ const tabBar = source('../src/components/TabBar.jsx')
 const tabs = [...tabBar.matchAll(/label: '([^']+)', icon: '([^']+)'/g)]
 const original = source('../src/pages/Login.jsx')
 
-test('the five member destinations keep the web order and Android line artwork', () => {
-  assert.equal(tabs.length, 5)
+test('the member destinations keep the web order and Android line artwork', () => {
+  assert.equal(tabs.length, 2)
   const androidTabs = android.slice(android.indexOf('val items = if (api.existing)'))
   for (const sourceText of [androidTabs]) {
     let previous = -1
@@ -29,7 +29,7 @@ test('the five member destinations keep the web order and Android line artwork',
 })
 
 test('member sign-in retains the brand, field labels and account entry points', () => {
-  for (const text of ['다시 만나서 반가워요. 로그인하세요.', '아이디', '비밀번호', '로그인', '가입하기', '애타는 어떤 앱인가요?']) {
+  for (const text of ['아이디', '비밀번호', '로그인', '가입하기']) {
     for (const page of [original, android]) assert.ok(page.includes(text), text)
   }
   assert.match(app, /<PublicOnly><Login\s*\/>/)
@@ -71,8 +71,6 @@ test('weekly tools and study links follow the original home page', () => {
       offset = next
     }
   }
-  for (const page of [home, android]) {
-    for (const label of ['내 이수과정', '학점·과락 계산']) assert.ok(page.includes(label))
-  }
+  for (const page of [home, android]) assert.ok(page.includes('학점·과락 계산'))
   assert.doesNotMatch(android, /WebView/)
 })

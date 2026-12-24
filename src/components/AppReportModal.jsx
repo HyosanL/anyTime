@@ -30,7 +30,6 @@ export default function AppReportModal({ onClose }) {
         {done ? (
           <div className="cor-done">
             <p>접수되었습니다. 검토 후 반영됩니다. 감사합니다!</p>
-            <p className="cor-hint">답변·추가 질문은 ‘내 피드백’ 화면에서 이어집니다.</p>
             <button className="btn-add btn-block" onClick={onClose}>닫기</button>
           </div>
         ) : (

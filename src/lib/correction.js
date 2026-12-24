@@ -4,12 +4,11 @@ import { formatTimes } from './cache';
 // 강의 검색·시간표 마법사가 함께 쓴다 — 어느 화면에서 🚩 를 눌러도 같은 항목·같은 대상 키가
 // 나가야 하므로(대상 키가 어긋나면 관리자가 반영할 때 엉뚱한 분반이 고쳐진다) 한 군데에 둔다.
 
-// 카탈로그 → 양식 빌더에 필요한 값. periods: 요일·교시 빌더의 교시 선택지, professors: 교수 검색 목록,
+// 카탈로그 → 양식 빌더에 필요한 값. periods: 요일·교시 빌더의 교시 선택지,
 // sections: 분반추가 제안에서 '이미 있는 분반번호'를 제외하는 데 쓴다.
 export function correctionMeta(catalog) {
   return {
     periods: [...(catalog?.periods ?? [])].map((p) => p.no).sort((a, b) => a - b),
-    professors: catalog?.professors ?? [],
     sections: catalog?.sections ?? [],
   };
 }
@@ -44,10 +43,10 @@ export function sectionCorrectionOptions(s, meta) {
         .map((t) => ({ day_of_week: t.dayOfWeek, start_period: t.startPeriod, end_period: t.endPeriod })),
     },
     { label: '강의실', target: 'section_time', targetKey: secKey, field: 'room', placeholder: '예: 302' },
-    { label: '담당교수', target: 'section', targetKey: secKey, field: 'professor', kind: 'professor', professors: meta.professors, current: s.professorName || '' },
+    { label: '담당교수', target: 'section', targetKey: secKey, field: 'professor', placeholder: '교수 이름', current: s.professorName || '' },
     { label: '과목명', target: 'course', targetKey: { code: s.courseCode }, field: 'name', current: s.courseName },
     // 이 과목에 '없는 분반'을 제안(분반번호·교수·시간 필수, 강의실 선택). 승인/동일 3건↑ 자동반영 시 새 분반 생성.
     // sectionNo 는 보내지 않는다(제안값 JSON 안에 분반번호가 들어간다) — 아직 없는 분반이므로 대상 키는 과목·학기까지만.
-    { label: '＋ 없는 분반 추가 제안', target: 'section_add', targetKey: { courseCode: s.courseCode, year: s.year, term: s.term }, field: 'section', kind: 'sectionAdd', periods: meta.periods, professors: meta.professors, existingNos },
+    { label: '＋ 없는 분반 추가 제안', target: 'section_add', targetKey: { courseCode: s.courseCode, year: s.year, term: s.term }, field: 'section', kind: 'sectionAdd', periods: meta.periods, existingNos },
   ];
 }

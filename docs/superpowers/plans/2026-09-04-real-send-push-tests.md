@@ -74,7 +74,7 @@ export async function onRequestPost(context) {
 // 반환: [{ endpoint, status }] — status 는 푸시서비스 HTTP 상태(201 등) 또는 0(fetch 예외).
 async function fanout(env, { kind, post_id, title, board, path, body: msgBody, mow, quiet, test }, targets) {
   const vapid = {
-    subject: env.VAPID_SUBJECT || 'mailto:hyosanl0211@gmail.com',
+    subject: env.VAPID_SUBJECT || 'mailto:push@example.invalid',
     publicKey: env.VAPID_PUBLIC_KEY,
     privateKey: env.VAPID_PRIVATE_KEY,
   };

@@ -4,10 +4,15 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:padding="16dp"
+    android:padding="12dp"
     android:background="@drawable/widget_background">
-    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:text="오늘 수업" android:textSize="13sp" android:textStyle="bold" android:textColor="@color/widget_muted" />
+    <TextView android:id="@+id/widget_title" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:text="오늘 수업" android:maxLines="1" android:ellipsize="end"
+        android:textSize="13sp" android:textStyle="bold" android:textColor="@color/widget_muted" />
     <TextView android:id="@+id/widget_body" android:layout_width="match_parent" android:layout_height="match_parent"
-        android:paddingTop="6dp" android:lineSpacingExtra="4dp" android:textSize="14sp" android:textColor="@color/widget_text" />
+        android:ellipsize="end" android:maxLines="5" android:paddingTop="6dp" android:lineSpacingExtra="4dp" android:textSize="14sp" android:textColor="@color/widget_text" />
+    <!-- 큰 크기에서만 보인다. 실제 크기에 맞춘 주간 격자 비트맵을 TimeWidget 이 그린다. -->
+    <ImageView android:id="@+id/widget_week" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:paddingTop="4dp" android:scaleType="fitStart" android:visibility="gone"
+        android:importantForAccessibility="yes" android:contentDescription="주간 일정" />
 </LinearLayout>

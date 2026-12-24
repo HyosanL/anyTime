@@ -3,37 +3,35 @@ import { useParams, useSearchParams, useLocation } from 'react-router-dom';
 import { getCatalog } from '../lib/cache';
 import { useAuthContext } from '../contexts/AuthContext';
 import { callAdmin, CATALOG_ACTIONS } from '../lib/admin';
-import { ProfessorPicker, SectionCard } from '../components/SectionCard';
+import { SectionCard } from '../components/SectionCard';
 import BackButton from '../components/BackButton';
 import '../styles/admin.css';
 import '../styles/course.css';
 
 // 화면9-1: 과목 하나만 다루는 관리자 화면(/admin/courses/:code). 관리자 허브의 과목 검색에서
 // 새 탭으로 열린다 — 목록 안에서 분반을 펼쳐 고치면 어느 과목을 만지는 중인지 헷갈린다.
-// 이 화면에서는 화면 전체가 한 과목이므로, 분반·교수·강의시간을 그 자리에서 바로 고친다.
-// 분반 카드 자체(SectionCard/ProfessorPicker)는 components/SectionCard.jsx 로 뽑혀 있다 —
+// 이 화면에서는 화면 전체가 한 과목이므로, 분반·강의시간을 그 자리에서 바로 고친다.
+// 분반 카드 자체(SectionCard)는 components/SectionCard.jsx 로 뽑혀 있다 —
 // Admin.jsx 의 "빈 정보 분반"도 같은 걸 쓴다.
 const CORR_FIELD_LABEL = { time: '요일·교시', room: '강의실', professor: '담당교수', name: '과목명', section: '분반 추가' };
 
 const keyOf = (s) => `${s.year}-${s.term}-${s.sectionNo}`;
 
-// 분반추가 제안값(JSON) → 화면·프리필용. prof 표기 "이름 (코드)"에서 기존 교수코드도 뽑는다("신규"는 제외).
+// 분반추가 제안값(JSON) → 화면·프리필용.
 function parseSectionAdd(suggested) {
   try {
     const j = JSON.parse(suggested);
-    const codeM = String(j.prof || '').match(/\(([^()]+)\)\s*$/);
-    const code = codeM && codeM[1] !== '신규' ? codeM[1] : '';
-    return { no: Number(j.no) || null, prof: j.prof || '', profCode: code, room: j.room || '', times: j.times || '' };
+    return { no: Number(j.no) || null, prof: j.prof || '', room: j.room || '', times: j.times || '' };
   } catch { return null; }
 }
 
 
 // 새 분반 — 학기·분반번호·담당 교수만 정하면 만들어지고, 강의시간은 만든 분반을 펼쳐 넣는다.
 // prefill: 수정제안(분반추가)에서 넘어왔을 때 분반번호·학기·교수를 미리 채운다.
-function NewSectionCard({ courseCode, sections, semesters, professors, run, defYear, defTerm, onAdded, prefill }) {
+function NewSectionCard({ courseCode, sections, semesters, run, defYear, defTerm, onAdded, prefill }) {
   const [f, setF] = useState({
     year: prefill?.year ?? defYear, term: prefill?.term ?? defTerm,
-    sectionNo: prefill?.sectionNo ?? 1, professorCode: prefill?.professorCode ?? '',
+    sectionNo: prefill?.sectionNo ?? 1, professorName: prefill?.professorName ?? '',
   });
   // 프리필이 있으면 첫 자동번호 계산을 한 번 건너뛴다(제안한 번호가 살아남게).
   const skipAuto = useRef(!!prefill);
@@ -70,19 +68,19 @@ function NewSectionCard({ courseCode, sections, semesters, professors, run, defY
             onChange={(e) => setF({ ...f, sectionNo: +e.target.value })} />
         </label>
       </div>
-      <div className="field">
+      <label className="field">
         <span className="field-label">담당 교수</span>
-        <ProfessorPicker professors={professors} value={f.professorCode}
-          onChange={(code) => setF({ ...f, professorCode: code })} />
-      </div>
+        <input value={f.professorName} placeholder="교수 미정" maxLength={40}
+          onChange={(e) => setF({ ...f, professorName: e.target.value })} />
+      </label>
       <button className="btn-add btn-block"
         onClick={async () => {
           const payload = {
             courseCode, year: f.year, term: f.term, sectionNo: f.sectionNo,
-            professorCode: f.professorCode || null,
+            professorName: f.professorName.trim() || null,
           };
           const r = await run('set_section', payload, `${f.sectionNo}분반 추가`);
-          if (r.ok) { setF({ ...f, professorCode: '' }); onAdded(keyOf(payload)); }
+          if (r.ok) { setF({ ...f, professorName: '' }); onAdded(keyOf(payload)); }
         }}>＋ 분반 추가</button>
     </div>
   );
@@ -132,7 +130,6 @@ export default function AdminCourse() {
   // 과목명 입력칸은 과목이 처음 잡힐 때만 채운다(저장 후 카탈로그가 갱신돼도 입력 중인 값을 덮지 않게).
   useEffect(() => { if (course) setName((v) => v || course.name || ''); }, [course]);
 
-  const professors = cat?.professors ?? [];
   const semesters = cat?.semesters ?? [];
   const periods = useMemo(() => {
     const ps = [...(cat?.periods ?? [])].map((p) => p.no).sort((a, b) => a - b);
@@ -163,12 +160,12 @@ export default function AdminCourse() {
     if (r.ok) setGone(true);
   }
 
-  // 분반추가 제안 → NewSectionCard 프리필(분반번호·학기·기존 교수코드).
+  // 분반추가 제안 → NewSectionCard 프리필(분반번호·학기·교수).
   const addPrefill = useMemo(() => {
     if (!addParam || corr?.target !== 'section_add' || !corr?.suggested) return null;
     const sa = parseSectionAdd(corr.suggested);
     if (!sa) return null;
-    return { sectionNo: sa.no ?? 1, year: corr.year, term: corr.term, professorCode: sa.profCode || '' };
+    return { sectionNo: sa.no ?? 1, year: corr.year, term: corr.term, professorName: sa.prof };
   }, [addParam, corr]);
 
   // 제안대로 적용: 대표 1건 반영 + 동일 묶음 나머지 정리 + 카탈로그 새로고침.
@@ -254,7 +251,6 @@ export default function AdminCourse() {
           <div className="card-head">
             <div>
               <div className="card-title">분반 ({sections.length})</div>
-              <div className="card-desc">분반을 펼쳐 담당 교수와 강의시간을 고칩니다. 담당 교수는 이름·학과로 검색해 고릅니다.</div>
             </div>
           </div>
           <div className="card-body">
@@ -263,7 +259,7 @@ export default function AdminCourse() {
               {sections.map((s) => {
                 const k = keyOf(s);
                 return (
-                  <SectionCard key={k} s={s} times={timesOf(s)} professors={professors} periods={periods}
+                  <SectionCard key={k} s={s} times={timesOf(s)} periods={periods}
                     run={run} open={open === k} onToggle={() => setOpen(open === k ? '' : k)} />
                 );
               })}
@@ -271,7 +267,7 @@ export default function AdminCourse() {
 
             <div className="divider adm-divider" ref={newSecRef} />
             <NewSectionCard courseCode={code} sections={cat.sections ?? []} semesters={semesters}
-              professors={professors} run={run} defYear={curSem.year} defTerm={curSem.term}
+              run={run} defYear={curSem.year} defTerm={curSem.term}
               onAdded={(k) => setOpen(k)} prefill={addPrefill} />
           </div>
         </section>
@@ -280,7 +276,6 @@ export default function AdminCourse() {
           <div className="card-head">
             <div>
               <div className="card-title">과목 정보</div>
-              <div className="card-desc">과목명을 고치거나 과목을 삭제합니다. 과목코드는 바꿀 수 없습니다.</div>
             </div>
           </div>
           <div className="card-body">

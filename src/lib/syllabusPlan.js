@@ -1,10 +1,19 @@
-// lib/syllabus.js(관리자 화면에서만 동적 import 됨)와 components/SyllabusUpload.jsx
-// (항상 로드됨) 양쪽이 함께 쓰는 가벼운 순수 함수만 모아 둔다. 여기서 lib/syllabus.js 를
-// (역)import 하면 정적 import 경로가 생겨 관리자 전용 코드가 일반 화면 번들로 새어나가므로
-// 절대 하지 않는다.
+// 관리자 분반 화면과 올리기(lib/syllabus.js)가 함께 쓰는 순수 함수(firebase 의존 없음).
 
-// '빈 칸만 채우기' 대상 판정 — DB 에 이미 없던 값(교수/강의실)을 이 편람이 채울 수 있는 분반.
-// reconcile() 의 통계와 SyllabusUpload 의 "미입력만 보기" 필터가 같은 기준을 쓰도록 여기서 하나로 둔다.
-export function isFillableSection(s) {
-  return !!s.reused && ((!!s.professorName && !s.dbHasProfessor) || (!!s.room && !s.dbHasRoom));
+// 연속 교시를 한 블록으로 묶음: [{day,period}] → [{day,start,end}]
+export function groupTimes(slots) {
+  const byDay = {};
+  for (const s of slots) (byDay[s.day] ??= new Set()).add(s.period);
+  const blocks = [];
+  for (const day of Object.keys(byDay)) {
+    const ps = [...byDay[day]].sort((a, b) => a - b);
+    let start = ps[0];
+    let prev = ps[0];
+    for (let i = 1; i < ps.length; i++) {
+      if (ps[i] !== prev + 1) { blocks.push({ day: Number(day), start, end: prev }); start = ps[i]; }
+      prev = ps[i];
+    }
+    blocks.push({ day: Number(day), start, end: prev });
+  }
+  return blocks;
 }

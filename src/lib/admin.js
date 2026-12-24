@@ -12,10 +12,10 @@ export async function callAdmin(action, payload = {}) {
   }
 }
 
-// 카탈로그(professor/semester/course/period/section/section_time) 테이블을 바꾸는 액션들.
+// 카탈로그(semester/course/period/section/section_time) 테이블을 바꾸는 액션들.
 // 이 액션이 성공했을 때만 로컬 카탈로그 캐시를 강제로 다시 받는다(그 외 액션은 캐시 유지).
 export const CATALOG_ACTIONS = new Set([
   'set_period', 'delete_catalog', 'set_section', 'set_section_time',
-  'set_course', 'add_course', 'set_professor', 'add_professor', 'set_semester',
-  'set_common_block', 'merge_professors',
+  'set_course', 'add_course', 'set_semester',
+  'set_common_block',
 ]);

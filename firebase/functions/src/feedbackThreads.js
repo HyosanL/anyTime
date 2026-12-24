@@ -1,15 +1,15 @@
 import { isPushEndpoint } from './lib/pushEndpoint.js';
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
-import { onSchedule } from 'firebase-functions/v2/scheduler';
-import { createHash, createHmac } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { db, FieldValue, invalid } from './lib/context.js';
-import { requireActive } from './lib/geoGate.js';
+import { requireLive } from './lib/geoGate.js';
 import { actorHashSalt, pushFanoutUrl, pushFanoutSecret } from './lib/secrets.js';
 import { callable } from './lib/opts.js';
 import { pushFanout } from './lib/pushFanout.js';
 import { adminPush } from './lib/adminNotify.js';
 import { appendMessage, threadIdFor, MSG_MAX_LEN } from './lib/feedbackThread.js';
 import { assertUnderLimit } from './lib/rateLimit.js';
+import { ownsAppReport, ownsCorrection } from './lib/ownership.js';
 
 // 설계: docs/superpowers/specs/2026-09-04-feedback-two-way-threads-design.md
 // feedbackThreads/{threadId} 는 Rules `if false` — 전부 이 파일 / moderationActions.js /
@@ -17,19 +17,6 @@ import { assertUnderLimit } from './lib/rateLimit.js';
 
 function sha256hex(s) {
   return createHash('sha256').update(s).digest('hex');
-}
-
-// 콘텐츠 신고 채널의 제출자 핸들 = 신고 중복방지에 쓰는 actorHash 재계산.
-const REPORT_SCOPE = { review: 'review-report', class_memo: 'memo-report', board_post: 'board-post-react' };
-const REPORT_COLLECTION = { review: 'reviews', class_memo: 'classMemos', board_post: 'boardPosts' };
-function contentActorHash(salt, uid, type, id) {
-  const scope = REPORT_SCOPE[type];
-  if (!scope) return null;
-  return createHmac('sha256', salt).update(`${uid}:${scope}:${id}`).digest('hex');
-}
-// review/memo 는 reactions/{hash}, board_post 는 reactions/report_{hash}
-function reportReactionId(type, hash) {
-  return type === 'board_post' ? `report_${hash}` : hash;
 }
 
 const FIELD_LABELS = {
@@ -64,12 +51,6 @@ export async function askFeedbackQuestionInternal(payload) {
     const batch = db.batch();
     for (const id of ids) batch.update(db.collection('corrections').doc(id), { threadId });
     await batch.commit();
-  } else if (channel === 'content_report') {
-    const { type, id } = payload.contentRef ?? {};
-    if (!REPORT_COLLECTION[type] || !id) invalid('대상이 없습니다.');
-    threadId = threadIdFor('content_report', { type, id: String(id) });
-    const label = payload.label || (type === 'board_post' ? '게시글' : type === 'review' ? '강의평' : '메모');
-    create = { channel, contentRef: { type, id: String(id) }, label, summary: String(payload.summary ?? '').slice(0, 200) };
   } else if (channel === 'app_report') {
     const appReportId = String(payload.appReportId ?? '');
     if (!appReportId) invalid('대상이 없습니다.');
@@ -109,15 +90,6 @@ async function notifyQuestion(channel, payload, threadId, label) {
   } else if (channel === 'app_report') {
     const s = await db.collection('appReports').doc(String(payload.appReportId)).get();
     if (s.get('subId')) subIds.add(s.get('subId'));
-  } else if (channel === 'content_report') {
-    const { type, id } = payload.contentRef;
-    const coll = REPORT_COLLECTION[type];
-    let reactSnap = { docs: [] };
-    try {
-      reactSnap = await db.collection(coll).doc(String(id)).collection('reactions')
-        .where('kind', '==', 'report').get();
-    } catch { /* 콘텐츠가 이미 삭제됨 — 스냅샷만으로 스레드 유지 */ }
-    for (const d of reactSnap.docs) if (d.get('subId')) subIds.add(d.get('subId'));
   }
   if (!subIds.size) return;
 
@@ -139,7 +111,7 @@ async function notifyQuestion(channel, payload, threadId, label) {
 export const replyFeedbackThread = onCall(
   callable({ secrets: [actorHashSalt, pushFanoutUrl, pushFanoutSecret] }),
   async (request) => {
-    const uid = await requireActive(request);
+    const uid = await requireLive(request);
     await assertUnderLimit(uid, 'replyFeedbackThread');
     const d = request.data ?? {};
     const channel = String(d.channel ?? '');
@@ -153,29 +125,20 @@ export const replyFeedbackThread = onCall(
       const cid = String(d.correctionId ?? '');
       const cSnap = await db.collection('corrections').doc(cid).get();
       if (!cSnap.exists || !cSnap.get('threadId')) throw new HttpsError('failed-precondition', 'NO_THREAD');
+      if (!ownsCorrection(actorHashSalt.value(), uid, cid, cSnap.data())) {
+        throw new HttpsError('permission-denied', '이 제안의 제출자만 답할 수 있습니다.');
+      }
       threadId = cSnap.get('threadId');
       authorKey = cid;
     } else if (channel === 'app_report') {
       const arId = String(d.appReportId ?? '');
       const arSnap = await db.collection('appReports').doc(arId).get();
       if (!arSnap.exists || !arSnap.get('threadId')) throw new HttpsError('failed-precondition', 'NO_THREAD');
+      if (!ownsAppReport(d.secret, arSnap.data())) {
+        throw new HttpsError('permission-denied', '이 문의의 제출자만 답할 수 있습니다.');
+      }
       threadId = arSnap.get('threadId');
       authorKey = arId;
-    } else if (channel === 'content_report') {
-      const { type, id } = d.contentRef ?? {};
-      if (!REPORT_COLLECTION[type] || !id) invalid('대상이 없습니다.');
-      const hash = contentActorHash(actorHashSalt.value(), uid, type, String(id));
-      threadId = threadIdFor('content_report', { type, id: String(id) });
-      const [reactSnap, threadSnap] = await Promise.all([
-        db.collection(REPORT_COLLECTION[type]).doc(String(id))
-          .collection('reactions').doc(reportReactionId(type, hash)).get(),
-        db.collection('feedbackThreads').doc(threadId).get(),
-      ]);
-      const isReporter = reactSnap.exists
-        || (threadSnap.exists && (threadSnap.get('participantKeys') || []).includes(hash));
-      if (!isReporter) throw new HttpsError('permission-denied', '이 신고의 제출자만 답할 수 있습니다.');
-      if (!threadSnap.exists) throw new HttpsError('failed-precondition', 'NO_THREAD');
-      authorKey = hash;
     } else {
       invalid('알 수 없는 채널입니다.');
     }
@@ -209,7 +172,7 @@ export const replyFeedbackThread = onCall(
 // ── 정리: 마지막 메시지 이후 15일 지난 피드백 스레드(매일). 종료 여부와 무관하게
 // 15일간 활동 없으면 대화 기록을 파기하고, 연결된 소스 문서(correction·appReport)도 함께 지운다.
 // 콘텐츠 신고는 소스 문서가 없다(reportCount + reactions 뿐). ──
-export const purgeFeedbackThreads = onSchedule({ schedule: '0 18 * * *', timeZone: 'UTC' }, async () => {
+export async function purgeFeedbackThreads() {
   const cutoff = Date.now() - 15 * 24 * 60 * 60 * 1000;
   const ms = (ts) => (typeof ts?.toMillis === 'function' ? ts.toMillis() : 0);
   const snap = await db.collection('feedbackThreads').get();
@@ -225,4 +188,4 @@ export const purgeFeedbackThreads = onSchedule({ schedule: '0 18 * * *', timeZon
     }
     await doc.ref.delete().catch(() => {});
   }
-});
+}

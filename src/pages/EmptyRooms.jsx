@@ -214,10 +214,6 @@ export default function EmptyRooms() {
                   </tbody>
                 </table>
               </div>
-              <p className="rooms-hint">
-                칸을 눌러 선택하세요. 여러 칸을 고르면 <b>그 시간에 모두 비는</b> 강의실만 보여줘요.
-                칸의 숫자는 그 시간의 빈 강의실 수, 요일·교시 머리글을 누르면 줄 전체가 선택돼요.
-              </p>
             </section>
 
             <section className="card">
@@ -236,10 +232,7 @@ export default function EmptyRooms() {
                   {freeRooms.map((r) => <li key={r} className="er-room">{r}</li>)}
                 </ul>
               )}
-              <p className="rooms-caveat">
-                시간표에 등록된 <b>정규 수업 기준</b>이에요. 예약·행사·자습 등 실제 사용 여부는 다를 수
-                있고, 이번 학기 수업이 하나도 없는 강의실은 목록에 나타나지 않아요.
-              </p>
+              <p className="rooms-caveat">정규 수업 기준이라 실제 사용 여부는 다를 수 있어요.</p>
             </section>
           </>
         )}

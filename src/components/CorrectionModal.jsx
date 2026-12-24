@@ -1,10 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { submitCorrection } from '../lib/feedback';
 import '../styles/correction.css';
 
-// 정보 수정 제안 모달 (익명). options: [{label, target, targetKey, field, placeholder, current, kind?, periods?, professors?}]
+// 정보 수정 제안 모달 (익명). options: [{label, target, targetKey, field, placeholder, current, kind?, periods?}]
 //  - kind:'time'       → 요일·교시 빌더(사용자가 양식을 못 맞춰도 정규 문자열 "수3-4 금1" 생성)
-//  - kind:'professor'  → 교수 검색·선택(동명이인은 코드로 확정, val="이름 (코드)")
 //  - kind:'sectionAdd' → 없는 분반 추가 제안(분반번호·교수·시간·강의실 → 정규화 JSON 한 벌로 제출)
 //  - kind 없음         → 기존 자유 텍스트 입력
 // 제출은 submitCorrection Cloud Function(익명 — 작성자 미저장, corrections/{id}는 클라이언트 접근 전면 차단).
@@ -59,8 +58,7 @@ export default function CorrectionModal({ subject, options, onClose }) {
   // 빌더 상태 — 첫 항목이 '시간'이고 현재 등록된 시간이 있으면 그걸로 미리 채운다.
   const [rows, setRows] = useState(rowsFromOption(options[0])); // 요일·교시
   const [val, setVal] = useState(options[0]?.kind === 'time' ? blocksToStr(rowsFromOption(options[0])) : '');
-  const [pq, setPq] = useState('');       // 교수 검색어
-  const [picked, setPicked] = useState(null); // 선택된 교수 {code,name,department}
+  const [saProf, setSaProf] = useState(''); // 분반추가: 담당교수
   const [saNo, setSaNo] = useState(1);    // 분반추가: 분반번호
   const [saRoom, setSaRoom] = useState(''); // 분반추가: 강의실
   const opt = options[idx] || {};
@@ -71,12 +69,11 @@ export default function CorrectionModal({ subject, options, onClose }) {
     setIdx(i);
     setErr('');
     // '시간' 항목은 현재 등록된 시간으로 미리 채운다(val 도 같이 채워야 손 안 대고 그대로
-    // 제출해도 값이 비지 않는다). 다른 항목(교수·자유입력 등)은 그대로 빈 값에서 시작.
+    // 제출해도 값이 비지 않는다). 다른 항목(자유입력 등)은 그대로 빈 값에서 시작.
     const initRows = rowsFromOption(options[i]);
     setRows(initRows);
     setVal(options[i]?.kind === 'time' ? blocksToStr(initRows) : '');
-    setPq('');
-    setPicked(null);
+    setSaProf('');
     // 분반추가: 이미 있는 번호를 뺀 첫 번째 사용가능 번호를 기본값으로.
     setSaNo(options[i]?.kind === 'sectionAdd' ? (availableNos(options[i].existingNos)[0] ?? 1) : 1);
     setSaRoom('');
@@ -97,29 +94,6 @@ export default function CorrectionModal({ subject, options, onClose }) {
     commitRows(rows.filter((_, j) => j !== i));
   }
 
-  // ── 교수 검색 ──
-  const profResults = useMemo(() => {
-    if (opt.kind !== 'professor' && opt.kind !== 'sectionAdd') return [];
-    const q = pq.trim().toLowerCase();
-    if (!q) return [];
-    return (opt.professors ?? [])
-      .filter((p) => p.name.toLowerCase().includes(q) || (p.department ?? '').toLowerCase().includes(q))
-      .sort((a, b) => a.name.localeCompare(b.name, 'ko'))
-      .slice(0, 20);
-  }, [opt, pq]);
-
-  function pickProf(p) {
-    setPicked(p);
-    setVal(`${p.name} (${p.code})`);
-    setPq('');
-  }
-  // 검색에 없는(미등록) 교수: 신규 제안. 관리자가 적용하면 새 교수로 등록됨.
-  function pickNewProf(name) {
-    setPicked({ code: null, name, isNew: true });
-    setVal(`${name} (신규)`);
-    setPq('');
-  }
-
   async function submit() {
     let suggested = val.trim();
     if (opt.kind === 'sectionAdd') {
@@ -127,13 +101,12 @@ export default function CorrectionModal({ subject, options, onClose }) {
       // 번호·교수·시간은 필수. 번호는 이미 있는 분반이면 막는다(목록에서도 제외되지만 이중 방어).
       if (!Number.isFinite(no) || no < 1) return setErr('분반 번호를 선택하세요.');
       if ((opt.existingNos || []).includes(no)) return setErr('이미 있는 분반 번호입니다. 다른 번호를 고르세요.');
-      if (!picked) return setErr('담당 교수를 지정하세요.');
+      if (!saProf.trim()) return setErr('담당 교수를 입력하세요.');
       const timesStr = blocksToStr(rows);
       if (!timesStr) return setErr('요일·교시를 한 개 이상 지정하세요.');
-      const profVal = picked.isNew ? `${picked.name} (신규)` : `${picked.name} (${picked.code})`;
       // 정규화 JSON(키 순서 고정 no→prof→room→times) — 동일 제안 3건↑ 자동반영이
       // '문자열 완전일치'로 묶기 때문에 순서·공백이 일정해야 한 분반으로 뭉친다.
-      suggested = JSON.stringify({ no, prof: profVal, room: saRoom.trim(), times: timesStr });
+      suggested = JSON.stringify({ no, prof: saProf.trim(), room: saRoom.trim(), times: timesStr });
     } else if (!suggested && !note.trim()) {
       return setErr('올바른 값이나 설명 중 하나는 입력하세요.');
     }
@@ -150,35 +123,6 @@ export default function CorrectionModal({ subject, options, onClose }) {
     if (!r.ok) return setErr(r.message || '제출에 실패했습니다.');
     setDone(true);
   }
-
-  // 교수 검색·선택 UI — '담당교수' 항목과 '분반추가' 항목이 함께 쓴다.
-  const profPickerUI = picked ? (
-    <div className="cor-prof-picked">
-      <span><b>{picked.name}</b> · {picked.isNew ? '신규 등록 예정' : (picked.department || '학과 미정')}</span>
-      <button type="button" className="cor-row-del" onClick={() => { setPicked(null); setVal(''); }}>변경</button>
-    </div>
-  ) : (
-    <>
-      <input value={pq} onChange={(e) => setPq(e.target.value)} placeholder="교수명 · 학과로 검색" />
-      {pq.trim() && (
-        <ul className="cor-prof-list">
-          {profResults.map((p) => (
-            <li key={p.code}>
-              <button type="button" onClick={() => pickProf(p)}>
-                <b>{p.name}</b> <span className="muted">{p.department || '학과 미정'}</span>
-              </button>
-            </li>
-          ))}
-          {/* 미등록 교수: 검색한 이름으로 신규 제안(관리자 승인/자동반영 시 생성) */}
-          <li>
-            <button type="button" className="cor-prof-new" onClick={() => pickNewProf(pq.trim())}>
-              ＋ ‘<b>{pq.trim()}</b>’ 이름으로 <b>신규 교수</b> 제안
-            </button>
-          </li>
-        </ul>
-      )}
-    </>
-  );
 
   // 요일·교시 빌더 — '시간' 항목과 '분반추가' 항목이 함께 쓴다.
   // 분반추가에선 시간이 선택이라 마지막 한 줄도 지울 수 있게 한다(줄이 0개면 시간 미정).
@@ -237,15 +181,8 @@ export default function CorrectionModal({ subject, options, onClose }) {
                 {timeBuilderUI}
                 <p className="cor-preview">입력값: <b>{val || '—'}</b></p>
               </div>
-            ) : opt.kind === 'professor' ? (
-              <div className="field">
-                <span className="field-label">올바른 담당교수</span>
-                {profPickerUI}
-                {!picked && <p className="cor-hint">동명이인은 학과로 구분해 선택하세요. 목록에 없으면 위 ‘신규 교수 제안’.</p>}
-              </div>
             ) : opt.kind === 'sectionAdd' ? (
               <div className="field cor-sa">
-                <p className="cor-hint cor-sa-hint">수강편람에 있는데 목록에 <b>없는 분반</b>을 알려 주세요(분반번호·교수·시간 <b>필수</b>). 승인되면(또는 같은 제안 3건↑) 자동으로 분반이 추가됩니다.</p>
                 <div className="cor-sa-grid">
                   <label className="cor-sa-field"><span>분반 번호</span>
                     <select value={saNo} onChange={(e) => setSaNo(+e.target.value)}>
@@ -256,12 +193,13 @@ export default function CorrectionModal({ subject, options, onClose }) {
                     <input value={saRoom} onChange={(e) => setSaRoom(e.target.value)} placeholder="예: 302" />
                   </label>
                 </div>
-                <span className="field-label">담당교수</span>
-                {profPickerUI}
+                <label className="field"><span className="field-label">담당교수</span>
+                  <input value={saProf} maxLength={40} onChange={(e) => setSaProf(e.target.value)} />
+                </label>
                 <span className="field-label cor-sa-time-label">요일·교시</span>
                 {timeBuilderUI}
                 <p className="cor-preview">
-                  {saNo || '?'}분반 · {picked ? picked.name : '교수 미정'} · {blocksToStr(rows) || '시간 미정'}{saRoom.trim() ? ` · ${saRoom.trim()}` : ''}
+                  {saNo || '?'}분반 · {saProf.trim() || '교수 미정'} · {blocksToStr(rows) || '시간 미정'}{saRoom.trim() ? ` · ${saRoom.trim()}` : ''}
                 </p>
               </div>
             ) : (

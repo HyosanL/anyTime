@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuthContext } from '../contexts/AuthContext';
 import BackButton from '../components/BackButton';
+import Icon from '../components/Icon';
 import { getCatalog, currentSemester, semesterForDate, buildMyTimetable } from '../lib/cache';
 import { listTimetables, listEntries } from '../lib/timetable';
 import {
@@ -66,24 +67,6 @@ function GpaTab({ catalog, uid }) {
   const [seeding, setSeeding] = useState(false);
   const [adding, setAdding] = useState(false);
 
-  // 성적은 편람과 무관한 개인 기록이라(스키마 주석), 편람에 없는 과거 학기도 직접 넣을 수 있어야 한다.
-  const MANUAL_SEMS_KEY = `calc:manualSems:${uid || 'anon'}`;
-  const [manualSems, setManualSems] = useState(() => {
-    try { return JSON.parse(localStorage.getItem(MANUAL_SEMS_KEY) || '[]'); } catch { return []; }
-  });
-  const addManualSem = useCallback(() => {
-    const y = Number(prompt('연도 (예: 2023)'));
-    if (!Number.isInteger(y) || y < 2000 || y > 2100) return;
-    const t = Number(prompt('학기 (1 또는 2)'));
-    if (t !== 1 && t !== 2) return;
-    setManualSems((prev) => {
-      if (prev.some((s) => s.year === y && s.term === t)) return prev;
-      const next = [...prev, { year: y, term: t }];
-      try { localStorage.setItem(MANUAL_SEMS_KEY, JSON.stringify(next)); } catch { /* ignore */ }
-      return next;
-    });
-  }, [MANUAL_SEMS_KEY]);
-
   useEffect(() => {
     let active = true;
     (async () => {
@@ -106,8 +89,7 @@ function GpaTab({ catalog, uid }) {
     return () => { active = false; };
   }, []);
 
-  // 학기 후보: 편람과 무관한 개인 기록이므로(스키마 주석) 생성 범위(현재~4년 전) ∪
-  // 내 성적행 ∪ '＋ 다른 학기'로 직접 넣은 것. 편람의 숨김·미래 학기는 여기 안 나온다.
+  // 학기 후보: 성적은 편람과 무관한 개인 기록이므로 현재~4년 전 ∪ 내 성적행. 편람의 숨김·미래 학기는 안 나온다.
   const semesters = useMemo(() => {
     const map = new Map();
     const cur = (catalog ? currentSemester(catalog) : null) ?? semesterForDate();
@@ -117,9 +99,8 @@ function GpaTab({ catalog, uid }) {
       }
     }
     for (const r of (rows ?? [])) map.set(`${r.year}-${r.term}`, { year: r.year, term: r.term });
-    for (const m of manualSems) map.set(`${m.year}-${m.term}`, { year: m.year, term: m.term });
     return [...map.values()].sort((a, b) => b.year - a.year || b.term - a.term);
-  }, [catalog, rows, manualSems]);
+  }, [catalog, rows]);
 
   // 기본 선택 학기: 현재 학기 → 없으면 가장 최근 후보.
   useEffect(() => {
@@ -218,7 +199,6 @@ function GpaTab({ catalog, uid }) {
             <option key={`${s.year}-${s.term}`} value={`${s.year}-${s.term}`}>{s.year}년 {s.term}학기</option>
           ))}
         </select>
-        <button type="button" className="link-btn calc-sem-add" onClick={addManualSem}>＋ 다른 학기</button>
       </div>
 
       {err && <p className="error-msg calc-err">{err}</p>}
@@ -232,7 +212,6 @@ function GpaTab({ catalog, uid }) {
               <span className="gpa-c-grade">성적</span>
               <span className="gpa-c-del" />
             </div>
-            {semRows.length === 0 && <p className="muted calc-hint">아래 버튼으로 과목을 추가하거나 시간표에서 불러오세요.</p>}
             {semRows.map((r) => (
               <div className="gpa-row" key={r.id}>
                 <input
@@ -265,7 +244,7 @@ function GpaTab({ catalog, uid }) {
                   <option value="">—</option>
                   {GRADE_ORDER.map((g) => <option key={g} value={g}>{g}</option>)}
                 </select>
-                <button className="gpa-c-del icon-btn" aria-label="삭제" onClick={() => handleDelete(r.id)}>삭제</button>
+                <button className="gpa-c-del icon-btn" aria-label="삭제" onClick={() => handleDelete(r.id)}><Icon name="close" size={18} /></button>
               </div>
             ))}
           </div>
@@ -328,7 +307,7 @@ function GpaTab({ catalog, uid }) {
 
       {rankPoints.length > 0 && (
         <section className="gpa-trend">
-          <h3 className="calc-sec-title">등수 추이 (백분위 · 높을수록 상위권)</h3>
+          <h3 className="calc-sec-title">등수 추이 (백분위)</h3>
           <RankTrendChart points={rankPoints} />
         </section>
       )}
@@ -370,11 +349,11 @@ function RankRow({ label, rank, total, onRank, onTotal }) {
 
 // 등수 추이 차트 — GPA 와 같은 인라인 SVG. 백분위(0~100, 높을수록 좋음)로 두 갈래를 겹쳐 그린다.
 function RankTrendChart({ points }) {
-  const W = 320, H = 150, padL = 30, padR = 12, padT = 12, padB = 26;
+  const W = 320, H = 164, padL = 30, padR = 12, padT = 26, padB = 26, inset = 14;
   const maxY = 100, minY = 0;
   const innerW = W - padL - padR, innerH = H - padT - padB;
   const n = points.length;
-  const x = (i) => padL + (n === 1 ? innerW / 2 : (innerW * i) / (n - 1));
+  const x = (i) => padL + (n === 1 ? innerW / 2 : inset + ((innerW - 2 * inset) * i) / (n - 1));
   const y = (v) => padT + innerH * (1 - (v - minY) / (maxY - minY));
   const gridY = [0, 25, 50, 75, 100];
   const lineOf = (key) => {
@@ -400,10 +379,10 @@ function RankTrendChart({ points }) {
         </g>
       ))}
       <g className="rank-chart-legend">
-        <circle cx={padL + 4} cy={padT - 4} r="3" className="rank-chart-academic" />
-        <text x={padL + 10} y={padT - 1} className="gpa-chart-axis">학위교육</text>
-        <circle cx={padL + 62} cy={padT - 4} r="3" className="rank-chart-training" />
-        <text x={padL + 68} y={padT - 1} className="gpa-chart-axis">생활/훈련</text>
+        <circle cx={padL + 4} cy={8} r="3" className="rank-chart-academic" />
+        <text x={padL + 10} y={9} className="gpa-chart-axis">학위교육</text>
+        <circle cx={padL + 62} cy={8} r="3" className="rank-chart-training" />
+        <text x={padL + 68} y={9} className="gpa-chart-axis">생활/훈련</text>
       </g>
     </svg>
   );
@@ -411,13 +390,13 @@ function RankTrendChart({ points }) {
 
 // 인라인 SVG 추이 차트 — 외부 라이브러리 없이 토큰 색만. Y 0~4.3.
 function TrendChart({ points }) {
-  const W = 320, H = 150, padL = 30, padR = 12, padT = 12, padB = 26;
+  const W = 320, H = 154, padL = 30, padR = 12, padT = 16, padB = 26, inset = 14;
   const maxY = 4.3, minY = 0;
   const innerW = W - padL - padR, innerH = H - padT - padB;
   const n = points.length;
-  const x = (i) => padL + (n === 1 ? innerW / 2 : (innerW * i) / (n - 1));
+  const x = (i) => padL + (n === 1 ? innerW / 2 : inset + ((innerW - 2 * inset) * i) / (n - 1));
   const y = (v) => padT + innerH * (1 - (v - minY) / (maxY - minY));
-  const gridY = [0, 1, 2, 3, 4, 4.3];
+  const gridY = [0, 1, 2, 3, 4];
   const line = points.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p.gpa).toFixed(1)}`).join(' ');
 
   return (
@@ -541,13 +520,11 @@ function FailTab({ catalog, uid }) {
           value={state.warnThreshold}
           onChange={(e) => update((prev) => ({ ...prev, warnThreshold: Number(e.target.value) }))}
         />
-        <p className="muted fc-warn-note">남은 평가에 필요한 원점수가 이 값을 넘는 과목을 <b>빨갛게</b> 표시해요.</p>
       </div>
 
       {msg && <p className="muted calc-hint">{msg}</p>}
-      {seeded && <p className="muted calc-hint">현재 학기 시간표 과목을 불러왔어요.</p>}
 
-      {ordered.length === 0 && <p className="center muted">과목을 추가하거나 시간표에서 불러오세요.</p>}
+      {ordered.length === 0 && <p className="center muted">과목 없음</p>}
 
       <div className="fc-cards">
         {ordered.map((course) => (
@@ -596,10 +573,10 @@ function FailCard({ course, warnThreshold, onPatchCourse, onPatchEval, onRemove 
             }}
           />
         </label>
-        <button className="fc-del icon-btn" aria-label="과목 삭제" onClick={() => onRemove(course.id)}>삭제</button>
+        <button className="fc-del icon-btn" aria-label="과목 삭제" onClick={() => onRemove(course.id)}><Icon name="close" size={18} /></button>
       </div>
 
-      {ratioOff && <p className="fc-ratio-warn">반영비율 합이 {c.ratioSum}%예요 (100% 권장).</p>}
+      {ratioOff && <p className="fc-ratio-warn">반영비율 합 {c.ratioSum}% (100% 아님)</p>}
 
       <div className="fc-evals">
         {c.evals.map((ev) => {

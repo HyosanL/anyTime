@@ -66,7 +66,7 @@ test('fcm: endpoints go through FCM, dead tokens are dropped, post text is not s
   const results = await pushFanout('', '', { kind: 'comment', post_id: 'p1', body: 'secret' },
     [{ endpoint, auth: '-', p256dh: '-' }],
     { sync: true, messaging, drop: async e => dropped.push(e), send: async () => assert.fail('web sender') });
-  assert.equal(sent[0].data.path, '/board/post/p1');
+  assert.equal(sent[0].data.path, '/');
   assert.ok(!JSON.stringify(sent[0]).includes('secret'));
   assert.deepEqual(dropped, [endpoint]);
   assert.equal(results[0].status, 410);

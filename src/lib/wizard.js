@@ -255,23 +255,6 @@ function conflictPairs(prepared) {
   return out;
 }
 
-// 같은 택1 묶음(pool)에 든 과목들은 '이 중 하나만 듣는다' — 생성기에는 한 과목으로 합쳐 넘긴다.
-// 합친 과목의 시간 묶음 = 묶음 안 모든 과목의 시간 묶음이라, 후보 하나는 그중 하나만 고른다.
-// items: [{ course:{code,name}, options, pool? }] → [{ code, name, options }]
-export function mergePools(items) {
-  const out = [];
-  const pools = new Map();
-  for (const it of items) {
-    if (!it.pool) { out.push({ code: it.course.code, name: it.course.name, options: it.options }); continue; }
-    const hit = pools.get(it.pool);
-    if (hit) { hit.name += ` 또는 ${it.course.name}`; hit.options = [...hit.options, ...it.options]; continue; }
-    const merged = { code: `pool:${it.pool}`, name: it.course.name, options: [...it.options] };
-    pools.set(it.pool, merged);
-    out.push(merged);
-  }
-  return out;
-}
-
 /**
  * 겹치지 않는 시간표 조합을 모두 찾는다.
  *
@@ -348,13 +331,4 @@ export function generateCombos({ courses, blocked, periodNos, noClass = new Set(
     impossible: [],
     pairs: combos.length === 0 ? conflictPairs(prepared) : [],
   };
-}
-
-// 편람은 학과별로 열린 분반을 따로 적는다(붉은 삭선 = 그 과는 그 분반을 못 듣는다). 분반의 aud(["76:cs","78:*"…])가 그 정보.
-// aud 가 없거나 내 기수 자료가 없으면 거르지 않는다 — 모르는 분반을 숨기는 쪽이 더 위험하다.
-export function openTo(aud, cohort, major) {
-  if (!aud?.length || !cohort || !major) return true;
-  const pre = `${cohort}:`;
-  if (!aud.some((a) => a.startsWith(pre))) return true;
-  return aud.includes(pre + major) || aud.includes(`${pre}*`);
 }

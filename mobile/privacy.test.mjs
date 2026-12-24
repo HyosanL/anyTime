@@ -21,18 +21,27 @@ test('app reports only use push on explicit choice and never include device meta
   const calls = []
   let reads = 0
   const sub = { endpoint: 'https://example.invalid/anonymous' }
+  const store = new Map()
   const context = {
+    crypto: globalThis.crypto,
+    auth: { currentUser: { uid: 'first' } },
+    localStorage: { getItem: key => store.get(key) ?? null, setItem: (key, value) => store.set(key, value) },
     pushSupported: () => true,
     pushRegistration: () => context.navigator.serviceWorker.ready,
     navigator: { serviceWorker: { ready: { pushManager: { getSubscription() { reads++; return sub } } } } },
-    callFn: async (_, data) => { calls.push(data); return { ok: true } },
+    callFn: async (_, data) => { calls.push(data); return { ok: true, data: { id: 'sample' } } },
   }
   const source = read('src/lib/feedback.js').replace(/^import .*$/gm, '').replaceAll('export ', '')
   const { submitAppReport, replyToThread } = runInNewContext(source + '\n;({submitAppReport,replyToThread})', context)
   await submitAppReport({ text: 'sample', path: 'ignore', ua: 'ignore', sw: 'ignore' })
   await replyToThread('app_report', { appReportId: 'sample' }, 'sample')
   assert.equal(reads, 0)
-  assert.deepEqual(Object.keys(calls[0]), ['text'])
+  assert.deepEqual(Object.keys(calls[0]), ['text', 'secret'])
+  assert.match(calls[0].secret, /^[0-9a-f]{64}$/)
+  assert.equal(calls[1].secret, calls[0].secret)
+  context.auth.currentUser = { uid: 'second' } // 같은 기기의 다른 계정
+  await replyToThread('app_report', { appReportId: 'sample' }, 'sample')
+  assert.ok(!('secret' in calls.pop()))
   assert.ok(!('endpoint' in calls[1]))
   await submitAppReport({ text: 'sample', notifyReply: true })
   assert.equal(reads, 1)
@@ -40,6 +49,8 @@ test('app reports only use push on explicit choice and never include device meta
   assert.equal(calls[2].notifyReply, true)
   const server = read('firebase/functions/src/appReport.js')
   assert.match(server, /notifyReply === true/)
+  assert.doesNotMatch(server, /actorHash/)
+  assert.match(read('firebase/functions/src/admin/moderationActions.js'), /const \{ ownerKey, \.\.\.x \} = d\.data\(\)/)
   assert.doesNotMatch(server, /body: t\b|\bua:|\bsw:|standalone:/)
   assert.match(read('firebase/functions/src/feedbackThreads.js'), /channel !== 'app_report' && isPushEndpoint\(endpoint\)/)
 })
@@ -59,14 +70,14 @@ test('logout attempts local push and schedule removal even if the server fails',
   }
   const source = read('src/lib/push.js').replace(/^import .*$/gm, '').replaceAll('export ', '').replaceAll('import.meta.env', '{}')
   await runInNewContext(source + '\n;detachPush()', context)
-  for (const key of ['push:enabled', 'push:watched', 'subscription', '/next-class-schedule', '/today-summary-schedule']) {
+  for (const key of ['push:enabled', 'subscription', '/next-class-schedule', '/today-summary-schedule']) {
     assert.ok(removed.includes(key))
   }
   assert.deepEqual(calls, ['pushUnsubscribe', 'adminPushUnsubscribe'])
 })
 
 test('blank syllabus download and local JSON import do not bundle school records', () => {
-  assert.match(read('src/components/SyllabusUpload.jsx'), /downloadCsv\('강의양식.csv', l.CSV_HEADER\)/)
+  assert.match(read('src/components/SyllabusUpload.jsx'), /downloadCsv\('강의양식.csv', l.CSV_TEMPLATE\)/)
   for (const file of ['src/lib/syllabus.js', 'src/components/SyllabusUpload.jsx', 'src/pages/AdminStudy.jsx']) {
     assert.doesNotMatch(read(file), /buildAiBundle|AI_PROMPT|AI 대화창|AI 전달 세트/)
   }

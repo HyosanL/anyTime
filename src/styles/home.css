@@ -116,7 +116,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.tt-star { color: #f59e0b; font-size: 0.85rem; }
+.tt-star { color: var(--star); font-size: 0.85rem; }
 .tt-caret { color: var(--text-3); font-size: 0.75rem; }
 
 .tt-switch-panel {
@@ -668,12 +668,18 @@
      팔레트가 명도 일관되게 짜여 그 하나의 색이 10칸 어디서든 읽힌다. 값이 없으면 --on-pastel 폴백.
    ============================================================ */
 .tt-wrap {
+  --tt-axis: max(30px, 1.875rem);   /* 원본 30px — 글자가 커지면 같이 커진다 */
+  scroll-padding-inline-start: calc(var(--tt-axis) + 6px);
   width: 100%;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
 }
+.tt-wrap:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 .tt {
   width: 100%;
+  /* 기본 글자 크기(16px)에서는 0 이라 원본처럼 칸이 화면 폭에 맞게 줄어든다.
+     글자를 키웠을 때만(1rem > 16px) 열 하한이 생겨 표 안에서 가로로 움직인다. */
+  min-width: calc(var(--tt-axis) + 6px + var(--tt-days, 5) * (max(0px, (1rem - 16px) * 8) + 3px));
   border-collapse: separate;
   border-spacing: 3px;
   table-layout: fixed;
@@ -692,14 +698,23 @@
   color: var(--text-2);
   padding: 0.25rem 0;
 }
-.tt-corner { width: max(30px, 1.875rem); }
+.tt-corner { width: var(--tt-axis); }
+/* 가로로 스크롤될 때만 시각 열을 왼쪽에 붙여 둔다(TimetableGrid 가 is-scrollable 을 단다) —
+   스크롤이 없으면 원본과 같이 배경 없이 그대로다. */
+.tt-wrap.is-scrollable .tt-corner,
+.tt-wrap.is-scrollable th.tt-hour {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background: var(--surface);
+}
 
 /* 좌측 시각 열 — 시각 눈금(시 08·09…)을 격자 상단선·격자 좌측 벽면(=이 열의 오른쪽)에 붙임 + 교시 번호(부 눈금)
    ⚠ `.tt th`(0,1,1)가 vertical-align/text-align/padding 기본값을 덮으므로 `.tt th.tt-hour`(0,2,1)로 특정도를 올린다 */
 .tt th.tt-hour {
   position: relative;
-  width: max(30px, 1.875rem);  /* 글자 확대 시 시각과 교시 번호도 함께 확보 */
-  height: 46px;                /* 행 높이 하한 = 칸(td)과 동일 — 그 시간대 수업이 없거나 위 수업의 rowSpan에 덮여 td가 사라져도 이 열은 항상 존재하므로 행이 쪼그라들지 않음(첫~마지막 수업 사이 시간대 균등 표시) */
+  width: var(--tt-axis);       /* 폭 축소: 우측정렬된 숫자 왼쪽 빈 공간 제거 */
+  height: 46px;                /* 행 높이 하한 = 칸(td)과 동일 — 수업이 없거나 위 수업의 rowSpan에 덮여 td가 사라져도 이 열은 항상 존재하므로 행이 쪼그라들지 않음 */
   vertical-align: top;         /* 격자 상단선에 닿게(세로 위로) */
   text-align: right;           /* 격자 좌측 벽면에 붙게 — 우측정렬 */
   padding: 0;                  /* 상·우 여백 없이 오른쪽 위 모서리에 붙임 */
@@ -746,7 +761,7 @@
   padding: 0.2rem 0.15rem;
   border-radius: var(--r-sm);
   color: var(--cell-fg, var(--on-pastel));
-  overflow: hidden;   /* 한 시간짜리 칸(46px)에 과목명 2줄 + 강의실·교수명이 들어차도 이웃 칸을 밀지 않게 */
+  overflow: hidden;
   transition: filter 0.12s ease, transform 0.06s ease;
 }
 .tt-cell:active { transform: scale(0.97); }
@@ -778,6 +793,9 @@
   text-overflow: ellipsis;
 }
 
+/* 수업 칸 (탭하여 삭제) */
+.tt-cell-class { border: 0; background: none; cursor: pointer; font-family: inherit; }
+
 /* 직접 추가한 강의 칸 (탭하여 삭제) */
 .tt-cell-custom {
   position: relative;
@@ -796,11 +814,7 @@
   opacity: 0.6;
 }
 
-/* 같은 칸에 수업이 여럿일 때의 '모두 보기' 뱃지와 패널 (TimetableGrid) */
-@media (max-width: 360px) {
-  .home-body:has(.tt-multi) { padding-inline: 5px; }
-  .home-tt-body:has(.tt-multi) { padding-inline: 3px; }
-}
+/* 같은 칸에 수업이 여럿일 때의 '모두 보기' 뱃지와 패널 (TimetableGrid) — 단일 수업 칸에는 영향 없다 */
 .tt tbody td.tt-td-multi { position: relative; }
 .tt-cell.tt-multi {
   min-height: 48px;

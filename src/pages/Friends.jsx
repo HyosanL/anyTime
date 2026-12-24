@@ -5,7 +5,6 @@ import { buildCommonBlocks } from '../lib/commonBlock';
 import { setTtPublic, searchSharedUsers, getGallery, readGalleryCache, writeGalleryCache, followUser, unfollowUser, setNickname, reorderFollows } from '../lib/friends';
 import TimetableGrid from '../components/TimetableGrid';
 import BackButton from '../components/BackButton';
-import useBoardVisible from '../hooks/useBoardVisible';
 import '../styles/friends.css';
 
 // 한 사람의 확정시간표 격자 — 캐시된 카탈로그 + 그 사람의 (분반 id·직접추가)로 그린다(읽기 전용).
@@ -27,7 +26,6 @@ function FriendGrid({ catalog, item }) {
 // 화면: 시간표 공유(친구). 내 확정시간표 공개 토글 + 아이디 검색 + 팔로우한 사람들의 확정시간표 갤러리.
 export default function Friends() {
   const { cadet } = useAuthContext();
-  const board = useBoardVisible();
   const uid = cadet?.id;
 
   const [pub, setPub] = useState(() => !!cadet?.ttPublic);
@@ -151,8 +149,7 @@ export default function Friends() {
             <span><b>내 확정시간표 공개</b></span>
           </label>
           <p className="account-note">
-            켜면 다른 생도가 <b>아이디로 나를 검색</b>해 내 <b>확정 시간표</b>를 볼 수 있어요.
-            초안 시간표와 직접추가한 강의명은 공개돼요.{board && ' 게시판 익명성과는 별개예요.'} 언제든 끌 수 있어요.
+            켜면 아이디 검색으로 내 <b>확정 시간표</b>(직접 추가한 강의 포함)가 공개돼요.
           </p>
         </section>
 
@@ -270,7 +267,6 @@ function ReorderSheet({ items, onReorder, onClose }) {
           <h3 className="fr-reorder-title">순서 편집</h3>
           <button className="btn-add btn-sm" onClick={onClose}>완료</button>
         </div>
-        <p className="account-note">손잡이(≡)를 잡고 위아래로 끌어 순서를 바꾸세요.</p>
         <ul className="fr-reorder-list" ref={listRef}>
           {order.map((o) => (
             <li

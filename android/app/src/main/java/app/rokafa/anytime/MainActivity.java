@@ -1,7 +1,6 @@
 package app.rokafa.anytime;
 
-import android.appwidget.AppWidgetManager;
-import android.content.ComponentName;
+import android.content.SharedPreferences;
 import android.os.Bundle;
 import androidx.activity.EdgeToEdge;
 import com.getcapacitor.BridgeActivity;
@@ -19,13 +18,19 @@ public class MainActivity extends BridgeActivity {
         }
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
+        getSharedPreferences(TimeWidget.STORAGE, MODE_PRIVATE)
+                .registerOnSharedPreferenceChangeListener(onSchedule);
+        TimeWidget.refresh(this);
     }
 
-    // 앱에서 시간표를 고치고 나가면 위젯이 바로 따라오게 한다.
-    @Override
-    public void onPause() {
-        super.onPause();
-        AppWidgetManager manager = AppWidgetManager.getInstance(this);
-        new TimeWidget().onUpdate(this, manager, manager.getAppWidgetIds(new ComponentName(this, TimeWidget.class)));
+    private final SharedPreferences.OnSharedPreferenceChangeListener onSchedule =
+            (store, key) -> {
+                if ("widget".equals(key) || TimeWidget.PANEL.equals(key)) TimeWidget.refresh(this);
+            };
+
+    @Override public void onDestroy() {
+        getSharedPreferences(TimeWidget.STORAGE, MODE_PRIVATE)
+                .unregisterOnSharedPreferenceChangeListener(onSchedule);
+        super.onDestroy();
     }
 }

@@ -130,7 +130,6 @@ export function PaletteSheet({ onClose }) {
           <h3 className="pal-sheet-title">시간표 색상</h3>
           <button className="pal-sheet-x" onClick={onClose} aria-label="닫기">✕</button>
         </div>
-        <p className="pal-sheet-note">과목 색을 골라보세요. 이 기기에만 저장돼요.</p>
         <div className="pal-sheet-body">
           <PalettePicker />
         </div>

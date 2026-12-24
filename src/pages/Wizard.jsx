@@ -9,12 +9,8 @@ import {
   listTimetables, createTimetable, renameTimetable, setPrimaryTimetable, deleteTimetable,
   addSections, findEmptyTimetables, selectTimetable, isOverlapError,
 } from '../lib/timetable';
-import { generateCombos, mergePools, openTo, pickDiverse, groupByTime, deriveNoClass, timeKey, SORTS, DEFAULT_SORT } from '../lib/wizard';
+import { generateCombos, pickDiverse, groupByTime, deriveNoClass, timeKey, SORTS, DEFAULT_SORT } from '../lib/wizard';
 import { readDraft, writeDraft, clearDraft } from '../lib/wizardDraft';
-import { coursesFor, electiveStatus, electivesOf, gradeOf, isDone, isElectiveSlot, isOption, majorOnlyNames, matchGrades, matchOpen, nameOf, semesterTodo, statusOf } from '../lib/curriculum';
-import { normName } from '../lib/exam';
-import { listGrades } from '../lib/grades';
-import { listCurricula, loadState } from '../lib/studyStore';
 import { paletteByKey, usePalette } from '../lib/palettes';
 import '../styles/wizard.css';
 import '../styles/course.css';
@@ -146,7 +142,6 @@ export default function Wizard() {
   const [primaryId, setPrimaryId] = useState(null);   // null = 기존 확정을 그대로 둔다
   const [keepPrimary, setKeepPrimary] = useState(null);  // 후보가 아닌, 강의가 담긴 기존 확정
 
-  const [study, setStudy] = useState(null);          // 이수과정 { list, state, grades } — 없으면 안내만 보여 준다
   const [resumed, setResumed] = useState(false);      // 초안을 되살렸다 — 그 사실을 한 번 알린다
   const hydrated = useRef(false);                     // 복원 전에는 임시저장하지 않는다(빈 값 덮어쓰기 방지)
 
@@ -178,7 +173,6 @@ export default function Wizard() {
           .filter((p) => codeSet.has(p.code))
           .map((p) => ({
             code: p.code,
-            ...(p.pool ? { pool: p.pool } : {}),
             offKeys: (p.offKeys ?? []).filter((k) => keysByCode.get(p.code)?.has(k)),
             offSecs: (p.offSecs ?? []).filter((id) => idSet.has(id)),
           }));
@@ -226,16 +220,6 @@ export default function Wizard() {
     return () => { active = false; };
   }, [uid]);
 
-  // 이수과정(과·학년 등록)에서 이번 학기 과목을 불러오기 위한 자료. 실패해도 마법사는 그대로 쓴다.
-  useEffect(() => {
-    if (!uid) return;
-    let active = true;
-    Promise.all([listCurricula(false), loadState(uid), listGrades().catch(() => [])])
-      .then(([list, state, grades]) => { if (active) setStudy({ list, state, grades }); })
-      .catch(() => { if (active) setStudy({ list: [], state: undefined, grades: [] }); });  // 못 읽은 것과 '등록 안 함'(null)을 구분한다
-    return () => { active = false; };
-  }, [uid]);
-
   // 자동 임시저장 — 담을 때마다 로컬에 적어 둔다. 서버 요청은 늘지 않는다(저장은 마지막에 한 번).
   // 저장을 끝낸 뒤(saved)에는 적지 않는다 — 이미 시간표가 된 것을 초안으로 다시 남길 이유가 없다.
   useEffect(() => {
@@ -257,24 +241,10 @@ export default function Wizard() {
     [catalog, sem]
   );
 
-  const allSections = useMemo(
+  const sections = useMemo(
     () => (catalog && sem ? buildSections(catalog, sem).sections : []),
     [catalog, sem]
   );
-  const myCohort = study?.state?.cohort;
-  const myMajor = study?.state?.majorId;
-  // 편람의 붉은 삭선 = 그 과는 그 분반을 못 듣는다. 지우지 않고 closed 로 표시해 '수강 불가'를 보여 주고,
-  // 후보에는 기본으로 넣지 않는다(사용자가 경고를 확인하고 켠 것만 들어간다).
-  const sections = useMemo(
-    () => allSections.map((s) => ({ ...s, closed: !openTo(s.aud, myCohort, myMajor) })),
-    [allSections, myCohort, myMajor]
-  );
-  const closedSecs = useMemo(() => sections.filter((s) => s.closed).length, [sections]);
-  const myDeptLabel = useMemo(() => {
-    const m = study?.list?.find((c) => c.cohort === myCohort)?.majors.find((x) => x.id === myMajor);
-    return m ? `${myCohort}기 ${m.name}` : '내 과';
-  }, [study, myCohort, myMajor]);
-
   const periodNos = useMemo(
     () => [...(catalog?.periods ?? [])].map((p) => p.no).sort((a, b) => a - b),
     [catalog]
@@ -328,95 +298,20 @@ export default function Wizard() {
         if (!c) return null;
         const offKeys = new Set(p.offKeys);
         const offSecs = new Set(p.offSecs);
-        const allow = new Set(p.allow ?? []);
         const options = c.groups
           .filter((g) => !offKeys.has(g.key))
-          .map((g) => ({ ...g, sections: g.sections.filter((s) => !offSecs.has(s.id) && (!s.closed || allow.has(s.id))) }))
+          .map((g) => ({ ...g, sections: g.sections.filter((s) => !offSecs.has(s.id)) }))
           .filter((g) => g.sections.length > 0);
-        return { course: c, offKeys, offSecs, allow, options, pool: p.pool };
+        return { course: c, offKeys, offSecs, options };
       })
       .filter(Boolean),
     [picked, courses]
   );
 
-  // 이수과정에서 불러온 '이번 학기에 들어야 할 과목'과 그 학기 개설 과목의 연결.
-  const fromCur = useMemo(() => {
-    if (!study?.state || !sem) return null;
-    const cur = study.list.find((c) => c.cohort === study.state.cohort);
-    const major = cur?.majors.find((m) => m.id === study.state.majorId);
-    if (!cur || !major) return null;
-    const all = coursesFor(cur, major.id, study.state.firstTrack);
-    const done = { ...matchGrades(cur, all, study.grades).done, ...study.state.overrides };
-    const open = [...courses.values()].filter((c) => c.sections.some((s) => !s.closed)).map((c) => ({ code: c.code, name: c.name }));
-    // 교양선택 후보에서 뺄 것: 이미 통과한 과목(F 제외), 전공 전용 과목
-    const passed = new Set(study.grades.filter((g) => g.grade && g.grade !== 'F').map((g) => normName(g.courseName)));
-    const majorOnly = majorOnlyNames(study.list);
-    const skip = new Set(open.filter((o) => passed.has(normName(o.name)) || majorOnly.has(normName(o.name))).map((o) => o.code));
-    let rows = semesterTodo(cur, all, sem.year, sem.term, done).map((c) => ({ c, ...matchOpen(c, open, electivesOf(cur), skip) }));
-    // 다른 칸에서 이미 정해진 과목은 교양선택 후보에서 뺀다(같은 과목이 두 군데 뜨지 않게)
-    const used = new Set(rows.filter((r) => r.kind === 'match').flatMap((r) => r.codes));
-    rows = rows.map((r) => {
-      if (r.kind !== 'choice' || !isElectiveSlot(r.c)) return r;
-      const codes = r.codes.filter((x) => !used.has(x));
-      return codes.length ? { ...r, codes } : { ...r, kind: 'elective', codes: [] };
-    });
-    // 1학년은 이수과정이 학기별로 나뉘어 있지 않다 — 이번 학기에 열리지 않은 것은 다음 학기 과목이므로 감춘다.
-    const grade = gradeOf(cur.cohort, sem.year);
-    if (grade === 1) rows = rows.filter((r) => r.kind !== 'none');
-    // 같은 후보를 가진 택1 칸(1학년 교양선택 2칸 등)은 한 줄로 묶고 n과목을 고르게 한다.
-    const lines = [];
-    for (const r of rows) {
-      const key = r.kind === 'choice' ? `${r.c.name}|${r.codes.join()}` : r.c.id;
-      const hit = lines.find((x) => x.key === key);
-      if (hit) hit.n += 1; else lines.push({ ...r, key, n: 1 });
-    }
-    // 분야별 이수 현황(성적 + 학기에서 직접 고른 교양선택). 이수과정 화면과 같은 계산이다.
-    const picks = study.state.picks ?? {};
-    const pickedNames = all.filter((c) => picks[c.id] && isDone(c, statusOf(cur.cohort, c, sem), done)).map((c) => picks[c.id]);
-    const el = electiveStatus(cur, study.state.firstTrack || major.track, study.grades, pickedNames);
-    return { cur, major, grade, lines, el };
-  }, [study, sem, courses]);
-
-  const pickedCodes = useMemo(() => new Set(picked.map((p) => p.code)), [picked]);
-  function addMany(codes) {
-    setPicked((prev) => {
-      const have = new Set(prev.map((p) => p.code));
-      return [...prev, ...codes.filter((c) => !have.has(c)).map((code) => ({ code, offKeys: [], offSecs: [] }))];
-    });
-    resetResults();
-  }
-  const chip = (code, codes, n, pool) => (
-    <button key={code} type="button" className="wz-pick" aria-pressed={pickedCodes.has(code)} onClick={() => pickChoice(codes, code, n, pool)}>
-      {courses.get(code)?.name}
-    </button>
+  const genCourses = useMemo(
+    () => items.map((it) => ({ code: it.course.code, name: it.course.name, options: it.options })),
+    [items]
   );
-  // 택1 칸의 칩. 1개만 듣는 칸(n=1)은 여러 개를 눌러 둘 수 있다 — 같은 pool 로 묶여 후보마다 그중 하나만 들어간다.
-  // 여러 개(n>1)를 듣는 칸은 묶음을 만들 수 없어, 다 찼으면 가장 먼저 고른 것을 바꿔 담는다. 담은 칩을 다시 누르면 뺀다.
-  function pickChoice(codes, code, n, pool) {
-    setPicked((prev) => {
-      if (prev.some((p) => p.code === code)) return prev.filter((p) => p.code !== code);
-      if (n === 1) return [...prev, { code, pool, offKeys: [], offSecs: [] }];
-      const inLine = prev.filter((p) => codes.includes(p.code));
-      const rest = inLine.length >= n ? prev.filter((p) => p.code !== inLine[0].code) : prev;
-      return [...rest, { code, offKeys: [], offSecs: [] }];
-    });
-    resetResults();
-  }
-
-  // 생성기에 넘기는 과목. 같은 택1 묶음(pool)의 과목들은 '이 중 하나만 듣는다'이므로 한 과목처럼 합친다 —
-  // 그 과목의 시간 묶음 = 묶음 안 모든 과목의 시간 묶음. 후보 하나는 그중 하나만 고르게 된다.
-  const genCourses = useMemo(() => mergePools(items), [items]);
-  const poolSize = useMemo(() => {
-    const m = {};
-    for (const it of items) if (it.pool) m[it.pool] = (m[it.pool] ?? 0) + 1;
-    return m;
-  }, [items]);
-  // 묶음 전체에서 켜 둔 시간 묶음 수 — 0이면 그 묶음의 과목은 모두 빨갛게(다음 단계가 막힌 이유를 보이게)
-  const poolOptions = useMemo(() => {
-    const m = {};
-    for (const it of items) if (it.pool) m[it.pool] = (m[it.pool] ?? 0) + it.options.length;
-    return m;
-  }, [items]);
 
   // 겹침을 따지기 전의 '켠 시간 묶음의 곱' — 후보가 얼마나 쏟아질지 미리 가늠하는 값.
   const roughCount = useMemo(
@@ -575,19 +470,8 @@ export default function Wizard() {
   function onlySection(code, g, id) {
     setPicked((prev) => prev.map((p) => {
       if (p.code !== code) return p;
-      const others = g.sections.filter((x) => !x.closed && x.id !== id).map((x) => x.id);
+      const others = g.sections.filter((x) => x.id !== id).map((x) => x.id);
       return { ...p, offKeys: p.offKeys.filter((k) => k !== g.key), offSecs: [...new Set([...p.offSecs.filter((x) => x !== id), ...others])] };
-    }));
-    resetResults();
-  }
-  // 내 과가 못 듣는 분반을 켜는 건 경고를 확인한 뒤에만.
-  function toggleAllow(code, ids, on) {
-    if (on && !window.confirm(`편람에서 내 과(${myDeptLabel})가 듣지 못하는 분반으로 표시돼 있어요. 신청할 수 없을 수 있는데, 그래도 후보에 넣을까요?`)) return;
-    setPicked((prev) => prev.map((p) => {
-      if (p.code !== code) return p;
-      const cur = new Set(p.allow ?? []);
-      for (const id of ids) { if (on) cur.add(id); else cur.delete(id); }
-      return { ...p, allow: [...cur] };
     }));
     resetResults();
   }
@@ -771,7 +655,6 @@ export default function Wizard() {
           {err && <p className="error-msg">{err}</p>}
           <p className="wz-lead">
             {saved.length}개를 저장했습니다. 이 학기의 <strong>확정 시간표</strong>를 고르세요.
-            <span className="muted"> 강의평·수업메모는 확정 시간표에 담긴 강의만 열립니다.</span>
           </p>
           <ul className="wz-saved">
             {/* 강의가 담긴 기존 확정이 있으면 '그대로 두기'가 기본 — 말없이 끌어내리면
@@ -807,7 +690,6 @@ export default function Wizard() {
               </li>
             ))}
           </ul>
-          <p className="account-note">확정은 나중에 홈의 시간표 드롭다운에서 언제든 바꿀 수 있습니다.</p>
         </div>
 
         <div className="wz-bar">
@@ -882,89 +764,6 @@ export default function Wizard() {
             {semPhase === 'planning' && (
               <p className="wz-warn">⚠️ {sem.year}-{sem.term}학기는 아직 확정 전입니다 — 편람 조정 중이라 시간·강의실·교수가 바뀔 수 있어요.</p>
             )}
-            <p className="wz-lead">들어야 하는 과목을 모두 담으세요. 분반은 다음 단계에서 고릅니다.</p>
-
-            {study?.state === null && (
-              <div className="wz-resume">
-                <p className="wz-resume-t">이수과정에 과·학년을 등록하면, 이번 학기에 들을 과목을 여기서 바로 불러올 수 있어요.</p>
-                <Link className="btn-ghost btn-sm" to="/curriculum">이수과정 등록하기</Link>
-              </div>
-            )}
-            {closedSecs > 0 && (
-              <p className="wz-find-sub">
-                편람에서 붉은 삭선인 분반은 내 과({myDeptLabel})가 못 듣는 분반이에요. 분반을 고르는 화면에 <b>수강 불가</b>로 표시되고, 기본으로 꺼져 있어요(켜면 경고가 떠요).
-              </p>
-            )}
-            {fromCur && (
-              <div className="wz-cur">
-                <h3 className="section-label">이수과정 과목 · {fromCur.cur.cohort}기 {fromCur.major.name} {fromCur.grade}학년</h3>
-                {fromCur.lines.length === 0 ? (
-                  <p className="wz-find-sub">이 학기에 남은 이수과정 과목이 없습니다.</p>
-                ) : (
-                  <>
-                    {(() => {
-                      const ready = fromCur.lines.filter((r) => r.kind === 'match' && !r.c.optional && !pickedCodes.has(r.codes[0])).map((r) => r.codes[0]);
-                      return (
-                        <button className="btn-add btn-sm" disabled={ready.length === 0} onClick={() => addMany(ready)}>
-                          {ready.length ? `필수 과목 ${ready.length}개 모두 담기` : '필수 과목을 모두 담았어요'}
-                        </button>
-                      );
-                    })()}
-                    <ul className="wz-find">
-                      {fromCur.lines.map(({ c, kind, codes, n, key }) => {
-                        const got = codes.filter((x) => pickedCodes.has(x)).length;
-                        return (
-                          <li key={key} className="wz-find-row">
-                            <div className="wz-find-body">
-                              <p className="wz-find-name">{nameOf(c)}{c.optional ? ' (선택)' : ''}</p>
-                              <p className="wz-find-sub">
-                                {kind === 'match' && (pickedCodes.has(codes[0]) ? '담았어요' : `${courses.get(codes[0])?.name} · 분반 ${courses.get(codes[0])?.sections.length}개`)}
-                                {kind === 'choice' && (n === 1
-                                  ? `${isElectiveSlot(c) ? '이번 학기 개설 과목 중 ' : ''}하나만 들어요 · 여러 개 담아 두면 후보마다 그중 하나만 넣어요 (${got}개 담음)`
-                                  : `${isElectiveSlot(c) ? '이번 학기 개설 과목 중 ' : ''}${n}개 선택 · ${got}/${n} 담음`)}
-                                {kind === 'elective' && '이번 학기 개설된 후보가 없어요. 아래 검색에서 직접 고르세요.'}
-                                {kind === 'none' && '이번 학기 개설이 확인되지 않아요. 아래 검색에서 찾아보세요.'}
-                              </p>
-                              {kind === 'choice' && !isElectiveSlot(c) && (
-                                <div className="wz-picks">
-                                  {codes.map((code) => chip(code, codes, n, c.id))}
-                                </div>
-                              )}
-                              {/* 교양선택은 분야별로 — 아직 안 들은 분야를 먼저, 이미 들은 분야는 무엇을 들었는지 알려 준다 */}
-                              {kind === 'choice' && isElectiveSlot(c) && (
-                                <>
-                                  <p className="wz-find-sub">지금까지 교양선택 {fromCur.el.credits}/{fromCur.el.need}학점</p>
-                                  {fromCur.el.areas
-                                    .map((a) => ({ a, cs: codes.filter((code) => a.courses.some((o) => isOption(courses.get(code)?.name, o))) }))
-                                    .filter((x) => x.cs.length)
-                                    .sort((x, y) => (x.a.taken.length > 0) - (y.a.taken.length > 0))
-                                    .map(({ a, cs }) => (
-                                      <div key={a.name} className="wz-area">
-                                        <p className="wz-area-h">
-                                          <b>{a.name}</b>
-                                          {a.taken.length
-                                            ? <span className="is-have">이미 들음 · {a.taken.join(', ')}</span>
-                                            : <span className="is-none">아직 안 들음</span>}
-                                        </p>
-                                        <div className="wz-picks">{cs.map((code) => chip(code, codes, n, c.id))}</div>
-                                      </div>
-                                    ))}
-                                </>
-                              )}
-                            </div>
-                            {kind === 'match' && (
-                              <button className={`btn-sm ${pickedCodes.has(codes[0]) ? 'btn-remove' : 'btn-add'}`} onClick={() => (pickedCodes.has(codes[0]) ? dropCourse(codes[0]) : addMany(codes))}>
-                                {pickedCodes.has(codes[0]) ? '✓ 담음 (눌러서 빼기)' : '＋ 담기'}
-                              </button>
-                            )}
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  </>
-                )}
-              </div>
-            )}
 
             <div className="search-bar">
               <input
@@ -1010,7 +809,6 @@ export default function Wizard() {
                       <p className="wz-find-name">{it.course.name}</p>
                       <p className="wz-find-sub">
                         {it.course.code} · 분반 {it.course.sections.length}개
-                        {poolSize[it.pool] > 1 && <span className="wz-chip is-good"> 택1 묶음 · 이 중 하나만 들어요</span>}
                       </p>
                     </div>
                     <button className="btn-remove btn-sm" onClick={() => dropCourse(it.course.code)}>제거</button>
@@ -1025,16 +823,8 @@ export default function Wizard() {
         {step === 2 && (
           <>
             <p className="wz-lead">
-              <strong>들을 수 있는 것만 켜세요.</strong> 켠 것만 후보에 들어갑니다 —
-              끈 분반은 어떤 시간표에도 임의로 들어가지 않습니다.
-              <span className="muted"> 같은 시간에 교수만 다른 분반은 한 줄로 묶었습니다(시간표가 똑같으니까).
-                교수는 후보를 고른 뒤 4단계에서 정합니다.</span>
-            </p>
-
-            {/* 카탈로그는 학교 공지를 옮겨 담은 것이라 실제와 다를 수 있다 — 고치는 길을 함께 알려 준다 */}
-            <p className="cor-notice">
-              ⚠️ 강의 정보(시간·강의실·교수)가 실제와 다를 수 있습니다.
-              틀린 곳이 보이면 그 분반의 <b>🚩</b> 를 눌러 알려 주세요.
+              <strong>들을 수 있는 것만 켜세요.</strong>
+              
             </p>
 
             {roughCount > BUSY_HINT && (
@@ -1048,14 +838,13 @@ export default function Wizard() {
               {items.map((it) => {
                 const all = it.course.groups;
                 const n = it.options.length;                                  // 켠 시간 묶음 수
-                const allSecs = it.course.sections.filter((x) => !x.closed).length;   // 이 과목의 들을 수 있는 분반 총수
+                const allSecs = it.course.sections.length;
                 const onSecs = it.options.reduce((k, g) => k + g.sections.length, 0);   // 켠 분반 수
                 return (
-                  <li key={it.course.code} className={`wz-course${n === 0 && (!it.pool || poolOptions[it.pool] === 0) ? ' is-bad' : ''}`}>
+                  <li key={it.course.code} className={`wz-course${n === 0 ? ' is-bad' : ''}`}>
                     <div className="wz-course-head">
                       <span className="wz-dot" style={{ background: colorOf(it.course.code) }} aria-hidden="true" />
                       <span className="wz-course-name">{it.course.name}</span>
-                      {poolSize[it.pool] > 1 && <span className="wz-chip is-good">택1</span>}
                       <span className={`wz-count${onSecs < allSecs ? ' is-narrow' : ''}`}>
                         분반 {onSecs}/{allSecs}
                       </span>
@@ -1067,8 +856,7 @@ export default function Wizard() {
 
                     <ul className="wz-secs">
                       {all.map((g) => {
-                        const allClosed = g.sections.every((x) => x.closed);
-                        const on = !it.offKeys.has(g.key) && g.sections.some((x) => !x.closed || it.allow.has(x.id));
+                        const on = !it.offKeys.has(g.key);
                         const many = g.sections.length > 1;
                         // 분반 번호가 먼저다 — 사람은 '몇 분반'으로 강의를 고른다.
                         // 같은 시간에 교수만 다르면 그 분반들을 함께 적는다(1·2·3분반).
@@ -1076,13 +864,11 @@ export default function Wizard() {
                         return (
                           <li key={g.key}>
                             <div className="wz-sec-row">
-                              <label className={`wz-sec${on ? ' is-on' : ''}${allClosed ? ' is-closed' : ''}`}>
+                              <label className={`wz-sec${on ? ' is-on' : ''}`}>
                                 <input
                                   type="checkbox"
                                   checked={on}
-                                  onChange={() => (allClosed
-                                    ? toggleAllow(it.course.code, g.sections.map((x) => x.id), !on)
-                                    : toggleGroup(it.course.code, g.key))}
+                                  onChange={() => toggleGroup(it.course.code, g.key)}
                                 />
                                 <span className="wz-sec-body">
                                   <span className="wz-sec-top">
@@ -1092,7 +878,6 @@ export default function Wizard() {
                                         ? `교수 ${g.sections.length}명`
                                         : (g.sections[0].professorName ?? '교수 미정')}
                                     </span>
-                                    {allClosed && <span className="wz-closed-tag">내 과 수강 불가</span>}
                                   </span>
                                   <span className="wz-sec-time">{formatTimes(g.times)}</span>
                                 </span>
@@ -1113,22 +898,19 @@ export default function Wizard() {
 
                             {/* 같은 시간에 교수가 여럿이면, 못 듣는 교수를 여기서 끈다.
                                 (기본은 전부 켜짐 — 후보에는 교수와 무관하게 이 시간이 한 번만 나온다) */}
-                            {many && (!allClosed || on) && (
+                            {many && (
                               <ul className="wz-profs">
                                 {g.sections.map((s) => {
-                                  const pon = s.closed ? it.allow.has(s.id) : on && !it.offSecs.has(s.id);
+                                  const pon = on && !it.offSecs.has(s.id);
                                   return (
                                     <li key={s.id}>
-                                      <label className={`wz-prof${pon ? ' is-on' : ''}${s.closed ? ' is-closed' : ''}`}>
+                                      <label className={`wz-prof${pon ? ' is-on' : ''}`}>
                                         <input
                                           type="checkbox"
                                           checked={pon}
-                                          onChange={() => (s.closed
-                                            ? toggleAllow(it.course.code, [s.id], !pon)
-                                            : on ? toggleSection(it.course.code, s.id) : onlySection(it.course.code, g, s.id))}
+                                          onChange={() => (on ? toggleSection(it.course.code, s.id) : onlySection(it.course.code, g, s.id))}
                                         />
                                         <span>{s.sectionNo}분반 {s.professorName ?? '교수 미정'}</span>
-                                        {s.closed && <span className="wz-closed-tag">내 과 수강 불가</span>}
                                       </label>
                                       <button
                                         type="button"
@@ -1148,9 +930,6 @@ export default function Wizard() {
                       })}
                     </ul>
 
-                    {it.course.sections.some((x) => x.closed && it.allow.has(x.id)) && (
-                      <p className="wz-warn">⚠ 내 과가 못 듣는 분반이 켜져 있어요. 실제로는 신청이 안 될 수 있습니다.</p>
-                    )}
                     {n === 0 && <p className="wz-warn">분반을 하나 이상 켜거나, 이 과목을 빼세요.</p>}
                     {onSecs > 0 && onSecs < allSecs && (
                       <p className="wz-note">
@@ -1169,7 +948,6 @@ export default function Wizard() {
           <>
             <p className="wz-lead">
               비우고 싶은 시간을 칠하세요(선택). 그 시간을 쓰는 분반은 후보에서 빠집니다.
-              <span className="muted"> 요일·교시 머리를 누르면 그 줄이 통째로 칠해집니다.</span>
             </p>
 
             <div className="wz-block-wrap">
@@ -1278,7 +1056,7 @@ export default function Wizard() {
                 <p className="wz-lead">
                   겹치지 않는 조합 <strong>{raw.combos.length.toLocaleString()}개</strong>
                   {raw.truncated && '+'} 중에서, <strong>서로 성격이 다른 {view.list.length}개</strong>를 골랐습니다.
-                  <span className="muted"> ({SORTS[sortMode].label}) 마음에 드는 것을 눌러 저장 목록에 담으세요.</span>
+                  <span className="muted"> ({SORTS[sortMode].label})</span>
                 </p>
 
                 {raw.blockedOut.length > 0 && (
@@ -1375,10 +1153,6 @@ export default function Wizard() {
                   })}
                 </ul>
 
-                <p className="account-note">
-                  <strong>낀시간</strong> = 수업과 수업 사이에 뜨는 교시. 하루의 맨 앞·맨 뒤가 비는 것은
-                  오전·오후 공강으로 따로 셉니다. 다른 후보를 보려면 3단계에서 조건을 바꾸세요.
-                </p>
               </>
             )}
           </>
@@ -1438,9 +1212,6 @@ export default function Wizard() {
                 </li>
               ))}
             </ul>
-            <p className="account-note">
-              강의가 담긴 기존 시간표는 건드리지 않습니다. 저장한 뒤 확정 시간표를 고릅니다.
-            </p>
             {err && <p className="error-msg">{err}</p>}
             <div className="wz-nav-row">
               <button className="btn-ghost" disabled={saving} onClick={() => setConfirming(false)}>취소</button>

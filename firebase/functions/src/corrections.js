@@ -1,4 +1,3 @@
-import { createHash, randomBytes } from 'node:crypto';
 import { onCall } from 'firebase-functions/v2/https';
 import { db, FieldValue, invalid } from './lib/context.js';
 import { requireActive } from './lib/geoGate.js';
@@ -8,7 +7,8 @@ import { assertUnderLimit } from './lib/rateLimit.js';
 import { adminPush } from './lib/adminNotify.js';
 import { threadIdFor } from './lib/feedbackThread.js';
 import { actorHashSalt } from './lib/secrets.js';
-import { actorHash } from './lib/hash.js';
+import { correctionId } from './lib/ownership.js';
+import { profName } from './admin/catalogActions.js';
 import { subscriptionId, isPushEndpoint } from './lib/pushEndpoint.js';
 
 // Port of submit_correction()/apply_correction_row() (db/schema.sql). The
@@ -19,16 +19,14 @@ import { subscriptionId, isPushEndpoint } from './lib/pushEndpoint.js';
 // false` — every read and write here happens through the Admin SDK, never
 // client-side (design doc §3).
 
-const TARGETS = ['professor', 'course', 'section', 'section_time', 'section_add'];
-const FIELDS = ['name', 'department', 'office', 'professor', 'room', 'time', 'section'];
+const TARGETS = ['course', 'section', 'section_time', 'section_add'];
+const FIELDS = ['name', 'professor', 'room', 'time', 'section'];
 
 const FIELD_LABELS = {
   time: '요일·교시',
   room: '강의실',
   professor: '담당교수',
   name: '이름/과목명',
-  department: '학과',
-  office: '연구실',
   section: '분반 추가',
 };
 
@@ -42,12 +40,6 @@ const TOKEN_RE = /^([월화수목금토일])([0-9]+)(?:[-~]([0-9]+))?$/;
 
 function sectionKeyOf(courseCode, year, term, sectionNo) {
   return `${courseCode}_${year}_${term}_${sectionNo}`;
-}
-
-function parenCode(text) {
-  if (!text) return null;
-  const m = /\(([^()]+)\)\s*$/.exec(text);
-  return m ? m[1] : null;
 }
 
 function parseTimeTokens(text) {
@@ -94,48 +86,6 @@ function formatBlocks(blocks) {
     .join(' ');
 }
 
-// Port of gen_professor_code(): 'P' + 6 uppercase hex chars, retried until
-// unique. A plain (non-transactional) probe — the code is drawn from a huge
-// keyspace (16^6), so the vanishingly rare collision race is an accepted
-// risk here exactly as it was in the old unlocked SQL loop; doc-ID-as-code
-// is the real uniqueness backstop in both versions.
-async function genProfessorCode(db) {
-  for (;;) {
-    const code = 'P' + randomBytes(3).toString('hex').toUpperCase();
-    const snap = await db.collection('professors').doc(code).get();
-    if (!snap.exists) return code;
-  }
-}
-
-// Port of the professor-resolution block shared by target=section/professor
-// and target=section_add's "prof" field ("이름 (코드)" existing / "이름
-// (신규)" create-new / bare "이름" legacy name-match). All reads use `tx`
-// so they land before this transaction's first write, per Firestore's
-// reads-before-writes rule; a "신규" doc creation is deferred to the caller
-// (returned as `newProfessor`) so the caller controls exactly when the
-// actual tx.set() happens, keeping every branch's read phase and write
-// phase cleanly separated.
-async function resolveProfessorCode(tx, db, text) {
-  if (!text) return { code: null, newProfessor: null };
-  const paren = parenCode(text);
-  if (paren === '신규') {
-    const name = text.replace(/\s*\([^()]*\)\s*$/, '').trim();
-    if (name === '') return { code: null, newProfessor: null };
-    const code = await genProfessorCode(db);
-    return { code, newProfessor: { code, name } };
-  }
-  if (paren != null) {
-    const snap = await tx.get(db.collection('professors').doc(paren));
-    if (snap.exists) return { code: paren, newProfessor: null };
-    // Old SQL: `(코드)` present but no such professor falls through to the
-    // ELSE branch below (name-match on the FULL suggested string) — it does
-    // NOT error. Deliberately not `else` here so this falls into the same
-    // name-match as the "no parens at all" case.
-  }
-  const nameSnap = await tx.get(db.collection('professors').where('name', '==', text.trim()).limit(1));
-  return { code: nameSnap.empty ? null : nameSnap.docs[0].id, newProfessor: null };
-}
-
 function markApplied(tx, db, correctionRef, prevValue) {
   tx.update(correctionRef, { status: 'applied', prevValue });
   // bump_catalog_version() was a FOR EACH STATEMENT trigger in the old
@@ -171,22 +121,6 @@ export async function applyCorrectionRowInternal(tx, db, id) {
   if (c.status !== 'pending') return 'ALREADY_DONE';
   const v = c.suggested ?? null;
 
-  if (c.target === 'professor') {
-    if (!['name', 'department', 'office'].includes(c.field)) return 'UNSUPPORTED_FIELD';
-    const profRef = db.collection('professors').doc(c.professorCode);
-    const profSnap = await tx.get(profRef);
-    // Old professor_code FK was ON DELETE CASCADE, so a pending correction
-    // could never outlive its professor there (the correction row would
-    // cascade-delete with it) — Firestore has no FK, so this can genuinely
-    // happen here. Treated as NOT_FOUND rather than silently marking the
-    // suggestion "applied" with nothing actually changed.
-    if (!profSnap.exists) return 'NOT_FOUND';
-    const prevValue = profSnap.get(c.field) ?? null;
-    tx.update(profRef, { [c.field]: v });
-    markApplied(tx, db, correctionRef, prevValue);
-    return 'OK';
-  }
-
   if (c.target === 'course') {
     if (c.field !== 'name') return 'UNSUPPORTED_FIELD';
     const courseRef = db.collection('courses').doc(c.courseCode);
@@ -203,21 +137,8 @@ export async function applyCorrectionRowInternal(tx, db, id) {
     const sectionRef = db.collection('sections').doc(sectionKeyOf(c.courseCode, c.year, c.term, c.sectionNo));
     const sectionSnap = await tx.get(sectionRef);
     if (!sectionSnap.exists) return 'NOT_FOUND';
-    let prevValue = '교수 미정';
-    const curProfCode = sectionSnap.get('professorCode');
-    if (curProfCode) {
-      const curProfSnap = await tx.get(db.collection('professors').doc(curProfCode));
-      prevValue = curProfSnap.exists ? curProfSnap.get('name') : '교수 미정';
-    }
-    const { code: profCode, newProfessor } = await resolveProfessorCode(tx, db, v);
-    if (newProfessor) {
-      tx.set(db.collection('professors').doc(newProfessor.code), {
-        name: newProfessor.name,
-        department: null,
-        office: null,
-      });
-    }
-    tx.update(sectionRef, { professorCode: profCode });
+    const prevValue = sectionSnap.get('professorName') ?? '교수 미정';
+    tx.update(sectionRef, { professorName: profName(v) });
     markApplied(tx, db, correctionRef, prevValue);
     return 'OK';
   }
@@ -250,7 +171,7 @@ export async function applyCorrectionRowInternal(tx, db, id) {
   }
 
   if (c.target === 'section_add') {
-    // suggested is normalized JSON: {"no":3,"prof":"이름 (코드)|이름 (신규)|","room":"302","times":"수3-4 금1"}
+    // suggested is normalized JSON: {"no":3,"prof":"이름","room":"302","times":"수3-4 금1"}
     if (!v) return 'BAD_TIME';
     let json;
     try {
@@ -272,20 +193,12 @@ export async function applyCorrectionRowInternal(tx, db, id) {
     }
     const semesterRef = db.collection('semesters').doc(`${c.year}_${c.term}`);
     const semesterSnap = await tx.get(semesterRef);
-    const { code: profCode, newProfessor } = await resolveProfessorCode(tx, db, json.prof || null);
     const room = json.room || null;
     // Times are optional for section_add (client marks them required, but
     // like the old SQL this function doesn't re-enforce it — no BAD_TIME
     // here, an empty/invalid `times` just creates a section with no blocks).
     const blocks = dedupBlocks(parseTimeTokens(json.times));
 
-    if (newProfessor) {
-      tx.set(db.collection('professors').doc(newProfessor.code), {
-        name: newProfessor.name,
-        department: null,
-        office: null,
-      });
-    }
     if (!semesterSnap.exists) {
       tx.set(semesterRef, { year: c.year, term: c.term, isCurrent: false });
     }
@@ -294,7 +207,7 @@ export async function applyCorrectionRowInternal(tx, db, id) {
       year: c.year,
       term: c.term,
       sectionNo: no,
-      professorCode: profCode,
+      professorName: profName(json.prof),
       sectionTimes: blocks.map((b) => ({ ...b, room })),
     });
     markApplied(tx, db, correctionRef, null);
@@ -322,16 +235,13 @@ export const submitCorrection = onCall(callable({ secrets: [pushFanoutUrl, pushF
   if (label != null && String(label).length > 300) invalid('대상 이름이 너무 깁니다.');
 
   const key = targetKey ?? {};
-  let professorCode = null;
+  const professorCode = null; // 옛 문서·색인과 같은 모양을 유지하려고 남긴 빈 칸
   let courseCode = null;
   let year = null;
   let term = null;
   let sectionNo = null;
 
-  if (target === 'professor') {
-    professorCode = key.code || null;
-    if (!professorCode) invalid('대상 키 오류');
-  } else if (target === 'course') {
+  if (target === 'course') {
     courseCode = key.code || null;
     if (!courseCode) invalid('대상 키 오류');
   } else if (target === 'section_add') {
@@ -353,9 +263,8 @@ export const submitCorrection = onCall(callable({ secrets: [pushFanoutUrl, pushF
   const subId = isPushEndpoint(endpoint) ? subscriptionId(endpoint) : null;
   // 문서 ID 를 (사람, 제안 내용) 해시로 정한다 — 같은 사람이 같은 제안을 여러 번 보내도 한 건이다.
   // 예전엔 한 계정이 같은 제안을 3번 보내면 '3명이 동의'로 계산돼 분반 시간·강의실이 그대로 바뀌었다.
-  const sugDigest = createHash('sha256')
-    .update(JSON.stringify([target, professorCode, courseCode, year, term, sectionNo, field, sug])).digest('hex');
-  const correctionRef = db.collection('corrections').doc(actorHash(actorHashSalt.value(), uid, 'correction', sugDigest));
+  const correctionRef = db.collection('corrections').doc(correctionId(actorHashSalt.value(), uid,
+    { target, professorCode, courseCode, year, term, sectionNo, field, suggested: sug }));
   if ((await correctionRef.get()).exists) return { status: 'OK', applied: false, id: correctionRef.id };
   await correctionRef.set({
     target,
@@ -405,22 +314,19 @@ export const submitCorrection = onCall(callable({ secrets: [pushFanoutUrl, pushF
   // v_auto expression:
   //  - section_time.time / section_time.room (요일·교시, 강의실) — narrow
   //    blast radius, touches one section only.
-  //  - section.professor, but ONLY when the suggested "(코드)" already names
-  //    an EXISTING professor — reassigning to a brand-new professor is
-  //    excluded from anonymous auto-apply (spam/abuse guard).
-  //  - section_add (분반 추가) always, even when it creates a new professor.
-  // Course name / professor name·department·office are NEVER auto-applied
+  //  - section.professor, but ONLY when the suggested name is already used by
+  //    some section — a brand-new name is excluded from anonymous auto-apply
+  //    (spam/abuse guard).
+  //  - section_add (분반 추가) always.
+  // Course name is NEVER auto-applied
   // (high blast radius, name-collision risk) — they stay pending for manual
   // admin review no matter how many duplicates arrive.
   let isAuto = false;
   if (target === 'section_time' && (field === 'time' || field === 'room')) {
     isAuto = true;
   } else if (target === 'section' && field === 'professor') {
-    const code = parenCode(sug);
-    if (code) {
-      const profSnap = await db.collection('professors').doc(code).get();
-      isAuto = profSnap.exists;
-    }
+    const name = profName(sug);
+    if (name) isAuto = !(await db.collection('sections').where('professorName', '==', name).limit(1).get()).empty;
   } else if (target === 'section_add') {
     isAuto = true;
   }

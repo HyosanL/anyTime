@@ -1,6 +1,7 @@
 import { rmSync } from 'node:fs';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import appPresentation from './surfacePlugin.js';
 import { VitePWA } from 'vite-plugin-pwa';
 
 // 산출물 세대(epoch). 청크 파일명은 '내용 해시'라 내용이 안 바뀌면 URL 도 그대로다 —
@@ -31,6 +32,7 @@ export default defineConfig({
   },
   plugins: [
     react(),
+    !native && appPresentation(),
     native && {
       name: 'local-app-assets',
       apply: 'build',
@@ -75,7 +77,7 @@ export default defineConfig({
         // 웹푸시 수신 핸들러(public/push-sw.js)를 생성된 sw.js 에 포함.
         // ※ push-sw.js 내용만 바꾸면 SW 갱신이 안 잡힌다 — 수정 시 ?v=N 과
         //   push-sw.js 의 PUSH_SW_VERSION 을 함께 올릴 것.
-        importScripts: ['push-sw.js?v=17'],
+        importScripts: ['push-sw.js?v=18'],
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
         // 관리자 전용 무거운 청크(편람 PDF 파서 pdfjs 등)는 프리캐시에서 제외.
         // 대다수(시간표 확인용)의 설치를 가볍게 유지 — 해당 페이지는 접속 시 그때 로드된다.

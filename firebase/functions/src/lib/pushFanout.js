@@ -1,13 +1,12 @@
 import { getMessaging } from 'firebase-admin/messaging';
 
-// public/push-sw.js 의 제목 규칙과 같게: 게시글 원문은 잠금 화면에 싣지 않는다.
+// 본문을 잠금 화면에 실어도 되는 알림만 본문을 싣는다.
 const SERVER_TEXT = ['correction', 'auto_correction', 'report_deleted', 'app_report', 'app_report_reply', 'feedback_reply', 'feedback_question', 'test'];
 export function fcmMessage(msg, endpoint) {
   const own = SERVER_TEXT.includes(msg.kind);
-  const title = own ? (msg.title || '🔔 애타 알림')
-    : msg.kind === 'hot' ? '🔥 인기글이 나왔어요' : msg.kind === 'reply' ? '새 답글이 있습니다' : '새 댓글이 있습니다';
-  const path = msg.path || (msg.post_id ? `/board/post/${msg.post_id}` : '/');
-  const tag = `${msg.kind || 'push'}-${msg.post_id || ''}`;
+  const title = (own && msg.title) || '🔔 애타 알림';
+  const path = msg.path || '/';
+  const tag = msg.kind || 'push';
   const sound = msg.quiet ? {} : { sound: 'default' };
   return {
     token: endpoint.slice(4),
@@ -33,7 +32,9 @@ async function sendFcm(payload, targets, results, messaging, drop) {
       await Promise.all(responses.map(async (r, n) => {
         const { endpoint } = batch[n];
         const gone = r.error?.code === 'messaging/registration-token-not-registered';
-        results.set(endpoint, { endpoint, status: r.success ? 201 : gone ? 410 : 0 });
+        const denied = r.error?.code === 'messaging/third-party-auth-error';
+        if (denied) console.error('[pushFanout] APNs key missing or rejected');
+        results.set(endpoint, { endpoint, status: r.success ? 201 : gone ? 410 : denied ? 401 : 0 });
         if (gone) await drop(endpoint);
       }));
     } catch {

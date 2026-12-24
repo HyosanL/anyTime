@@ -38,7 +38,7 @@ test('a nested class splits the spanning block; common blocks only fill unused h
   assert.deepEqual(layoutTimetable({}), { empty: true });
 });
 
-test('same-hour regular and custom classes keep memo, room and deletion identity', () => {
+test('same-hour regular and custom classes keep room and deletion identity', () => {
   const blocks = buildClassBlocks({
     mine: [{ courseName:'A', courseCode:'X', year:2026, term:1, sectionNo:2,
       times:[{dayOfWeek:1,startPeriod:1,endPeriod:1,room:'R'}] }],
@@ -46,7 +46,6 @@ test('same-hour regular and custom classes keep memo, room and deletion identity
     customClasses:[slot('B', 570, 600)], colors:['red','blue'], fg:'black',
   });
   const { entries } = rows(...blocks)['1-9'];
-  assert.equal(entries[0].memoTo, '/memo/X/2026/1/2');
   assert.equal(entries[0].meta, 'R');
   assert.equal(entries[1].id, 'B');
   assert.equal(entries[1].custom, true);
