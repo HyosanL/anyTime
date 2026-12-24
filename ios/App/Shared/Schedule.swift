@@ -97,7 +97,7 @@ struct Saved: Decodable {
     }
     var expires: Date { Date(timeIntervalSince1970: updated / 1000 + 14 * 86400) }
 
-    enum CodingKeys: String, CodingKey { case updated, blocks, mode, v, pick }
+    enum CodingKeys: String, CodingKey { case updated, blocks, mode, v, pick, pause }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         updated = try c.decode(Double.self, forKey: .updated)
@@ -105,6 +105,7 @@ struct Saved: Decodable {
         mode = try? c.decodeIfPresent(String.self, forKey: .mode)
         v = try? c.decodeIfPresent(Int.self, forKey: .v)
         pick = try? c.decodeIfPresent(Pick.self, forKey: .pick)
+        pause = try? c.decodeIfPresent(Pause.self, forKey: .pause)
     }
     static func load() -> Saved? {
         guard let text = UserDefaults(suiteName: "group.app.rokafa.anytime")?.string(forKey: "widget")
