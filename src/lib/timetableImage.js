@@ -77,9 +77,20 @@ function tile(ctx, x, y, w, h, r, fill, stroke) {
 // glass: 배경화면 모드 — 빈 칸을 채우지 않고(뒤 글래스가 비침) 테두리만 그린다.
 // showTitle: 상단 제목(학기·이름) 표시 여부(기본 표시).
 // 반환: { canvas, w, h }  (w,h = 캔버스 실제 픽셀 크기)  또는 blocks 없으면 null.
+// 여러 주의 격자를 위아래로 붙인다(시험이 두 주에 걸칠 때).
+export function stackGrids(grids) {
+  if (grids.length < 2) return grids[0] ?? null;
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(...grids.map((g) => g.canvas.width));
+  canvas.height = grids.reduce((sum, g) => sum + g.canvas.height, 0);
+  const ctx = canvas.getContext('2d');
+  grids.reduce((y, g) => { ctx.drawImage(g.canvas, 0, y); return y + g.canvas.height; }, 0);
+  return { canvas, w: canvas.width, h: canvas.height };
+}
+
 export function renderTimetableGrid({
   mine, periods, customClasses, commonBlocks = [], title = '시간표',
-  background = '#ffffff', textScale = 1, glass = false, showTitle = true,
+  background = '#ffffff', textScale = 1, glass = false, showTitle = true, dayHead = dayLabel,
 }) {
   const pal = paletteByKey(getPaletteKey());
   const classBlocks = buildClassBlocks({ mine, periods, customClasses, colors: pal.colors, fg: pal.fg });
@@ -139,7 +150,8 @@ export function renderTimetableGrid({
   // 요일 헤더
   ctx.font = `600 ${fpx(F.day)}px ${FONT}`;
   ctx.fillStyle = ink.mid;
-  days.forEach((d, i) => ctx.fillText(dayLabel(d), gridLeft + i * DAYCOL_W + DAYCOL_W / 2, PAD + TITLE_H + 8));
+  ctx.textAlign = 'center';
+  days.forEach((d, i) => ctx.fillText(dayHead(d), gridLeft + i * DAYCOL_W + DAYCOL_W / 2, PAD + TITLE_H + 8));
 
   // 좌축(시각·교시) — 격자선은 그리지 않는다(화면처럼 분리 타일).
   hours.forEach((h, i) => {

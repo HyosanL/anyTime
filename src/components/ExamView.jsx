@@ -1,10 +1,13 @@
-import { useRef, useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useRef, useCallback, useEffect, useMemo, useState } from 'react';
 import TimetableGrid from './TimetableGrid';
 import { detectConflicts } from '../lib/conflict';
 import { lockScroll, unlockScroll } from '../lib/scrollLock';
 import { addDays, cellDate, columnExams, linkKey, mondayOf, myExams, splitItems } from '../lib/exam';
 import { applyExamEdits, koreaDate } from '../lib/examPlan';
 import '../styles/study.css';
+
+// 캔버스 렌더러는 저장 버튼을 누를 때만 받는다.
+const TimetableImageSheet = lazy(() => import('./TimetableImageSheet'));
 
 const DAY = ['', '월', '화', '수', '목', '금', '토', '일'];
 const md = (d) => `${Number(d.slice(5, 7))}/${Number(d.slice(8))}`;
@@ -18,6 +21,8 @@ export default function ExamView({ doc, grade, mine, periods, links, onLink, edi
   const [form, setForm] = useState(null);   // 고치거나 추가하는 시험
   const close = useCallback(() => setOpen(null), []);
   const closeForm = useCallback(() => setForm(null), []);
+  const [image, setImage] = useState(null);   // 이미지로 저장할 주별 격자
+  const closeImage = useCallback(() => setImage(null), []);
   const sheet = doc.sheets.find((s) => s.grade === grade) ?? doc.sheets[0];
   const found = useMemo(() => myExams(sheet, mine, {}, doc.weekOf, links), [sheet, mine, doc.weekOf, links]);
   const exams = useMemo(() => applyExamEdits(found, edits)
@@ -108,10 +113,23 @@ export default function ExamView({ doc, grade, mine, periods, links, onLink, edi
         <button type="button" className="link-btn" onClick={() => setForm({ name: '', index: -1, date: doc.weekOf || today, from: periods[0]?.no, to: periods[0]?.no, room: '' })}>시험 추가</button>
       )}
 
+      {weeks.length > 0 && (
+        <button type="button" className="link-btn" onClick={() => setImage(weeks.map((w) => ({
+          mine: w.mine.map((b) => ({ ...b, professorName: null, courseCode: b.courseName })),
+          dayHead: (d) => `${DAY[d]} ${md(addDays(w.week, d - 1))}`,
+        })))}>이미지 저장</button>
+      )}
+
       <button type="button" className="link-btn" onClick={() => setPick(pick === null ? '' : null)}>
         {pick === null ? '다른 반·전공 보기' : '내 시험으로 돌아가기'}
       </button>
       <p className="exam-note">시험 일정과 강의실은 바뀔 수 있으니 공지를 확인하세요.</p>
+      {image && (
+        <Suspense fallback={null}>
+          <TimetableImageSheet weeks={image} periods={periods}
+            title={`${doc.year}-${doc.term} ${doc.kind === 'mid' ? '중간' : '기말'}시험`} onClose={closeImage} />
+        </Suspense>
+      )}
       {open && <ExamDetail time={open} onClose={close} own={!pick}
         onChange={() => { setForm({ name: open.name, index: open.index, date: open.date, from: open.startPeriod, to: open.endPeriod, room: open.room }); setOpen(null); }}
         onRemove={() => { onEdit(open.name, listOf(open.name).filter((_, i) => i !== open.index)); setOpen(null); }} />}

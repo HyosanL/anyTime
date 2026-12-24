@@ -5,7 +5,7 @@
 // 제목은 저장 이미지에 넣지 않는다(항상 숨김).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  renderTimetableGrid, composeTimetableImage, saveComposedImage, paintWallpaper,
+  renderTimetableGrid, stackGrids, composeTimetableImage, saveComposedImage, paintWallpaper,
   coverFitTransform, clampCover, PANEL_PAD_FRAC, TEXT_SCALES,
 } from '../lib/timetableImage';
 import {
@@ -69,7 +69,8 @@ function photoLuminance(img) {
   }
 }
 
-export default function TimetableImageSheet({ mine, periods, customClasses, commonBlocks, title, onClose }) {
+// weeks: 시험시간표처럼 주가 갈리는 경우 [{ mine, dayHead }] — 주마다 그려 위아래로 붙인다.
+export default function TimetableImageSheet({ mine, weeks, periods, customClasses, commonBlocks, title, onClose }) {
   const [pkey] = usePalette();
   const recBg = useMemo(() => recommendBackground(paletteByKey(pkey)), [pkey]);
 
@@ -125,15 +126,15 @@ export default function TimetableImageSheet({ mine, periods, customClasses, comm
 
   // 격자 렌더 — 배경(글래스 베이스)·글자크기·모드(또는 시간표 입력)가 바뀔 때만. 제목은 항상 숨김.
   useEffect(() => {
-    gridRef.current = renderTimetableGrid({
-      mine, periods, customClasses, commonBlocks, title,
+    gridRef.current = stackGrids((weeks ?? [{ mine }]).map((week) => renderTimetableGrid({
+      ...week, periods, customClasses, commonBlocks, title,
       background: isWall ? glassBase : bg,
       glass: isWall,
       textScale: TEXT_SCALES[textSize] || 1,
       showTitle: false,
-    });
+    })).filter(Boolean));
     setGridVer((v) => v + 1);
-  }, [isWall, glassBase, bg, textSize, mine, periods, customClasses, commonBlocks, title]);
+  }, [isWall, glassBase, bg, textSize, mine, weeks, periods, customClasses, commonBlocks, title]);
 
   // 배경화면 모드로 들어오거나 격자가 바뀌면 시간표 transform 초기화(저장본 있으면 복원).
   useEffect(() => {

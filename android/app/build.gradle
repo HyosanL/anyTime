@@ -13,7 +13,7 @@ android {
     defaultConfig {
         applicationId "app.rokafa.anytime"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 26
+        versionCode 27
         versionName "1.0.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
